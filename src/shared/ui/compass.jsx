@@ -1,3 +1,5 @@
+import "./landscapeDetails.css";
+import businessIllustration from "../../artwork/compass-bee.png";
 import { DateField } from './DateField.jsx';
 import {useGuideAction} from "./guideNavigation.jsx";
 import { TmIcon as FamilyIcon } from "./icons.jsx";
@@ -75,7 +77,7 @@ export function createCompassUI(deps) {
   // Rytina má přednost před emoji vždycky, když pro krajinu existuje. Dřív se
   // brala jen při přesné shodě uložené ikony se zárodečnou — a u Business se
   // pak ukázala dračí hlava, která do tohohle domu nepatří.
-  const AREA_RYT = {"Body": (s) => <TmIcon id="body-channel" size={s} />,"General health": (s) => <TmIcon id="leaf" size={s} />,"Mental Health": (s) => <TmIcon id="heart" size={s} />,"Partnership": (s) => <TmIcon id="repetition" size={s} />,"Blood Family wellfear": (s) => <TmIcon id="family" size={s} />,"Friendship": (s) => <TmIcon id="campfire" size={s} />,"Finances": (s) => <TmIcon id="coin" size={s} />,"Business": (s) => <TmIcon id="enterprise" size={s} />,"Adventure": (s) => <TmIcon id="adventure" size={s} />,"Art": (s) => <TmIcon id="music" size={s} />,"Life mission": (s) => <TmIcon id="bindu" size={s} />};
+  const AREA_RYT = {"Body": (s) => <TmIcon id="body" size={s} />,"General health": (s) => <TmIcon id="leaf" size={s} />,"Mental Health": (s) => <TmIcon id="heart" size={s} />,"Partnership": (s) => <TmIcon id="repetition" size={s} />,"Blood Family wellfear": (s) => <TmIcon id="family" size={s} />,"Friendship": (s) => <TmIcon id="campfire" size={s} />,"Finances": (s) => <TmIcon id="coin" size={s} />,"Business": (s) => <TmIcon id="enterprise" size={s} />,"Adventure": (s) => <TmIcon id="travel" size={s} />,"Art": (s) => <TmIcon id="music" size={s} />,"Life mission": (s) => <TmIcon id="bindu" size={s} />};
   const TmGeoAch = (s) => <TmIcon id="achievement" size={s} />;
   const TmGeoStav = (s) => <TmIcon id="state" size={s} />;
   const TmGeoTerm = (s) => <TmIcon id="appointment" size={s} />;
@@ -83,6 +85,31 @@ export function createCompassUI(deps) {
   const TmGeoCil = (s) => <TmIcon id="relationship" size={s} />;
   // Komentář · z jednoho bodu se šíří dva oblouky. Řeč jako kruhy na vodě.
   const TmGeoSlovo = (s) => <TmIcon id="comment" size={s} />;
+
+  const landscapeArt = {
+    "Body": "rings-ornament",
+    "General health": "sage-sprig",
+    "Mental Health": "pool",
+    "Partnership": "eagles",
+    "Blood Family wellfear": "oak-ornament",
+    "Friendship": "embers",
+    "Finances": "coin-study",
+    "Business": "honeybee",
+    "Adventure": "alpine-trail",
+    "Art": "guitar",
+    "Life mission": "north-star-ornament",
+  };
+  function LandscapeIllustration({ name }) {
+    const motif = landscapeArt[areaClean(name)] || "field-map";
+    const source = motif === "honeybee" ? businessIllustration : `/media/landscapes/${motif}.webp`;
+    if (motif === "rings-ornament") {
+      return <span className="tm-area-ring-pair" aria-hidden="true">
+        <img className="tm-area-engraving" src={source} alt="" />
+        <img className="tm-area-engraving" src={source} alt="" />
+      </span>;
+    }
+    return <img className="tm-area-engraving" src={source} alt="" />;
+  }
 
   function AreaGlyph({ name, size = 15 }) {
     const { t } = useT();
@@ -372,6 +399,37 @@ export function createCompassUI(deps) {
     </fieldset>;
   }
 
+  function LandscapeLines() {
+    const lines = React.useRef(null);
+    React.useLayoutEffect(() => {
+      const svg = lines.current;
+      const ratings = svg.parentElement;
+      const detail = ratings.closest(".tm-area-detail");
+      if (!detail) return;
+      const sheet = detail.closest(".tm-cs");
+      const surface = sheet || detail;
+      const progress = detail.querySelector(".tm-area-goal-progress");
+      function fit() {
+        const edge = surface.getBoundingClientRect();
+        const row = ratings.getBoundingClientRect();
+        if (!row.height || !edge.width) return;
+        const scale = edge.width / surface.offsetWidth;
+        const inset = (edge.right - row.right) / scale - (surface.offsetWidth - surface.clientWidth - surface.clientLeft);
+        svg.style.right = -inset + "px";
+        svg.style.width = surface.clientWidth * .48 + "px";
+        svg.style.height = ((row.bottom - progress.getBoundingClientRect().bottom) / scale - 30) + "px";
+      }
+      fit();
+      const observer = new ResizeObserver(fit);
+      [surface, detail, ratings, detail.querySelector(".tm-area-heading"), sheet?.firstElementChild]
+        .filter(Boolean).forEach(element => observer.observe(element));
+      return () => observer.disconnect();
+    }, []);
+    return <svg ref={lines} className="tm-area-rating-lines" viewBox="0 0 240 300" preserveAspectRatio="none" fill="none" aria-hidden="true" focusable="false">
+      <image href="/media/landscape/copper-line.png" width="1" height="1" preserveAspectRatio="none" transform="matrix(246 307 -67 42 30 -22)" />
+    </svg>;
+  }
+
   function AreaWeekEditor({ name, value, date }) {
     const { t } = useT();
     const st = useStore();
@@ -390,9 +448,12 @@ export function createCompassUI(deps) {
     };
     const gap = complete ? draft.dulezitost - draft.zit : null;
     return <div className="tm-area-week-editor">
-      <div style={{ display: "grid", gap: 14 }}>
+      <div className="tm-area-rating-layout">
+      <div className="tm-area-rating-controls" style={{ display: "grid", gap: 14 }}>
         <AreaScore label={L("Jak moc mi na této krajině záleží?", "How much does this landscape matter to me?")} hint={L("1 málo · 5 velmi", "1 a little · 5 a lot")} value={draft.dulezitost} onChange={n => change({ dulezitost: n })} color={t.accentInk || t.accent} />
         <AreaScore label={L("Kolik prostoru jsem jí tento týden dal?", "How much room did I give it this week?")} hint={L("1 téměř žádný · 5 tolik, kolik jsem potřeboval", "1 almost none · 5 as much as I needed")} value={draft.zit} onChange={n => change({ zit: n })} color={t.accentInk || t.accent} />
+      </div>
+        <LandscapeLines />
       </div>
       {complete && <p style={{ margin: "12px 0", fontFamily: "var(--tm-font-body)", fontSize: 12, lineHeight: 1.6, color: t.textSec }}>{gap > 0 ? L("Záleží ti na tom víc, než kolik prostoru to dostalo. Co můžeš příští týden udělat jinak?", "It matters more than the room it received. What could you do differently next week?") : gap < 0 ? L("Dostal se sem větší díl tvé pozornosti. Chceš ho tu nechat i příští týden?", "This received a larger share of your attention. Do you want to keep that next week?") : L("Důležitost a praxe jsou teď v rovnováze. Co ti pomáhá ji držet?", "Importance and practice are in balance. What helps you keep it that way?")}</p>}
       <label style={{ display: "block", marginTop: 12, fontFamily: "var(--tm-font-body)", fontSize: 12, color: t.textSec }}>{L("Jeden krok na příští týden", "One step for next week")} <span style={{ color: t.textMuted }}>({L("nepovinné", "optional")})</span>
@@ -437,9 +498,9 @@ export function createCompassUI(deps) {
       <div style={{ marginTop: 22, paddingTop: 14, borderTop: `1px solid ${t.borderSoft}` }}>
         <div style={{ fontFamily: "var(--tm-font-tag)", fontSize: 12, letterSpacing: ".1em", textTransform: "uppercase", color: t.textMuted, marginBottom: 9 }}>{L("Přehled týdnů", "Weekly history")}</div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6 }}>
-          {shown.map(key => {
+          {shown.map((key, index) => {
             const r = areaReviewFor(value, key);
-            return <button key={key} onClick={() => setSelected(key)} aria-pressed={week === key} aria-label={`${reviewWeekLabel(key)} ${key.slice(0, 4)} · ${r ? L("zhodnoceno, praxe ", "reviewed, practice ") + r.zit + L(" z 5", " of 5") : L("bez hodnocení", "not reviewed")}`} style={{ background: "transparent", border: `1px solid ${week === key ? t.accentInk || t.accent : t.borderSoft}`, borderRadius: 10, minHeight: 58, padding: "7px 3px", cursor: "pointer", fontFamily: "var(--tm-font-body)", color: t.textSec, fontSize: 12 }}><span style={{ display: "block", fontSize: 11, color: t.textMuted }}>{reviewDateLabel(key)}</span><span style={{ display: "block", marginTop: 4 }}>{r ? `${r.zit}/5` : "·"}</span></button>;
+            return <button key={key} data-glass-tone={["ochre", "clay", "slate", "sage"][index % 4]} onClick={() => setSelected(key)} aria-pressed={week === key} aria-label={`${reviewWeekLabel(key)} ${key.slice(0, 4)} · ${r ? L("zhodnoceno, praxe ", "reviewed, practice ") + r.zit + L(" z 5", " of 5") : L("bez hodnocení", "not reviewed")}`} style={{ background: "transparent", border: `1px solid ${week === key ? t.accentInk || t.accent : t.borderSoft}`, borderRadius: 10, minHeight: 58, padding: "7px 3px", cursor: "pointer", fontFamily: "var(--tm-font-body)", color: t.textSec, fontSize: 12 }}><span style={{ display: "block", fontSize: 11, color: t.textMuted }}>{reviewDateLabel(key)}</span><span style={{ display: "block", marginTop: 4 }}>{r ? `${r.zit}/5` : "·"}</span></button>;
           })}
         </div>
         <p style={{ fontFamily: "var(--tm-font-body)", fontSize: 11, lineHeight: 1.5, color: t.textMuted, margin: "7px 0 0" }}>{L("Číslo ukazuje praxi. Tečka znamená týden bez hodnocení.", "The number shows practice. A dot means a week without a review.")}</p>
@@ -682,20 +743,22 @@ export function createCompassUI(deps) {
     const em = st.editMode;
     const eyebrow = { fontFamily: "var(--tm-font-tag)", textTransform: "uppercase", letterSpacing: "0.1em", fontSize: 12, color: t.sage };
     return (
-      <div>
-        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10, marginBottom: 10 }}>
-          {/* Táž rytina a týž název jako na malé kartě. Dřív tu stálo syrové
-              emoji a syrový uložený klíč, takže „Rodina ✨" na Kompasu se
-              v detailu otevřela jako „Blood Family wellfear". */}
-          <AreaGlyph name={a.name} size={34} />
-          {onExpand && <button title={L("Otevřít jako stránku", "Open as page")} aria-label={L("Otevřít jako stránku", "Open as page")} onClick={onExpand} style={{ ...iconBtn(t), border: "none", color: t.textMuted, fontSize: 13 }}>⤢</button>}
+      <div className="tm-area-detail">
+        <div className="tm-area-heading">
+          <div>
+            <AreaGlyph name={a.name} size={34} />
+            <h2 style={{ fontFamily: "var(--tm-font-display)", fontSize: 28, fontWeight: 500, color: t.heading, margin: "8px 0 0", lineHeight: 1.2 }}>{areaLabel(a.name)}</h2>
+          </div>
+          <div>
+            {onExpand && <button title={L("Otevřít jako stránku", "Open as page")} aria-label={L("Otevřít jako stránku", "Open as page")} onClick={onExpand} style={{ ...iconBtn(t), border: "none", color: t.textMuted, fontSize: 13 }}>⤢</button>}
+            <LandscapeIllustration name={a.name} />
+          </div>
         </div>
-        <h2 style={{ fontFamily: "var(--tm-font-display)", fontSize: 28, fontWeight: 500, color: t.heading, margin: "0 0 16px", lineHeight: 1.2 }}>{areaLabel(a.name)}</h2>
         <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
           <span style={eyebrow}>{L("Cíle · postup", "Goals progress")}</span>
           <span style={{ fontFamily: "var(--tm-font-body)", fontSize: 13, color: t.textSec }}>{done} / {gs.length}</span>
         </div>
-        <ProgressBar value={gs.length ? done / gs.length : 0} />
+        <div className="tm-area-goal-progress"><ProgressBar value={gs.length ? done / gs.length : 0} /></div>
         <div style={{ height: 18 }} />
         <div style={{ ...eyebrow, marginBottom: 10 }}>{L("Jak to teď stojí", "Where this stands")}</div>
         <AreaVlq key={a.name} name={a.name} initialWeek={initialWeek} />

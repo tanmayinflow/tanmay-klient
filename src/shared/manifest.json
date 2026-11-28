@@ -191,7 +191,7 @@
     "src/shared/ui/calendarTimed.jsx": "19ec0ded47bb692696d28f6d6a6aecc144a5f300c290934b1204181771ada6d5",
     "src/shared/ui/clientTrainingCalendar.jsx": "77c6e72009df4518acc52ae336852254337f27f3d01d860273c966a72af0af76",
     "src/shared/ui/color.js": "85a550018b4c13e055e329bb7c8200b6ddbecd05c32cec940977bfcbb1c088a3",
-    "src/shared/ui/compass.jsx": "95e8d9e68d7fa04e825332f275b087fe73740d603b1b8cc610683f7a52baeee7",
+    "src/shared/ui/compass.jsx": "09fbf73ff33ba425767ae2182b78085b366c15c8dab64fd1de291bd89e408d6c",
     "src/shared/ui/components.js": "5b3d5c0b392798e371a19b413f43bdbf534692aa9b0d5e4a4f31a1ff04faccc1",
     "src/shared/ui/contentWorkshop.jsx": "236582a5bef1c065473f5ad3e35b6bdfa8af3c52602d4873a022e269fbf78797",
     "src/shared/ui/contentWorkshopStyles.js": "2bb5f8ee8898b6bc96326621b3691d68eede4a6607a054a563d2c89ba8d90535",
@@ -674,6 +674,7 @@
     "worker/booking/packageValidity.js": "37fbb38ca0e025a7fad020334608e348620e8529d7a03441827ab0433a09641a",
     "worker/booking/publicOffer.js": "c99006a2d2a7dec1681d2299197721a33b98453432546ee5ffcd10f793826f42",
     "worker/booking/repo.js": "7e9c7a821d1807320e4860bf774a75c09403bc61f980bbdd9b7e4e2050bc096d",
-    "worker/booking/schema.js": "cfb92d9c0e33cfa31ecfccbbee2fe49d47a7876bad264f924f68d4f4d4fc0fb8"
+    "worker/booking/schema.js": "cfb92d9c0e33cfa31ecfccbbee2fe49d47a7876bad264f924f68d4f4d4fc0fb8",
+    "src/shared/ui/landscapeDetails.css": "53bcd7b0cc9a63030cd36740cc33d28b2f6e0778b5a4e3083112dd97979c038e"
   }
 }
