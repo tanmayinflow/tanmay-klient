@@ -585,10 +585,7 @@ export function createPracticeUI(deps) {
   function HabitCalendar() {
     const { t } = useT();
     const st = useStore();
-    // the calendar lives in the present: it opens on the current month and
-    // browses freely into the future — a new day always has its page ready
     const curYM = todayISO().slice(0, 7);
-    const firstYM = (flow && flow.length) ? flow[0].d.slice(0, 7) : curYM;
     const [ym, setYm] = useState(curYM);
     const shiftYM = (m, k) => { const [y, mo] = m.split("-").map(Number); const d = new Date(y, mo - 1 + k, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
     const HTOT = st.activeHabits().length;
@@ -607,8 +604,8 @@ export function createPracticeUI(deps) {
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
           <span style={{ fontFamily: "var(--tm-font-display)", fontSize: 22, color: t.heading }}>{MN[Mo - 1]} {Y}</span>
           <div style={{ display: "flex", gap: 6 }}>
-            <button onClick={() => setYm((m) => shiftYM(m, -1))} disabled={ym <= firstYM} style={calBtn(t, ym <= firstYM)}><FamilyIcon id="back" size={12} label={L("Zpět","Back")} style={{ display: "inline-block", verticalAlign: "middle" }} /></button>
-            <button onClick={() => setYm((m) => shiftYM(m, 1))} style={calBtn(t, false)}><FamilyIcon id="forward" size={12} label={L("Dále","Next")} style={{ display: "inline-block", verticalAlign: "middle" }} /></button>
+            <button type="button" aria-label={L("Předchozí měsíc", "Previous month")} onClick={() => setYm((m) => shiftYM(m, -1))} style={calBtn(t, false)}><FamilyIcon id="back" size={12} style={{ display: "inline-block", verticalAlign: "middle" }} /></button>
+            <button type="button" aria-label={L("Další měsíc", "Next month")} onClick={() => setYm((m) => shiftYM(m, 1))} style={calBtn(t, false)}><FamilyIcon id="forward" size={12} style={{ display: "inline-block", verticalAlign: "middle" }} /></button>
             {ym !== curYM && <button onClick={() => setYm(curYM)} style={{ ...calBtn(t, false), fontFamily: "var(--tm-font-tag)", textTransform: "uppercase", letterSpacing: "0.1em", fontSize: 12, padding: "4px 10px", marginLeft: 6 }}>{L("dnes", "today")}</button>}
           </div>
         </div>

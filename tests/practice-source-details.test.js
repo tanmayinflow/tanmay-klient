@@ -33,6 +33,49 @@ const sealIcons = { TmWbMiska: icon('gratitude'), TmWbDiamant: icon('bodhicitta'
 const WB_ZNAMENI = makeWbZnameni(sealIcons);
 const nothing = () => null;
 
+test('Practice calendar browses across January before recorded history and selects a past day', () => {
+  for (const flow of [null, [{ d: '2026-01-01' }]]) {
+    const picked = [];
+    const store = {
+      activeHabits: () => [], getDay: () => ({ c: 0 }), has: () => false,
+      selDate: '2026-01-15', setSelDate: date => picked.push(date),
+    };
+    const { HabitCalendar } = createPracticeUI({
+      useT, useStore: () => store, L: (_cs, en) => en, flow, todayISO: () => '2026-01-15',
+      subLabel: () => ({}), calBtn: () => ({}), hexA: color => color,
+    });
+    const steps = [
+      ['January 2026', 'back'], ['December 2025', 'back'], ['November 2025', 'pick and forward'],
+      ['December 2025', 'forward'], ['January 2026', 'forward'], ['February 2026', 'today'],
+      ['January 2026', 'finish'],
+    ];
+    // A render-phase click drives the component's real React state to the next step.
+    function CalendarSession() {
+      const view = HabitCalendar();
+      const [header, grid] = view.props.children.props.children;
+      const [caption, controls] = header.props.children;
+      const [previous, next, today] = controls.props.children;
+      const [month, action] = steps.shift();
+      assert.equal(caption.props.children.join(''), month);
+      assert.ok(!previous.props.disabled, 'previous month must be accessible before recorded history');
+      assert.equal(previous.props['aria-label'], 'Previous month');
+      assert.equal(next.props['aria-label'], 'Next month');
+      if (action === 'pick and forward') {
+        assert.deepEqual(picked, [], 'browsing months must preserve the selected day');
+        const day = React.Children.toArray(grid.props.children).find(child => child.props.title === '30.');
+        day.props.onClick();
+      }
+      if (action === 'back') previous.props.onClick();
+      if (action === 'forward' || action === 'pick and forward') next.props.onClick();
+      if (action === 'today') today.props.onClick();
+      return view;
+    }
+    renderToStaticMarkup(React.createElement(CalendarSession));
+    assert.equal(steps.length, 0);
+    assert.deepEqual(picked, ['2025-11-30']);
+  }
+});
+
 test('Seals expose their current meaning and write only the same stable boolean key', () => {
   for (const lang of ['cs', 'en']) {
     const L = (cs, en) => lang === 'cs' ? cs : en;
