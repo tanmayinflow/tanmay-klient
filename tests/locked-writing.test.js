@@ -114,6 +114,53 @@ test('locking during image processing or upload cannot insert or save the late i
   }
 });
 
+test('a clipboard image from an iPhone file item reaches the media handler', () => {
+  const photo = { name: 'screenshot.png', type: 'image/png' }, received = [];
+  let selections = 0;
+  const paste = handler('onPaste', {
+    richLockedRef: { current: false }, holyVloz: { current: 0 },
+    openImage: () => { selections++; }, pasteEditorFiles: files => received.push(...files),
+  });
+  const clipboard = { files: [], items: [{ kind: 'file', getAsFile: () => photo }], getData: () => '' };
+  paste({ clipboardData: clipboard, preventDefault() {} });
+  assert.deepEqual(received, [photo]);
+  assert.equal(selections, 1);
+});
+
+test('a rejected inline image upload keeps a visible attachment on supported entries', async () => {
+  const photo = { name: 'photo.jpg' }, attached = [], statuses = [];
+  const insert = handler('insertImage', {
+    richLockedRef: { current: false }, ref: { current: {} }, imgRange: { current: null },
+    uid: () => 'synthetic', resizeImageToBlob: async () => photo,
+    r2Put: async () => { throw new Error('upload-rejected'); },
+    onPasteFiles: () => {}, attachEditorFiles: async files => { attached.push(...files); return [{ idb: true }]; },
+    L: (_cs, en) => en, prevodHlas: message => statuses.push(message),
+  });
+  await insert(photo);
+  assert.deepEqual(attached, [photo]);
+  assert.match(statuses[0].text, /attachments below/);
+});
+
+test('an image is inserted with the saved range when the editor declines insertHTML', async () => {
+  const editor = { contains: () => true, focus() {}, querySelector: () => null };
+  const after = {}, fragment = { lastChild: after }, inserted = [];
+  const range = {
+    commonAncestorContainer: {}, createContextualFragment: html => { assert.match(html, /data-img="syntheticg"/); return fragment; },
+    deleteContents() {}, insertNode: value => inserted.push(value), selectNodeContents: node => assert.equal(node, after), collapse() {},
+  };
+  let writes = 0;
+  const insert = handler('insertImage', {
+    richLockedRef: { current: false }, ref: { current: editor }, imgRange: { current: range },
+    uid: () => 'synthetic', resizeImageToBlob: async file => file, r2Put: async () => true,
+    window: { getSelection: () => ({ removeAllRanges() {}, addRange() {} }) },
+    document: { execCommand: () => false }, figHtml: id => '<figure data-img="' + id + '"></figure>',
+    t: {}, sync: () => { writes++; },
+  });
+  await insert({ name: 'photo.jpg' });
+  assert.deepEqual(inserted, [fragment]);
+  assert.equal(writes, 1);
+});
+
 test('locked key handling retains native copy/navigation without invoking editing commands', () => {
   let found;
   function walk(node) {

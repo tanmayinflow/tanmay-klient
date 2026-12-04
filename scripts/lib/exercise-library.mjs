@@ -1,3 +1,4 @@
+import * as clientTrainingSeeds from "../../src/training/clientTrainingSeeds.js";
 import { LIBRARY_PARITY_ADDITIONS, LIBRARY_PARITY_META } from '../../src/training/catalogParityData.js';
 import {landingEquipmentDecision,landingSelectionAllowed,landingPolicyFor} from '../../src/training/catalogLandingAudit.js';
 import {LANDING_AUDIT_CONTEXT} from '../../src/data/landingAuditContext.js';
@@ -18,13 +19,8 @@ import {hipEquipmentDecision} from '../../src/training/catalogHipAudit.js';
 import {HIP_AUDIT_CONTEXT} from '../../src/data/hipAuditContext.js';
 import {lowerLegEquipmentDecision} from '../../src/training/catalogLowerLegAudit.js';
 import {LOWER_LEG_AUDIT_CONTEXT} from '../../src/data/lowerLegAuditContext.js';
-// Reads the exercise library out of the single-file app source and returns it as
-// data. This is the ONE authority every check in this repo uses: the arrays it
-// evaluates are the same literals the app ships, so a check can never pass against
-// a copy that has drifted from what the app actually renders.
-//
-// It does not grep. It extracts the declaration and evaluates it, so a malformed
-// literal fails here loudly instead of silently matching a regex.
+// Read the shipped exercise data directly. Taxonomy and resolver declarations
+// still live in App.tsx and are evaluated below for the same audit.
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -110,8 +106,10 @@ let cache = null;
 export function loadLibrary() {
   if (cache) return cache;
   const src = readSource();
-  const seeds = {};
-  for (const name of SEED_NAMES) seeds[name] = extract(src, name);
+  const seeds = { ...clientTrainingSeeds };
+  for (const name of SEED_NAMES) {
+    if (!Object.hasOwn(seeds, name)) seeds[name] = extract(src, name);
+  }
 
   const all = [];
   for (const name of SEED_NAMES) for (const ex of seeds[name]) all.push({ ...ex, seed: name });
