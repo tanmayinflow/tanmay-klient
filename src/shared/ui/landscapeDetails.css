@@ -61,6 +61,7 @@
 
 
 
+[data-tm-calendar-head] [data-glass-tone],
 :is([data-appearance="landscape-day"], [data-appearance="landscape-night"]) [data-glass-tone] {
   --pane: var(--tm-mobile-glass-slate, #648390);
   background-color: color-mix(in srgb, var(--pane) 21%, transparent) !important;
@@ -78,8 +79,16 @@
   font-weight: 600;
 }
 
-:is([data-appearance="landscape-day"], [data-appearance="landscape-night"])
-  [data-tm-calendar-head] [data-glass-tone] > button {
+[data-tm-calendar-head] [data-calendar-selected="true"] {
+  box-shadow: inset 0 -2px var(--tm-link, currentColor);
+}
+
+[data-tm-calendar-head] button[aria-current="date"] span:last-child {
+  text-decoration: underline;
+  text-underline-offset: .15em;
+}
+
+[data-tm-calendar-head] [data-glass-tone] > button {
   background: transparent !important;
 }
 

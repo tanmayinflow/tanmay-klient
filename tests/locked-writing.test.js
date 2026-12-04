@@ -138,7 +138,7 @@ test('a rejected inline image upload keeps a visible attachment on supported ent
   });
   await insert(photo);
   assert.deepEqual(attached, [photo]);
-  assert.match(statuses[0].text, /attachments below/);
+  assert.match(statuses[0].text, /attachments above/);
 });
 
 test('an image is inserted with the saved range when the editor declines insertHTML', async () => {

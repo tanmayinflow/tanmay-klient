@@ -123,7 +123,7 @@ test('source detail properties render small canonical icons with labels for ever
     assert.ok(html.includes('tm-source-heading'));
     assert.ok(html.includes('Synthetic author'));
     if (origin !== 'coach') assert.ok(html.includes(`aria-label="${L('Autor', 'Author')}"`));
-    const expected = origin === 'coach' ? ['progress', 'quote'] : ['progress', 'star', 'calendar', 'quote', typeIcon, 'folder', 'archive'];
+    const expected = origin === 'coach' ? ['progress', 'highlight'] : ['progress', 'star', 'calendar', 'highlight', typeIcon, 'folder', 'archive'];
     assert.equal(rows.length, expected.length, `${lang}/${type}/${origin}`);
     for (const [index, row] of rows.entries()) {
       const art = renderToStaticMarkup(row.icon);
@@ -135,4 +135,45 @@ test('source detail properties render small canonical icons with labels for ever
     }
     assert.equal(JSON.stringify(entry), before, 'rendering icons must not rewrite scores or source data');
   }
+});
+
+test('the source bookshelf follows Gallery, survives a new render, and contains only cover and title', () => {
+  const {createListUI} = jsxModule('src/shared/ui/lists.jsx');
+  const L = (cs, en) => en;
+  const lists = createListUI({useT, L, hexA: value => value, TmIcLupa: nothing});
+  const entry = {id: 'shelf-book', title: 'The river', type: 'Book', category: '', icon: '/uploaded.jpg', author: 'Hidden author', text: 'Hidden excerpt', score: '9'};
+  const meta = {view: 'gal'};
+  const store = {
+    allSources: () => [entry],
+    pageMetaOf: room => { assert.equal(room, 'prameny'); return meta; },
+    setPageMeta: (room, patch) => { assert.equal(room, 'prameny'); Object.assign(meta, patch); },
+  };
+  let clickView;
+  function captureView(props) {
+    const node = lists.ViewCycle(props);
+    clickView = node.props.onClick;
+    return node;
+  }
+  const {PageContent} = createSourcesUI({
+    ...lists, ViewCycle: captureView,
+    useT, L, LV: value => value, useStore: () => store, hexA: value => value, tmPlain: value => value || '',
+    C_TYPES: ['Book'], C_PROGRESS: [], C_TYPE_LABEL: value => value, C_PROG_LABEL: value => value,
+    C_PROG_COLOR: {}, C_CAT_LABEL: value => value,
+    PageTitle: nothing, TmIcPrameny: nothing, TmIcLupa: nothing, typeGlyph: () => nothing,
+    Tag: nothing, imgSrc: value => value,
+  });
+  let html = renderToStaticMarkup(React.createElement(PageContent));
+  assert.match(html, /aria-label="View: Gallery"/);
+  clickView();
+  assert.equal(meta.view, 'shelf');
+  html = renderToStaticMarkup(React.createElement(PageContent));
+  assert.match(html, /aria-label="View: Bookshelf"/);
+  assert.match(html, /data-source-shelf/);
+  assert.match(html, /<button[^>]+data-pick="shelf-book"/);
+  assert.match(html, /src="\/uploaded.jpg"/);
+  assert.match(html, /The river/);
+  assert.doesNotMatch(html, /Hidden author|Hidden excerpt|9\/10/);
+  clickView();
+  assert.equal(meta.view, 'seznam');
+  assert.equal(lists.tmNextView('gal'), 'seznam', 'other rooms keep their normal cycle');
 });

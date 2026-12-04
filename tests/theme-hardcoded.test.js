@@ -35,7 +35,7 @@ const INVENTORY = {
     "#CFC7BB": [2, "EXPORT · linka hlavičky a oddělovník"],
     "#D7D0C6": [1, "EXPORT · linka patičky"],
     "#EBE3D8": [1, "EXPORT · zvýraznění v tisku"],
-    "#F4F0EB": [2, "vložené HTML tlačítko v generovaném náhledu · Linen"],
+    "#F4F0EB": [1, "vložené HTML tlačítko v generovaném náhledu · Linen"],
   },
   "tanmay-klient": {
     // tisková a exportní šablona · kanonický Linen dokument, ne motiv (§18)
@@ -51,7 +51,7 @@ const INVENTORY = {
     "#CFC7BB": [2, "EXPORT · linka hlavičky a oddělovník"],
     "#D7D0C6": [1, "EXPORT · linka patičky"],
     "#EBE3D8": [1, "EXPORT · zvýraznění v tisku"],
-    "#F4F0EB": [2, "vložené HTML tlačítko v generovaném náhledu · Linen"],
+    "#F4F0EB": [1, "vložené HTML tlačítko v generovaném náhledu · Linen"],
     "#A0522D": [1, "ILUSTRACE · cihla v nákresu"],
     "#C1744B": [1, "ILUSTRACE · cihla v nákresu, noc"],
   },

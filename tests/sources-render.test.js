@@ -71,12 +71,19 @@ for (const origin of [sourcePolicy.SOURCE_ORIGIN.CLIENT, sourcePolicy.SOURCE_ORI
         useT, useStore: () => ({coll: {content: [entry]}, hasCoachSources: () => true}), L,
         hexA: value => value, imgSrc: value => value, typeGlyph: () => noop, iconBtn: () => ({}),
         PinToggle, Tag: noop, Select: noop, PropRow: ({children}) => children,
-        RichArea: noop, AttachmentStrip: noop, ClipIcon: noop,
+        RichArea: () => React.createElement('span', null, 'note-editor'),
+        AttachmentStrip: ({att}) => att?.map(file => React.createElement('span', {key: file.id}, file.id)), ClipIcon: noop,
         C_PROG_COLOR: {}, C_TYPE_COLOR: {}, C_CATS_BY_TYPE: {}, C_CATS: [],
         C_PROG_LABEL: value => value, C_TYPE_LABEL: value => value,
       });
       const html = renderToStaticMarkup(React.createElement(ContentDetail, {id: entry.id}));
       assert.equal(html.includes('Uložit offline'), media);
+      assert.equal(html.includes('Google Drive'), false);
+      const study = renderToStaticMarkup(React.createElement(ContentDetail, {id: entry.id, study: true}));
+      for (const detail of [html, study]) {
+        assert.equal(detail.split(attachment.id).length - 1, media ? 1 : 0);
+        if (media) assert.ok(detail.indexOf(attachment.id) < detail.indexOf('note-editor'));
+      }
       assert.ok(!html.includes('Do koše'), 'making downloads accessible must not expose edit-mode deletion');
     }
   });

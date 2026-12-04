@@ -138,11 +138,11 @@ export function createAtoms(deps) {
     return (
       <div style={{ borderTop: `1px solid ${t.borderSoft}`, marginTop: 16, paddingTop: 12 }}>
         <div style={{ fontFamily: "var(--tm-font-tag)", textTransform: "uppercase", letterSpacing: "0.1em", fontSize: 12, color: t.sage, marginBottom: 6 }}>{L("Zápisky", "Notes")}</div>
+        <AttachmentStrip att={meta.att} onRemove={st.editMode ? ((id) => onPatch({ att: (meta.att || []).filter((x) => x.id !== id) })) : undefined} />
         <RichArea value={meta.text || ""} onChange={(v) => onPatch({ text: v })} placeholder={placeholder || L("Piš…", "Write…")} />
         <div style={{ marginTop: 10 }}>
           <input ref={fileRef} type="file" multiple onChange={(e) => attach(e.target.files)} style={{ display: "none" }} />
           <button onClick={() => fileRef.current && fileRef.current.click()} style={{ background: "transparent", border: `1px solid transparent`, borderRadius: "var(--tm-r-sm)", padding: "6px 12px", cursor: "pointer", color: t.inkSand || t.sand, fontFamily: "var(--tm-font-body)", fontSize: 12 }}><FamilyIcon id="add" size={16} label={L("Přidat","Add")} style={{ display: "inline-block", verticalAlign: "middle" }} />{L("Přiložit soubor", "Attach file")}</button>
-          <AttachmentStrip att={meta.att} onRemove={st.editMode ? ((id) => onPatch({ att: (meta.att || []).filter((x) => x.id !== id) })) : undefined} />
         </div>
       </div>
     );

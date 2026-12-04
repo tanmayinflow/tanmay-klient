@@ -319,7 +319,7 @@ const CSP = [
   "font-src 'self' https://fonts.gstatic.com data:",
   "img-src 'self' data: blob: https://covers.openlibrary.org https://m.media-amazon.com https://tanmaypractice.com/apple-touch-icon.png https://tanmaypractice.com/icon-192.png https://tanmaypractice.com/icon-512.png https://tanmaypractice.com/icon-maskable-512.png",
   "media-src 'self' data: blob:",
-  "connect-src 'self' https://openlibrary.org https://www.omdbapi.com https://www.googleapis.com https://accounts.google.com https://photon.komoot.io",
+  "connect-src 'self' https://openlibrary.org https://v3-cinemeta.strem.io https://itunes.apple.com https://www.googleapis.com https://accounts.google.com https://photon.komoot.io",
   "worker-src 'self'",
   "manifest-src 'self'",
 ].join("; ");
