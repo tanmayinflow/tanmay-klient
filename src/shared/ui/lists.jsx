@@ -31,18 +31,19 @@ export function createListUI(deps) {
   const TM_VW_IC = {"seznam": <TmIcon id="view-list" size={18} />,"rows": <TmIcon id="view-rows" size={18} />,"cards": <TmIcon id="view-cards" size={18} />,"gal": <TmIcon id="view-gallery" size={18} />};
   const TmIcFiltr = ({ size = 17 }) => <TmIcon id="filter" size={size} />;
   const TM_VIEWS = [{ k: "seznam", cz: "Seznam", en: "List" }, { k: "rows", cz: "Řádky", en: "Rows" }, { k: "cards", cz: "Karty", en: "Cards" }, { k: "gal", cz: "Galerie", en: "Gallery" }];
-  const tmViewOk = (k) => TM_VIEWS.some((v) => v.k === k) ? k : "rows";
-  const tmViewLabel = (k) => { const v = TM_VIEWS.find((x) => x.k === tmViewOk(k)); return L(v.cz, v.en); };
-  const tmNextView = (k) => TM_VIEWS[(TM_VIEWS.findIndex((x) => x.k === tmViewOk(k)) + 1) % TM_VIEWS.length].k;
+  const tmViewOk = (k, views = TM_VIEWS) => views.some((v) => v.k === k) ? k : "rows";
+  const tmViewLabel = (k, views = TM_VIEWS) => { const v = views.find((x) => x.k === tmViewOk(k, views)); return L(v.cz, v.en); };
+  const tmNextView = (k, views = TM_VIEWS) => views[(views.findIndex((x) => x.k === tmViewOk(k, views)) + 1) % views.length].k;
 
-  function ViewCycle({ value, onChange }) {
+  function ViewCycle({ value, onChange, extraView }) {
     const { t } = useT();
-    const cur = tmViewOk(value), nx = tmNextView(cur);
+    const views = extraView ? [...TM_VIEWS, extraView] : TM_VIEWS;
+    const cur = tmViewOk(value, views), nx = tmNextView(cur, views);
     return (
-      <button type="button" data-tm-surface="control" onClick={() => onChange(nx)} aria-label={L("Zobrazení: ", "View: ") + tmViewLabel(cur)}
-        title={L("Zobrazení · ", "View · ") + tmViewLabel(cur) + " → " + tmViewLabel(nx)}
+      <button type="button" data-tm-surface="control" onClick={() => onChange(nx)} aria-label={L("Zobrazení: ", "View: ") + tmViewLabel(cur, views)}
+        title={L("Zobrazení · ", "View · ") + tmViewLabel(cur, views) + " → " + tmViewLabel(nx, views)}
         style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 36, height: 36, flexShrink: 0, background: "transparent", border: "none", borderRadius: 9, cursor: "pointer", color: t.textMuted }}>
-        <span key={cur} className="tm-turn" style={{ display: "inline-flex" }}>{TM_VW_IC[cur]}</span>
+        <span key={cur} className="tm-turn" style={{ display: "inline-flex" }}>{cur === extraView?.k ? extraView.icon : TM_VW_IC[cur]}</span>
       </button>
     );
   }

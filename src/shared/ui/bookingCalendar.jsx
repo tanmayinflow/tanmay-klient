@@ -3,6 +3,7 @@ import { NumberField } from "./NumberField.jsx";
 import { ChoiceField } from "./ChoiceField.jsx";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { TmIcon } from "./icons.jsx";
+import { calendarGlassTone } from "./calendarGlass.js";
 import * as B from "../../booking/index.js";
 import { ACTIVE_CALENDAR_STATUSES, COACH_CALENDAR_ZONE as ZONE, calendarTime, parseCalendarTime, validCalendarWindows,
   genericDayOverrides, calendarDayWindows, editableDayWindows, calendarDayItems,
@@ -46,6 +47,7 @@ export function createBookingCalendarUI({ useT, L, getLang, fetchBooking, errorC
     const request = useRef(0), editorRef = useRef(null);
     const rootRef = useRef(null), dayRefs = useRef({}), drag = useRef(null), actions = useRef(null), skipClick = useRef(0);
     const from = view === "week" ? B.startOfISOWeek(date) : date;
+    const today = B.localDateISO(Date.now(), ZONE);
     const days = useMemo(() => Array.from({ length: view === "week" ? 7 : 1 }, (_, i) => B.shiftDateISO(from, i)), [from, view]);
     const service = catalog?.services.find(s => s.id === serviceId);
     const locations = calendarServiceLocations(service, catalog?.locations);
@@ -286,9 +288,9 @@ export function createBookingCalendarUI({ useT, L, getLang, fetchBooking, errorC
       {!loading && data && <>
         <div data-tm-calendar-grid style={{ border: `1px solid ${t.borderSoft}`, borderRadius: 12, overflow: "clip", maxWidth: "100%" }}>
           <div data-tm-calendar-head style={{ position: "sticky", top: "calc(var(--tm-calendar-top, 0px) + env(safe-area-inset-top, 0px))", zIndex: 6, display: "grid", gridTemplateColumns: `${axisWidth}px repeat(${days.length},minmax(0,1fr))`, background: t.card, borderBottom: `1px solid ${t.border}` }}>
-            <span aria-hidden="true" style={{ fontSize: 10, color: t.textSec, alignSelf: "center", textAlign: "center" }}>{ZONE === "Europe/Prague" ? L("Čas", "Time") : ""}</span>
-            {days.map(d => <div key={d} style={{ minWidth: 0, borderLeft: `1px solid ${t.borderSoft}`, textAlign: "center" }}>
-              <button type="button" aria-label={`${dayLabel(d)} ${L("zvětšit den", "open day")}`} onClick={() => { setDate(d); setView("day"); }} style={{ ...btn, display: "grid", justifyContent: "center", gap: 1, border: 0, padding: compact && view === "week" ? "7px 0" : "7px", width: "100%", borderRadius: 0, color: d === B.localDateISO(Date.now(), ZONE) ? t.accentInk || t.accent : t.text }}>
+            <span aria-hidden="true" data-glass-tone="slate" style={{ display: "grid", placeItems: "center", fontSize: 10, color: t.textSec }}>{ZONE === "Europe/Prague" ? L("Čas", "Time") : ""}</span>
+            {days.map(d => <div key={d} data-glass-tone={calendarGlassTone(d)} data-calendar-selected={d === date ? "true" : undefined} style={{ minWidth: 0, borderLeft: `1px solid ${t.borderSoft}`, textAlign: "center" }}>
+              <button type="button" aria-current={d === today ? "date" : undefined} aria-label={`${dayLabel(d)} ${L("zvětšit den", "open day")}`} onClick={() => { setDate(d); setView("day"); }} style={{ ...btn, display: "grid", justifyContent: "center", gap: 1, border: 0, padding: compact && view === "week" ? "7px 0" : "7px", width: "100%", borderRadius: 0, color: d === today ? t.accentInk || t.accent : t.text }}>
                 <span style={{ fontSize: compact && view === "week" ? 10 : 12 }}>{new Date(`${d}T12:00:00Z`).toLocaleDateString(language === "cs" ? "cs-CZ" : "en-GB", { weekday: "short", timeZone: "UTC" }).slice(0, 2)}</span>
                 <span style={{ fontFamily: DISPLAY_FONT, fontSize: compact && view === "week" ? 20 : 24 }}>{Number(d.slice(-2))}</span>
               </button>

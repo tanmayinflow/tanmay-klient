@@ -68,15 +68,16 @@ try {
   check("hledání je v hlavičce", s0.hledani);
   check("nikde nestojí Locked", s0.zakazana.length === 0, s0.zakazana.join(", "));
 
-  // Přepínač zobrazení projde všechny čtyři hustoty a nespadne.
-  const cyklus = await page.evaluate(async () => {
-    const b = document.querySelector('[aria-label^="Zobrazení"]');
-    if (!b) return 0;
-    let n = 0;
-    for (let i = 0; i < 4; i++) { b.click(); await new Promise((r) => setTimeout(r, 260)); n++; }
-    return n;
-  });
-  check("zobrazení se dá procyklovat", cyklus === 4, String(cyklus));
+  const toggle = page.getByRole("button", { name: /^Zobrazení: / });
+  const viewLabels = [];
+  for (let i = 0; i < 5; i++) {
+    const current = await toggle.getAttribute("aria-label");
+    viewLabels.push(current);
+    await toggle.click();
+    await page.waitForFunction(previous => document.querySelector('[aria-label^="Zobrazení: "]')?.getAttribute("aria-label") !== previous, current);
+  }
+  check("pět zobrazení včetně Knihovny se vrátí na původní volbu", new Set(viewLabels).size === 5
+    && viewLabels.includes("Zobrazení: Knihovna") && await toggle.getAttribute("aria-label") === viewLabels[0], viewLabels.join(", "));
 
   // Hledání se otevře a zavře Escapem.
   await page.evaluate(() => { const b = document.querySelector('[aria-label="Hledat v pramenech"]'); if (b) b.click(); });

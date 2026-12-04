@@ -1,26 +1,78 @@
+const imageActions = [
+  ["up", "Posunout obrázek nahoru", "Move image up", "M12 19V5m-6 6 6-6 6 6"],
+  ["down", "Posunout obrázek dolů", "Move image down", "M12 5v14m-6-6 6 6 6-6"],
+  ["minus", "Zmenšit obrázek", "Make image smaller", "M5 12h14"],
+  ["plus", "Zvětšit obrázek", "Make image larger", "M5 12h14m-7-7v14"],
+  ["del", "Odebrat obrázek", "Remove image", "M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13m-8 4v5m4-5v5"],
+];
+
+export function inlineImageToolbarHtml(L) {
+  const buttons = imageActions.map(([action, cs, en, path]) => {
+    const name = L(cs, en);
+    return '<button type="button" tabindex="-1" data-act="' + action + '" aria-label="' + name + '" title="' + name + '">'
+      + '<svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="' + path + '"/></svg></button>';
+  });
+  return '<span class="tm-fig-tools" contenteditable="false" popover="manual" role="group" aria-hidden="true" aria-label="'
+    + L("Úpravy obrázku", "Image controls") + '">' + buttons.join("") + '</span>';
+}
+
 // Images remain part of the note. Selection of their editing controls is
 // transient DOM state and never becomes note content or sync data.
 export function attachInlineImageControls(editor, { isLocked = () => false, label = "Edit image" } = {}) {
   if (!editor) return () => {};
   const doc = editor.ownerDocument;
-  let held = null, active = null, timer = null, released = false;
+  let held = null, active = null, anchor = null, timer = null, frame = null, released = false;
+  const win = doc.defaultView;
   const figureAt = target => target?.closest?.("figure.tm-fig[data-img]");
   const cancelHold = () => { clearTimeout(timer); timer = null; held = null; };
   const hide = () => {
     cancelHold();
     if (active) {
       active.removeAttribute("data-tools-open");
-      active.querySelector(".tm-fig-tools")?.setAttribute("aria-hidden", "true");
+      const tools = active.querySelector(".tm-fig-tools");
+      if (tools?.isConnected && tools.hidePopover && tools.matches(":popover-open")) tools.hidePopover();
+      tools?.setAttribute("aria-hidden", "true");
       active.querySelectorAll(".tm-fig-tools button").forEach(b => b.tabIndex = -1);
     }
     active = null;
+    anchor = null;
   };
-  const show = figure => {
+  const position = () => {
+    if (!active || !anchor) return;
+    const tools = active.querySelector(".tm-fig-tools");
+    if (!tools || !editor.contains(active)) return hide();
+    const rect = active.getBoundingClientRect();
+    const vp = win.visualViewport;
+    const left = vp?.offsetLeft || 0, top = vp?.offsetTop || 0;
+    const width = vp?.width || win.innerWidth, height = vp?.height || win.innerHeight;
+    if (rect.bottom <= top || rect.top >= top + height || rect.right <= left || rect.left >= left + width) return hide();
+    const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+    tools.style.maxWidth = Math.max(44, width - 16) + "px";
+    // The top layer escapes scrolling sheets and the width of a resized photo.
+    // Older browsers keep the same controls positioned relative to the figure.
+    const floating = typeof tools.showPopover === "function";
+    if (floating && !tools.matches(":popover-open")) tools.showPopover();
+    const box = tools.getBoundingClientRect();
+    const x = clamp(rect.left + anchor.x, left, left + width);
+    const y = clamp(rect.top + anchor.y, top, top + height);
+    const above = y - box.height - 12;
+    const barTop = above >= top + 8 ? above : y + 12;
+    tools.style.left = (clamp(x - box.width / 2, left + 8, left + width - box.width - 8) - (floating ? 0 : rect.left)) + "px";
+    tools.style.top = (clamp(barTop, top + 8, top + height - box.height - 8) - (floating ? 0 : rect.top)) + "px";
+  };
+  const schedulePosition = () => {
+    if (!active || frame != null) return;
+    frame = win.requestAnimationFrame(() => { frame = null; position(); });
+  };
+  const show = (figure, point) => {
     if (released || isLocked() || !editor.contains(figure)) return;
     hide(); active = figure;
+    const rect = figure.getBoundingClientRect();
+    anchor = point ? { x: point.x - rect.left, y: point.y - rect.top } : { x: rect.width / 2, y: 0 };
     figure.setAttribute("data-tools-open", "true");
     figure.querySelector(".tm-fig-tools")?.setAttribute("aria-hidden", "false");
     figure.querySelectorAll(".tm-fig-tools button").forEach(b => b.tabIndex = 0);
+    position();
   };
   const prepare = () => {
     if (active && !editor.contains(active)) hide();
@@ -34,6 +86,7 @@ export function attachInlineImageControls(editor, { isLocked = () => false, labe
         figure.querySelectorAll(".tm-fig-tools button").forEach(b => b.tabIndex = -1);
       }
     });
+    schedulePosition();
   };
   const down = e => {
     const figure = figureAt(e.target);
@@ -41,7 +94,7 @@ export function attachInlineImageControls(editor, { isLocked = () => false, labe
     cancelHold();
     if (e.isPrimary === false || e.button > 0 || isLocked() || !figure || !editor.contains(figure) || e.target.closest(".tm-fig-tools")) return;
     held = { figure, x: e.clientX, y: e.clientY, pointerId: e.pointerId };
-    timer = setTimeout(() => { if (held) show(held.figure); }, 500);
+    timer = setTimeout(() => { if (held) show(held.figure, held); }, 500);
   };
   const move = e => {
     if (held && (e.pointerId !== held.pointerId || Math.hypot(e.clientX - held.x, e.clientY - held.y) > 10)) cancelHold();
@@ -58,7 +111,7 @@ export function attachInlineImageControls(editor, { isLocked = () => false, labe
   const context = e => {
     const figure = figureAt(e.target);
     if (!figure || !editor.contains(figure) || isLocked()) return;
-    e.preventDefault(); show(figure);
+    e.preventDefault(); show(figure, e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : null);
   };
   const blur = e => { if (active && e.relatedTarget && !active.contains(e.relatedTarget)) hide(); };
   const Observer = doc.defaultView.MutationObserver;
@@ -69,7 +122,10 @@ export function attachInlineImageControls(editor, { isLocked = () => false, labe
   doc.addEventListener("pointermove", move, { passive: true });
   doc.addEventListener("pointerup", cancelHold, true);
   doc.addEventListener("pointercancel", cancelHold, true);
-  doc.addEventListener("scroll", hide, true);
+  doc.addEventListener("scroll", schedulePosition, true);
+  win.addEventListener("resize", schedulePosition);
+  win.visualViewport?.addEventListener("resize", schedulePosition);
+  win.visualViewport?.addEventListener("scroll", schedulePosition);
   editor.addEventListener("keydown", key, true);
   editor.addEventListener("contextmenu", context);
   editor.addEventListener("focusout", blur);
@@ -79,7 +135,11 @@ export function attachInlineImageControls(editor, { isLocked = () => false, labe
     doc.removeEventListener("pointermove", move);
     doc.removeEventListener("pointerup", cancelHold, true);
     doc.removeEventListener("pointercancel", cancelHold, true);
-    doc.removeEventListener("scroll", hide, true);
+    if (frame != null) win.cancelAnimationFrame(frame);
+    doc.removeEventListener("scroll", schedulePosition, true);
+    win.removeEventListener("resize", schedulePosition);
+    win.visualViewport?.removeEventListener("resize", schedulePosition);
+    win.visualViewport?.removeEventListener("scroll", schedulePosition);
     editor.removeEventListener("keydown", key, true);
     editor.removeEventListener("contextmenu", context);
     editor.removeEventListener("focusout", blur);

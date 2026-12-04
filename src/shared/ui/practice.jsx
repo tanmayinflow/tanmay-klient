@@ -360,8 +360,8 @@ export function createPracticeUI(deps) {
           () => setSel(sel === e.id ? null : e.id),
           <>
             {e.zamek && <p>{L("Text je zamčený.", "This entry is locked.")}</p>}
-            <RichArea zamek={!!e.zamek} value={e.text || ""} onChange={(v) => st.updateEntry("journal", e.id, current => current.zamek ? {} : { text: v })} />
             <AttachmentStrip att={e.att} onRemove={st.editMode && !e.zamek ? ((id) => st.updateEntry("journal", e.id, { att: (e.att || []).filter((x) => x.id !== id) })) : undefined} />
+            <RichArea zamek={!!e.zamek} value={e.text || ""} onChange={(v) => st.updateEntry("journal", e.id, current => current.zamek ? {} : { text: v })} />
           </>
         ))}
         {archive.map((e, i) => row(

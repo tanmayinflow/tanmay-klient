@@ -3,7 +3,7 @@ import { DEVICE_ACCESS_KEY, readDeviceAccess, grantDeviceAccess, finishOfflineLo
 import { TextSelectionActions } from "./shared/ui/TextSelectionActions.jsx";
 import { beginNavigationSwipe, navigationSwipeBlocked, navigationSwipeDirection, hasTextSelection, watchNavigationSelection } from "./shared/ui/navigationGesture.js";
 import { createScreenWakeController, observeReadingScreen } from "./shared/ui/screenWake.js";
-import { attachInlineImageControls } from "./shared/ui/inlineImageControls.js";
+import { attachInlineImageControls, inlineImageToolbarHtml } from "./shared/ui/inlineImageControls.js";
 import { FilePickerLabel, filePickerInputStyle } from "./shared/ui/filePicker.jsx";
 import { DateField, DateFieldContext } from './shared/ui/DateField.jsx';
 import { MediaPreparationStatus } from "./shared/ui/MediaPreparationStatus.jsx";
@@ -1219,11 +1219,14 @@ function EntryForm({ tags, initial, onSave, onCancel }) {
   const addFiles = async (fileList) => {
     if (!fileList || !fileList.length) return;
     setBusy(true);
-    const ok = await filesToAtts(fileList, st.ask);
-    setAtt((a) => [...a, ...ok]);
-    return ok;
-    setBusy(false);
-    if (fileRef.current) fileRef.current.value = "";
+    try {
+      const added = await filesToAtts(fileList, st.ask);
+      setAtt(previous => [...previous, ...added]);
+      return added;
+    } finally {
+      setBusy(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
   };
   return (
     <div style={{ background: t.callout, border: `1px solid ${t.border}`, borderRadius: 10, padding: 14, margin: "10px 0" , boxShadow: t.shadow }}>
@@ -1233,6 +1236,7 @@ function EntryForm({ tags, initial, onSave, onCancel }) {
           <button key={label} onClick={() => setSelTags((cur) => cur.includes(label) ? cur.filter((x) => x !== label) : [...cur, label])} style={{ border: "none", cursor: "pointer", background: "transparent", padding: 0, opacity: selTags.includes(label) ? 1 : 0.4 }}><Tag label={label} color={color} /></button>
         ))}
       </div>
+      <AttachmentStrip att={att} onRemove={(id) => setAtt((a) => a.filter((x) => x.id !== id))} />
       <div style={{ ...fieldStyle(t), minHeight: 96, cursor: "text", padding: "9px 12px" }}>
         <RichArea value={text} onChange={setText} onPasteFiles={addFiles} placeholder="Text…" />
       </div>
@@ -1243,7 +1247,6 @@ function EntryForm({ tags, initial, onSave, onCancel }) {
         </button>
         {att.length > 0 && <span style={{ fontFamily: FONT_BODY, fontSize: 12, color: t.textMuted }}>{att.length} {L("příloh", "attachments")} · {fmtSize(att.reduce((s, a) => s + (a.size || 0), 0))}</span>}
       </div>
-      <AttachmentStrip att={att} onRemove={(id) => setAtt((a) => a.filter((x) => x.id !== id))} />
       <div style={{ display: "flex", gap: 8, marginTop: att.length ? 10 : 0 }}>
         <button onClick={() => { if (title.trim() || text.trim() || att.length) onSave({ title: title.trim() || L("(bez názvu)", "(untitled)"), tag: selTags[0] || "", tags: selTags, text: text.trim(), att }); }} style={{ background: t.accent, color: t.onAccent, border: "none", borderRadius: 8, padding: "8px 16px", cursor: "pointer", fontFamily: FONT_BODY, fontSize: 13, fontWeight: 500 }}>{L("Uložit", "Save")}</button>
         <button onClick={onCancel} style={{ background: "transparent", color: t.textSec, border: `1px solid ${t.border}`, borderRadius: 8, padding: "8px 16px", cursor: "pointer", fontFamily: FONT_BODY, fontSize: 13 }}>{L("Zrušit", "Cancel")}</button>
@@ -2061,9 +2064,11 @@ function NahledPoznamky({ entry, kind = "notebook", tags = [], onZavri, onPsat, 
           Klepnutí do textu vrací zpátky k psaní. */}
       <div ref={teloRef} onClick={e=>e.stopPropagation()} className={"tm-scroll tm-nahled-telo" + (stranky ? " tm-stranky" : "")}
         style={{ position: "absolute", left: 0, right: 0, top: "calc(64px + env(safe-area-inset-top))", bottom: "calc(64px + env(safe-area-inset-bottom))", overflowY: stranky ? "hidden" : "auto", overflowX: "hidden", overscrollBehavior: "contain", padding: "0 18px", cursor: editing ? "text" : "auto" }}>
-        {editing ? <div style={{maxWidth:640,margin:"0 auto"}}><RichArea value={entry.text||""} onChange={saveText} zamek={!!entry.zamek} zen={false}/></div> : stranky
-          ? <div className="tm-strcol"><div className="tm-rich" dangerouslySetInnerHTML={{ __html: html }} /></div>
-          : <div className="tm-rich" style={{ maxWidth: 640, margin: "0 auto" }} dangerouslySetInnerHTML={{ __html: html }} />}
+        <div className={!editing && stranky ? "tm-strcol" : undefined} style={!editing && stranky ? undefined : { maxWidth: 640, margin: "0 auto" }}>
+          {!!entry.att?.length && <AttachmentStrip att={entry.att} />}
+          {editing ? <RichArea value={entry.text||""} onChange={saveText} zamek={!!entry.zamek} zen={false}/>
+            : <div className="tm-rich" dangerouslySetInnerHTML={{ __html: html }} />}
+        </div>
       </div>
       {/* Nápověda i počet stránek mají společné malé zápatí. Text může
           zalomit a číslo zůstává vedle něj, nikdy přes poslední řádek čtení. */}
@@ -3534,20 +3539,13 @@ function RichText({ text, style }) {
 const IMG_RE = /^!img\(([^|)]+)\|(\d+)\)$/;
 function figHtml(id, w, t) {
   const url = r2Url(id);
-  const b = 'style="all:unset;cursor:pointer;color:#F4F0EB;font-size:12px;line-height:1;padding:3px 6px;border-radius:5px;font-family:sans-serif;"';
-  const bar = 'style="position:absolute;top:6px;right:6px;display:flex;gap:1px;background:rgba(20,18,16,0.62);border-radius:8px;padding:2px;"';
   const xe = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const wn = Math.max(60, Math.min(1200, parseInt(w, 10) || 320));
-  return '<figure contenteditable="false" data-img="' + xe(id) + '" data-w="' + wn + '" class="tm-fig" style="position:relative;display:block;margin:10px 0;width:' + wn + 'px;max-width:100%;">'
+  return '<figure contenteditable="false" data-img="' + xe(id) + '" data-w="' + wn + '" class="tm-fig" style="position:relative;display:block;margin:10px 0;width:' + wn + 'px;max-width:100%;--tm-fig-panel:' + t.bg + ';--tm-fig-ink:' + t.text + ';--tm-fig-border:' + t.borderSoft + ';">'
     + '<img src="' + url + '" alt="" draggable="false" style="width:100%;display:block;border-radius:8px;border:1px solid ' + t.borderSoft + ';" />'
-    + '<span class="tm-fig-tools" contenteditable="false" ' + bar + '>'
-    + '<button type="button" data-act="up" title="Nahoru" ' + b + '>↑</button>'
-    + '<button type="button" data-act="down" title="Dolů" ' + b + '>↓</button>'
-    + '<button type="button" data-act="minus" title="Zmenšit" ' + b + '>–</button>'
-    + '<button type="button" data-act="plus" title="Zvětšit" ' + b + '>+</button>'
-    + '<button type="button" data-act="del" title="Odebrat" ' + b + '>✕</button>'
-    + '</span></figure>';
+    + inlineImageToolbarHtml(L) + '</figure>';
 }
+
 function mdToHtml(md, t) {
   const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const inline = (s) => {
@@ -4403,13 +4401,13 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
         // Inline figures reference cloud URLs. A regular attachment can also be opened from IndexedDB.
         if (!onPasteFiles) throw error;
         const saved = await attachEditorFiles([blob]);
-        if (active() && saved?.length) prevodHlas({ stav: "hotovo", text: L("Obrázek najdeš pod textem mezi přílohami.", "The image is available in the attachments below the text.") });
+        if (active() && saved?.length) prevodHlas({ stav: "hotovo", text: L("Obrázek je nahoře mezi přílohami.", "The image is in the attachments above the text.") });
         return;
       }
       if (!active()) return;
       el.focus();
       const range = savedRange && el.contains(savedRange.commonAncestorContainer) ? savedRange : document.createRange();
-      if (range !== savedRange) { range.selectNodeContents(el); range.collapse(false); }
+      if (range !== savedRange) { range.selectNodeContents(el); range.collapse(true); }
       const sel = window.getSelection();
       if (sel) { sel.removeAllRanges(); sel.addRange(range); }
       const markup = "<div><br></div>" + figHtml(gid, 320, t) + "<div><br></div>";
@@ -4969,9 +4967,9 @@ function NotebookCard({ entry, tags, selecting, selected, onToggleSel, onDragSel
               <span style={{ color: t.sage }}>◉</span>{L("Text je zamčený. Otevři nastavení poznámky a odemkni ho.", "The text is locked. Open the note settings to unlock it.")}
             </div>
           )}
+          <AttachmentStrip att={entry.att} onRemove={(st.editMode || full) && !entry.zamek ? ((id) => st.updateEntry(kind, entry.id, { att: (entry.att || []).filter((x) => x.id !== id) })) : undefined} />
           <RichArea recordingStatus={full ? recordingStatus : null} value={entry.text || ""} onChange={(v) => st.updateEntry(kind, entry.id, { text: v })} zamek={!!entry.zamek} onPasteFiles={attachFiles} naPrilohu={full ? naPrilohu : undefined} onZmensit={full ? onZmensit : undefined} stranky={full && entry.rezim === "stranky"} />
           <RecordingRecovery store={recordingStore} entryId={entry.id} onRecover={saveVoice} onDownload={tmDownloadRecording} t={t} lang={LANG} refresh={recording?.phase}/>
-          <AttachmentStrip att={entry.att} onRemove={(st.editMode || full) && !entry.zamek ? ((id) => st.updateEntry(kind, entry.id, { att: (entry.att || []).filter((x) => x.id !== id) })) : undefined} />
           {full && <Backlinks title={entry.title} selfId={entry.id} />}
         </div>
       )}
@@ -5341,8 +5339,8 @@ function PageNotebook({ koren, korenNazev }) {
               <HdrIcon title={L("Zahodit poznámku", "Discard note")} onClick={() => st.ask(L("Přesunout rozepsanou poznámku do koše?", "Move this draft to trash?"), () => st.removeEntry("notebook", draft.id))}><TrashIcon size={13} /></HdrIcon>
             </>}
           </div>
-          <RichArea key={noteFolder} value={draft?.text || ""} onChange={writeDraft} onPasteFiles={attachToDraft} placeholder={L("Piš…", "Write…")} />
           {draft?.att?.length > 0 && <AttachmentStrip att={draft.att} />}
+          <RichArea key={noteFolder} value={draft?.text || ""} onChange={writeDraft} onPasteFiles={attachToDraft} placeholder={L("Piš…", "Write…")} />
         </div>
       )}
       {/* jeden řádek, dvě cesty · pero je rychlá poznámka, zbytek řádku
@@ -5741,6 +5739,7 @@ function PageJournal() {
               některá z večerních otázek z Praxe — jenže ty patří k reflexi dne,
               ne do deníku, a hlavně: kdo podnět odklidí, chce ticho, ne jinou
               otázku na jeho místě. */}
+          {todayEntry && <AttachmentStrip att={todayEntry.att} onRemove={st.editMode ? ((id) => st.updateEntry("journal", todayEntry.id, { att: (todayEntry.att || []).filter((x) => x.id !== id) })) : undefined} />}
           <RichArea key={today} value={todayEntry ? todayEntry.text || "" : ""} onChange={writeToday} onPasteFiles={attachToday} placeholder={L("Piš…", "Write…")} />
           {/* „ZAPSAT DEN BEZ PSANÍ" ZRUŠENO. Zakládalo to zápisek s textem
               „— beze slov", aby den nevypadal jako vynechaný. Jenže tím do
@@ -5757,7 +5756,6 @@ function PageJournal() {
               {L("Vrátit podnět týdne", "Bring the week's prompt back")}
             </button>
           )}
-          {todayEntry && <AttachmentStrip att={todayEntry.att} onRemove={st.editMode ? ((id) => st.updateEntry("journal", todayEntry.id, { att: (todayEntry.att || []).filter((x) => x.id !== id) })) : undefined} />}
         </div>
       )}
       {!selecting && !composerOpen && todayEntry && (
@@ -8610,8 +8608,7 @@ const {
 // ---- PRAMENY · sdílená knihovna ------------------------------------------
 // Týž soubor jako v osobní aplikaci (src/shared/ui/sources.jsx). Klientské
 // Prameny neuměly hledat, přepínat zobrazení, vybírat dlouhým stiskem ani
-// nést „větu, kterou si nesu". Odeslání hotového dokumentu a Google Drive
-// zůstávají zatím jen v osobní aplikaci — předávají se, nekopírují.
+// nést „větu, kterou si nesu".
 const { OriginBadge, ContentDetail, ContentRow, PageContent } = createSourcesUI({
   useT, useStore, L, LV, hexA, uid, getLang,
   Tag, Select, PropRow,
@@ -8624,7 +8621,7 @@ const { OriginBadge, ContentDetail, ContentRow, PageContent } = createSourcesUI(
   iconBtn, fieldStyle, tmPlain, tmToTop,
   C_TYPES, C_TYPE_LABEL, C_TYPE_COLOR, C_PROGRESS, C_PROG_LABEL, C_PROG_COLOR,
   C_CATS, C_CATS_BY_TYPE, C_CAT_LABEL, tmDocPramene,
-  ExportBtn, gdEmbed: tmGdEmbed,
+  ExportBtn,
 });
 
 
