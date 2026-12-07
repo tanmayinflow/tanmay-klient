@@ -41,11 +41,12 @@ export const CONTENT_WORKSHOP_CSS = `
 .tm-soc-tabs button[aria-pressed=true] { background:var(--content-accent); border-color:var(--content-accent); color:var(--content-bg); }
 .tm-soc-tabs b { margin-left:6px; font-variant-numeric:tabular-nums; font-weight:700; color:var(--content-accent); }
 .tm-soc-tabs button[aria-pressed=true] b { color:inherit; }
+.tm-soc-view .tm-content-intro { margin:0; }
+.tm-soc-view .tm-content-path { margin:0; }
 .tm-soc-view { display:flex; flex-direction:column; gap:16px; font-family:var(--tm-font-body); color:var(--content-ink); font-size:15px; line-height:1.55; }
 .tm-soc-view p { margin:0; max-width:65ch; }
 .tm-soc-view ul,.tm-soc-view ol { margin:0; padding-left:1.25em; }
 .tm-soc-view li { margin:0 0 6px; max-width:65ch; }
-.tm-soc-h2 { font-family:var(--tm-font-display); font-weight:400; font-size:27px; line-height:1.15; margin:0; text-wrap:balance; }
 .tm-soc-h { font-family:var(--tm-font-tag); text-transform:uppercase; letter-spacing:.12em; font-size:12px; font-weight:600; margin:0 0 7px; color:var(--content-muted); }
 .tm-soc-muted { color:var(--content-muted); font-size:13px; }
 .tm-soc-next { border-left:3px solid var(--content-accent); padding:11px 14px; background:var(--content-card); border-radius:0 8px 8px 0; }
@@ -55,9 +56,6 @@ export const CONTENT_WORKSHOP_CSS = `
 .tm-soc-tile b { display:block; font-family:var(--tm-font-display); font-weight:400; font-size:30px; line-height:1.1; font-variant-numeric:tabular-nums; }
 .tm-soc-tile span { font-size:13px; color:var(--content-muted); }
 .tm-soc-box { background:var(--content-card); border:1px solid var(--content-line); border-radius:8px; padding:14px; }
-.tm-soc-path { display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:14px; }
-.tm-soc-path button { background:transparent; border:1px solid var(--content-line); border-radius:999px; padding:5px 11px; min-height:32px; color:var(--content-ink); font:inherit; cursor:pointer; }
-.tm-soc-path i { color:var(--content-accent); font-style:normal; }
 .tm-soc-list { display:flex; flex-direction:column; gap:10px; }
 .tm-soc-empty { color:var(--content-muted); border:1px dashed var(--content-line); border-radius:8px; padding:14px; }
 .tm-soc-card { background:var(--content-card); border:1px solid var(--content-line); border-left:4px solid var(--content-line); border-radius:8px; }

@@ -344,10 +344,11 @@ function SocRizeni({ panel, items, go, onOpen }) {
   const venku = podle((i) => i.status === "vysledky"), napady = podle((i) => i.status === "napad"), archiv = items.filter((i) => i.arch);
   const bezHlasu = navrhy.filter((i) => !i.hlas), sHlasem = navrhy.length - bezHlasu.length, cekaji = zive.filter((i) => i.ceka);
   const karty = (list, prazdno) => list.length ? <div className="tm-soc-list">{list.map((i) => <SocKarta key={i.id} i={i} onEdit={onOpen} />)}</div> : <p className="tm-soc-empty">{prazdno}</p>;
-  const uvod = (nadpis, text) => <><h2 className="tm-soc-h2">{nadpis}</h2>{text && <p className="tm-soc-muted">{text}</p>}</>;
-  if (panel === "navrhy") return <>{uvod(L("Návrhy k hlasování", "Proposals to vote on"), L("Rozklikni návrh a rozhodni. „Líbí, beru“ ho hned přesune do K natočení. „Líbí, uprav“ a „Nelíbí“ počkají na úpravu.", "Open a proposal and decide. “Yes, I'll take it” moves it straight to To film. The other two wait for changes."))}{karty(navrhy, L("Žádné návrhy nečekají.", "No proposals are waiting."))}</>;
+  // úvod každé záložky nese kresbu z původní dílny · papír a tuš zůstávají
+  const uvod = (nadpis, text, kresba = "content-pencil-v1.webp") => <div className="tm-content-intro"><h2>{nadpis}</h2>{text && <div className="tm-soc-muted">{text}</div>}<span className="tm-content-art" aria-hidden="true" style={{ "--content-art": 'url("/media/icons/' + kresba + '")' }} /></div>;
+  if (panel === "navrhy") return <>{uvod(L("Návrhy k hlasování", "Proposals to vote on"), L("Rozklikni návrh a rozhodni. „Líbí, beru“ ho hned přesune do K natočení. „Líbí, uprav“ a „Nelíbí“ počkají na úpravu.", "Open a proposal and decide. “Yes, I'll take it” moves it straight to To film. The other two wait for changes."), "content-folded-pages-v1.webp")}{karty(navrhy, L("Žádné návrhy nečekají.", "No proposals are waiting."))}</>;
   if (panel === "natocit") return <>{uvod(L("K natočení", "To film"), L("Karty, které se ti líbí. 1 znamená natočit nejdřív. Po natáčení klepni na Natočeno.", "The pieces you like. 1 means film first. After filming, tap Filmed."))}{karty(natocit, L("Nic k natočení. Vyber si v Návrzích.", "Nothing to film. Pick from Proposals."))}</>;
-  if (panel === "hotovo") return <>{uvod(L("Hotovo", "Done"))}
+  if (panel === "hotovo") return <>{uvod(L("Hotovo", "Done"), L("Natočené čeká na zveřejnění. U zveřejněného zapiš čísla a co tě to naučilo.", "Filmed pieces wait to be published. For published ones, log the numbers and the lesson."), "content-shell-v1.webp")}
     <h3 className="tm-soc-h">{L("Natočeno, čeká na zveřejnění", "Filmed, waiting to be published")}</h3>{karty(natoceno, L("Zatím nic natočeného.", "Nothing filmed yet."))}
     <h3 className="tm-soc-h">{L("Zveřejněno", "Published")}</h3>{karty(venku, L("Zatím nic zveřejněného.", "Nothing published yet."))}
     {archiv.length > 0 && <Toggle summary={L("Archiv", "Archive") + " · " + archiv.length} color="gray">{karty(archiv, "")}</Toggle>}</>;
@@ -360,17 +361,19 @@ function SocRizeni({ panel, items, go, onOpen }) {
   else if (natocit.length) { dalsi = L("natoč jedno z videí k natočení: ", "film one of the pieces to film: ") + natocit.length + "."; kam = "natocit"; }
   else { dalsi = L("zapiš nový nápad.", "capture a new idea."); kam = "napady"; }
   const dlazdice = [[bezHlasu.length, "Návrhy k hlasování", "Proposals to vote on", "navrhy"], [natocit.length, "K natočení", "To film", "natocit"], [natoceno.length, "Natočeno, nezveřejněno", "Filmed, unpublished", "hotovo"], [venku.length, "Zveřejněno", "Published", "hotovo"], [napady.length, "Nápady ve frontě", "Ideas in the queue", "napady"]];
-  const cesta = [["nápad", "idea", "napady"], ["návrh", "proposal", "navrhy"], ["líbí", "liked", "natocit"], ["natočení", "filming", "natocit"], ["zveřejnění", "publishing", "hotovo"], ["čísla", "results", "hotovo"]];
+  // cesta jednoho kusu · ikony a počty z původní dílny, klepnutí vede do záložky panelu
+  const pocet = (k) => zive.filter((i) => i.status === k).length;
+  const cesta = [["napad", "sprout", "Nápad", "Idea", "napady"], ["plan", "compass", "Návrh", "Proposal", "navrhy"], ["natocit", "film", "Natočení", "Filming", "natocit"], ["strih", "edit", "Úpravy", "Refine", "hotovo"], ["publikovat", "arrow-out", "Publikace", "Publish", "hotovo"], ["vysledky", "sprout", "Ohlédnutí", "Review", "hotovo"]];
   return <>
+    {uvod(L("Přehled", "Overview"), L("Co je teď na řadě a kolik čeho máš. Každý kus jde stejnou cestou.", "What is up next and how much of each you have. Every piece takes the same path."), "content-folded-pages-v1.webp")}
     <p className="tm-soc-next"><strong>{L("Teď na řadě: ", "Up next: ")}</strong><button type="button" onClick={() => go(kam)}>{dalsi}</button></p>
+    <div className="tm-content-path" role="group" aria-label={L("Cesta jednoho kusu", "The path of one piece")}>{cesta.map(([k, ikona, cz, en, cil]) => <button type="button" key={k} aria-label={L(cz, en) + " · " + pocet(k)} onClick={() => go(cil)}><FamilyIcon id={ikona} size={23} /><span className="phase-name">{L(cz, en)}</span><span className="phase-count">{pocet(k)}</span></button>)}</div>
     <div className="tm-soc-tiles">{dlazdice.map(([n, cz, en, cil]) => <button type="button" key={cz} className="tm-soc-tile" onClick={() => go(cil)}><b>{n}</b><span>{L(cz, en)}</span></button>)}</div>
     <div className="tm-soc-box"><h3 className="tm-soc-h">{L("Čeká na tebe", "Waiting for you")}</h3><ul>
       {sHlasem > 0 && <li>{L("Návrhy s tvou poznámkou čekají na úpravu: ", "Proposals with your note await changes: ") + sHlasem + "."}</li>}
       {cekaji.map((i) => <li key={i.id}><button type="button" className="tm-soc-link" onClick={() => onOpen(i.id)}>{i.title || L("(bez názvu)", "(untitled)")}</button>{socRadky(i.note)[0] ? " · " + socRadky(i.note)[0] : ""}</li>)}
       {!sHlasem && !cekaji.length && <li className="tm-soc-muted">{L("Teď nic.", "Nothing right now.")}</li>}
     </ul></div>
-    <div className="tm-soc-box"><h3 className="tm-soc-h">{L("Cesta jednoho videa", "The path of one piece")}</h3>
-      <div className="tm-soc-path">{cesta.map(([cz, en, cil], k) => <React.Fragment key={cz}>{k > 0 && <i aria-hidden="true">→</i>}<button type="button" onClick={() => go(cil)}>{L(cz, en)}</button></React.Fragment>)}</div></div>
     <Toggle summary={L("Kalendář natáčení a publikace", "Filming and publishing calendar")} color="stone"><SocKalendar items={zive} onOpen={onOpen} /></Toggle>
     <Toggle summary={L("Všechny kusy · filtry a tabule", "All pieces · filters and board")} color="stone"><SocDilna items={items} onOpen={onOpen} selectedPhase="all" /></Toggle>
     <Toggle summary={L("Pilíře obsahu a témata", "Content pillars & topics")} color="green"><SocPilire items={zive} /></Toggle>
