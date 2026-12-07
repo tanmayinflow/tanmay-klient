@@ -75,10 +75,11 @@ try {
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: "block",
     permissions: ["clipboard-read", "clipboard-write"],
   });
-  await context.addInitScript(() => {
+  await context.addInitScript(fixtureOrigin => {
+    if (location.origin !== fixtureOrigin) return;
     localStorage.setItem("tm-lang", "cs");
     localStorage.setItem("tmGuideVersion", "999");
-  });
+  }, origin);
   const errors = [];
   const page = await context.newPage();
   page.setDefaultTimeout(12000);
