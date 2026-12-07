@@ -1,3 +1,4 @@
+import { handleMcp, handleClientAi } from "./mcp/http.js";
 import { handleExercisePolicy, handleCustomExercises } from "../src/shared/product/exercisePolicyServer.js";
 import { ensureClientIdentities, clientIdentityConflict, registerClientIdentity, clientAccessRevoked, allowJoinAttempt } from "../src/shared/product/clientIdentityServer.js";
 import { boundedRequestText } from "../src/shared/product/boundedRequestText.js";
@@ -438,6 +439,7 @@ async function handleFilesList(request, env, userId) {
 const worker = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname === "/api/mcp") return handleMcp(request, env);
     if (url.pathname.startsWith("/api/")) {
       const identity = await verifiedAccessEmail(request,env);
       if (identity.error) return identity.error;
@@ -514,6 +516,10 @@ const worker = {
       // do D1 ani plnit R2, dokud nezadá vstupní slovo.
       if (!(await isMember(env, userId, accessEmail(request)))) {
         return Response.json({ ok: false, error: "not a member" }, { status: 403 });
+      }
+      if (url.pathname.startsWith("/api/ai/")) {
+        if (await clientAccessRevoked(env.DB, userId)) return Response.json({ok:false,code:"access-revoked"}, { status:403 });
+        return handleClientAi(request, env, userId, url);
       }
       if (url.pathname.startsWith("/api/aspect-boards/")) {
         return env.ASPECT_BOARDS.read(url.pathname, request.method);

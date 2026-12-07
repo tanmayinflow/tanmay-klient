@@ -1,3 +1,5 @@
+import { startClientAiBridge } from "./ai/bridge.js";
+import { AiConnectionsSettings } from "./shared/ui/AiConnectionsSettings.jsx";
 import { AppNotices } from "./shared/ui/AppNotices.jsx";
 import { DEVICE_ACCESS_KEY, readDeviceAccess, grantDeviceAccess, finishOfflineLogout, lockDeviceAccess } from "./shared/product/devicePrivacy.js";
 import { TextSelectionActions } from "./shared/ui/TextSelectionActions.jsx";
@@ -5533,7 +5535,9 @@ function PageJournal() {
 
   // ---- Dnes · jedna psací plocha — deník začíná dneškem, ne archivem ----
   const today = todayISO();
-  const todayEntry = all.find((e) => e.date === today) || (draftId ? all.find((e) => e.id === draftId) : null);
+  const todayEntry = (draftId && all.find((e) => e.id === draftId))
+    || all.find((e) => e.date === today && !e.committed && !e.zamek)
+    || all.find((e) => e.date === today);
   const newJournalId = React.useMemo(() => uid(), [today, todayEntry?.id]);
   const journalSeed = { id: todayEntry?.id || newJournalId, date: today, title: "", tag: "Den", text: "" };
   const writeToday = (v) => {
@@ -5763,7 +5767,11 @@ function PageJournal() {
           <span style={{ color: t.sand, display: "inline-flex" }}><PenIcon size={12} /></span>
           <span style={{ fontFamily: FONT_BODY, fontSize: 13, color: t.textSec }}>{todayEntry.zamek ? L("Dnešní zápis je zamčený", "Today’s entry is locked") : L("Dnešní zápis uložen", "Today's entry saved")} · {fmtCZ(today)}</span>
           <span style={{ flex: 1 }} />
-          <button onClick={() => todayEntry.zamek ? otevri(todayEntry.id) : setEditingToday(true)} style={{ background: "transparent", border: `1px solid ${t.border}`, borderRadius: 8, padding: "4px 14px", cursor: "pointer", color: t.textSec, fontFamily: FONT_BODY, fontSize: 12 }}>{todayEntry.zamek ? L("Číst", "Read") : L("Upravit", "Edit")}</button>
+          <button onClick={() => {
+            if (todayEntry.zamek) { otevri(todayEntry.id); return; }
+            setDraftId(todayEntry.id);
+            setEditingToday(true);
+          }} style={{ background: "transparent", border: `1px solid ${t.border}`, borderRadius: 8, padding: "4px 14px", cursor: "pointer", color: t.textSec, fontFamily: FONT_BODY, fontSize: 12 }}>{todayEntry.zamek ? L("Číst", "Read") : L("Upravit", "Edit")}</button>
         </div>
       )}
 
@@ -13657,8 +13665,10 @@ export default function App() {
     clientFetch("/api/profile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: v }) }).catch(() => {});
   };
   const [personalTarget,setPersonalTarget] = useState({});
-  const [settingsSection,setSettingsSection] = useState("");
-  const [setsOpen, setSetsOpen] = useState(false);
+  const [settingsSection,setSettingsSection] = useState(() =>
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("settings") === "ai" ? "ai" : ""
+  );
+  const [setsOpen, setSetsOpen] = useState(() => settingsSection === "ai");
   const [slideDir, setSlideDir] = useState(null);
   const pswipeRef = React.useRef(null);
   const swipeNavigationEnabled = (coll.ui?.swipeNavigation ?? coll.uiCfg?.swipeNavigation) !== false;
@@ -13761,7 +13771,13 @@ export default function App() {
       const stop = (e) => { if (e.touches && e.touches.length > 1) e.preventDefault(); };
       document.addEventListener("touchmove", stop, { passive: false });
       let last = 0;
-      const dbl = (e) => { const n = Date.now(); if (n - last < 320) e.preventDefault(); last = n; };
+      const dbl = (e) => {
+        // Native AI controls already handle double-tap zoom through touch-action.
+        if (e.target?.closest?.(".tm-ai-settings :is(button, summary, select, input, label, a)")) return;
+        const n = Date.now();
+        if (n - last < 320) e.preventDefault();
+        last = n;
+      };
       document.addEventListener("touchend", dbl, { passive: false });
       return () => { document.removeEventListener("touchmove", stop); document.removeEventListener("touchend", dbl); };
     } catch (e) {}
@@ -14102,6 +14118,7 @@ export default function App() {
     syncMarkSave(_ver.current, tmDocSig(snapshot));
     _dirty.current = _serializeDoc(_collRef.current, _editsRef.current) !== snapshot;
     _pendingSyncSnapshot.current = null;
+    if (typeof window !== "undefined" && typeof window.Event === "function") window.dispatchEvent(new window.Event("tm-ai-tick"));
     setSyncErr(null); setSyncPending(_dirty.current); setSyncOdlozeno(false); _druhSelhani.current = null;
   };
   const _acknowledgeRemote = (sdoc, ver, readSnapshot = null) => {
@@ -15714,6 +15731,22 @@ export default function App() {
     persistColl(prev=>clientAccount.isCurrent(owner)?mergeContentSnapshot(migrate(prev),snapshot,NB_DEFAULT_TAGS):prev);
     return snapshot.version;
   };
+  const aiContext = React.useRef(null);
+  aiContext.current = { ownerId, member, stateHydrated, conflict, persistColl, readVersion: _readVer, isEnabled };
+  React.useEffect(() => {
+    if (!ownerId || member !== true || !stateHydrated) return;
+    const owner = ownerId;
+    const current = () => aiContext.current?.ownerId === owner && aiContext.current.member === true &&
+      aiContext.current.stateHydrated && !aiContext.current.conflict && _syncReady.current &&
+      clientAccount.isCurrent(owner) && ownerLoad() === owner && !readDeviceAccess().locked;
+    return startClientAiBridge({
+      fetcher: clientFetch, current, view: () => _collRef.current,
+      available: room => aiContext.current.isEnabled(room),
+      synced: () => !_dirty.current && _serializeDoc(_collRef.current, _editsRef.current) === _lastSynced.current,
+      latest: async () => { const remote = await aiContext.current.readVersion(); return current() && remote?.ver === _ver.current; },
+      persist: updater => aiContext.current.persistColl(prev => current() ? updater(prev) : prev),
+    });
+  }, [ownerId, member, stateHydrated]);
   const store = { loadContentLibrary, contentLibraryReady:stateHydrated && !conflict && member === true, nbTagsFor, contentAvailable, journalAvailable: isEnabled("denik") && !roomPlacement(navConfig,"denik",navDefaults).hidden, readScale, setReadScale, uiCfg, setUiCfg, recentIds, pushRecent, nbFolders, addNbFolder, renameNbFolder, removeNbFolder, moveNbFolder, setEntriesFolder, restoreEntries, persistColl, undo, redo, canUndo: () => histRef.current.past.length > 0, canRedo: () => histRef.current.future.length > 0, caps, selDate, setSelDate, getDay, updateDay, has, edits, coll, addEntry, updateEntry, removeEntry, reorderEntry, allGoals, addGoal, removeUserGoal, trashBuiltinGoal, editGoal, pushGoalToDay, pullGoalFromDay, hasCoachGoals, listAreas, allSources, updateSourceNote, hasCoachSources, orphanSourceNotes, keepOrphanNote, forkCoachSource, addArea, removeArea, nbTags, addNbTag, renameNbTag, reorderNbTag, removeNbTag, importNotebook, importPractices, importContent, migrateContentSchema, jTags, addJTag, renameJTag, reorderJTag, removeJTag, importJournal, migrateCzJournal, migrateCzNotebook, removeEntries, setEntriesTag, trashList, restoreTrash, purgeTrash, purgeAllTrash, pomoSettings, setPomoSettings, pomoStats, addPomoTree, addPomoBlocks, monthsOf, setAreaMonth, goalNotes, addGoalNote, removeGoalNote, editMode, ask, setFinCfg, calCfg, setCalCfg, getCalendarDay, updateCalendarDays, setCalState, setCalendarAllDay, setMemento, setMandala, malaList, malaAdd, malaAddDeity, malaRemoveDeity, setKlCfg, goalMetaOf, setGoalMeta, areaMetaOf, setAreaMeta, areaVlqOf, setAreaVlq, openTarget, setOpenTarget, orderGoals, dragGoal, habitDefs, activeHabits, setHabitDefs, dayStatusLabels, setDayStatusLabel, areaIcon, setAreaIcon, setAreaIconId, reorderArea, renameArea, pageMetaOf, setPageMeta, seedTraining, tDayOf, setTDay, tRefs, removeTraining, removeTrainings,
     tvSessions, tvSessionOf, tvPutSession, tvEditSession, tvDropSession, tvPrefs, tvSetPrefs,
     tvDelivered, tvSetDelivered, tvTemplateOf, tvPlanOf, tvExerciseOf, tvSched, tvSetSched, tvApplyPlanDates, getClientTrainingCalendar, updateClientTrainingCalendar,
@@ -16262,6 +16295,11 @@ export default function App() {
               </button>
             ))}
 
+            <SetSection title={L("Připojení AI", "AI connections")} id="ai" open={settingsSection==="ai"} onOpen={setSettingsSection}>
+              {member === true && ["ready", "checking"].includes(accountStatus) && clientAccount.isCurrent(ownerId) && ownerLoad() === ownerId
+                ? <AiConnectionsSettings key={ownerId} t={t} lang={lang} fetcher={clientFetch}/>
+                : <p role="status" style={{ fontFamily: FONT_BODY, color: t.textSec }}>{L("Pro správu připojení AI se připoj k internetu a přihlas se ke svému účtu.", "To manage AI connections, connect to the internet and sign in to your account.")}</p>}
+            </SetSection>
             <SetSection title={L("Stránky a navigace","Pages and navigation")} id="rooms" open={settingsSection==="rooms"} onOpen={setSettingsSection}>
               <NavigationSettings t={t} lang={lang} config={navConfig} icons={NAV_ICONS} keys={CLIENT_ROOMS} defaults={navDefaults} onChange={saveNavigation} enabled={isEnabled} onEnable={enableNavigationRoom} onOpen={k=>{setSetsOpen(false);go(k);}}/>
             </SetSection>
