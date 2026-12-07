@@ -1,0 +1,29 @@
+name: Verify ChatGPT OAuth in client app
+on:
+  push:
+    branches: [qa/chatgpt-client-profile-20261207]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1f963b8c7d9a17fdae41ac89636ebfde66a7dfc7
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: test "$(git rev-parse HEAD)" = "1f963b8c7d9a17fdae41ac89636ebfde66a7dfc7"
+      - run: npm ci
+      - run: npm run check
+      - run: npm run browser:setup
+      - name: Locate hosted Chrome
+        run: |
+          chrome="$(command -v google-chrome)"
+          test -x "$chrome"
+          echo "CHROMIUM_PATH=$chrome" >> "$GITHUB_ENV"
+      - name: Check mobile AI settings and legacy connections
+        run: node tests/browser/ai-connections-settings.mjs
