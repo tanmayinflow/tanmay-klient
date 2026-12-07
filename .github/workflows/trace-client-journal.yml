@@ -1,0 +1,65 @@
+name: Trace client Journal synchronization
+on:
+  push:
+    branches: [qa/client-inapp-ai-journal-trace-20261207]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CANDIDATE_SHA: 427dfe80d50f9af95216793a50c0c0c5a8e0672d
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run browser:setup
+      - name: Trace synchronization state in the isolated account
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          function edit(path, swaps) {
+            let code=fs.readFileSync(path,'utf8');
+            for(const [from,to] of swaps) {
+              if (!code.includes(from)) throw new Error('tracing anchor missing '+path);
+              code=code.replace(from,to);
+            }
+            fs.writeFileSync(path,code);
+          }
+          edit('src/ai/bridge.js',[
+            ['      inactive = !pull.active;', '      inactive = !pull.active; console.log("QA SYNC pull", pull.ops.length, pull.version, !!pull.rooms.denik, inactive, synced(), valid());'],
+            ['if (inactive || !synced() || !(await latest()) || !valid()) return;', 'const eligible = !inactive && synced(); const isLatest = eligible && await latest(); console.log("QA SYNC eligible", eligible, isLatest, valid()); if(!isLatest || !valid()) return;'],
+            ['      if (pull.ops.length && valid() && synced() && view() === coll) {','      console.log("QA SYNC merge", pull.ops.length, valid(), synced(), view()===coll); if (pull.ops.length && valid() && synced() && view() === coll) {'],
+            ['if (fresh.version === pull.version && valid() && synced() && view() === coll) {','console.log("QA SYNC pre-persist", fresh.ops.length,fresh.version===pull.version, valid(), synced(), view()===coll); if (fresh.version === pull.version && valid() && synced() && view() === coll) {'],
+            ['    } catch {\n      /* Offline','    } catch (e) { console.log("QA SYNC error", /^account-changed|document-changed|bridge-unavailable$/.test(e.message) ? e.message : e.name);\n      /* Offline']
+          ]);
+          edit('tests/browser/ai-connections-settings.mjs',[
+            ['  const page = await context.newPage();','  context.on("page", p => {p.on("console", m => { if(m.text().startsWith("QA SYNC")) console.log(m.text(), context.pages().indexOf(p)); });p.on("pageerror", e=>console.log("QA PAGE ERROR",e.name));});\n  const page = await context.newPage();'],
+            ['    return route.fulfill({ status: reply.status','    if (url.pathname==="/api/state" || url.pathname.startsWith("/api/ai/bridge")) {const x=await reply.clone().json().catch(()=>({}));console.log("QA HTTP",context.pages().indexOf(request.frame().page()),request.method(),url.pathname,reply.status, x.ver??x.version??"-",x.doc?.coll?.journal?.length??"-",x.ops?.length??"-");}\n    return route.fulfill({ status: reply.status']
+          ]);
+          edit('tests/browser/client-ai-journal.mjs',[
+            ['  await checkRendered();','  try { await checkRendered(); } catch(e) {const changes=await callTool("changes_list",{}); console.log("QA JOURNAL statuses", changes.changes.map(x=>[x.seq,x.status]),"cards",await journal.locator("[data-card-journal]").count(),"expected",await card.count(),"visible",await page.evaluate(()=>document.visibilityState));throw e;}']
+          ]);
+          JS
+      - run: npm run build
+      - name: Locate hosted Chrome
+        shell: bash
+        run: |
+          set -euo pipefail
+          chrome="$(command -v google-chrome)"
+          test -x "$chrome"
+          echo "CHROMIUM_PATH=$chrome" >> "$GITHUB_ENV"
+      - name: Check the mobile settings flow
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/browser/ai-connections-settings.mjs | tee "$RUNNER_TEMP/ai-settings.log"
+          grep -Fxq 'PASS mobile AI settings (client)' "$RUNNER_TEMP/ai-settings.log"
