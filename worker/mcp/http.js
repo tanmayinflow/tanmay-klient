@@ -1,11 +1,14 @@
 import { boundedRequestText } from "../../src/shared/product/boundedRequestText.js";
 import { ROOMS } from "../../src/ai/rooms.js";
+import { handleOAuthConsent } from "./consent.js";
+import { oauthChallenge, oauthResourceMetadata, oauthToken } from "./oauth.js";
 import {
   ack,
   authenticate,
   changeConnection,
   connections,
   createConnection,
+  oauthConnectionStatement,
   ensureAi,
   fail,
   listChanges,
@@ -35,11 +38,22 @@ async function read(request, max) {
 }
 
 export async function handleMcp(request, env) {
+  const url = new URL(request.url);
+  const operation = url.searchParams.get("oauth");
+  if (operation === "resource") {
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return reply({ error: "method_not_allowed" }, 405, { Allow: "GET, HEAD" });
+    }
+    const response = reply(oauthResourceMetadata(url.origin));
+    return request.method === "HEAD" ? new Response(null, response) : response;
+  }
+  if (operation === "token") return oauthToken(request, env.DB);
+  if (operation !== null) return reply({ error: "not_found" }, 404);
   const token = /^Bearer (\S+)$/i.exec(request.headers.get("Authorization") || "")?.[1] || "";
-  const conn = await authenticate(env.DB, token);
+  const conn = await authenticate(env.DB, token, url.origin);
   if (!conn)
     return reply({ error: "unauthorized" }, 401, {
-      "WWW-Authenticate": 'Bearer realm="tanmay-klient-mcp"',
+      "WWW-Authenticate": oauthChallenge(url.origin),
     });
   const origin = request.headers.get("Origin");
   if (origin && origin !== new URL(request.url).origin) return reply({ error: "origin" }, 403);
@@ -74,6 +88,15 @@ export async function handleClientAi(request, env, user, url) {
     if (!["GET", "POST"].includes(method)) throw fail("method", 405);
     if (method === "POST" && request.headers.get("Origin") !== url.origin) throw fail("origin", 403);
     await ensureAi(db);
+    if (path === "oauth/authorize") {
+      const { definitions, rooms } = await roomState(db, user);
+      return handleOAuthConsent(request, db, {
+        userId: user,
+        accountLabel: request.headers.get("cf-access-authenticated-user-email")?.trim().toLowerCase(),
+        rooms: definitions.filter((name) => rooms[name]).map((name) => ({ name, label: ROOMS[name].label })),
+        connectionStatement: (id, perms) => oauthConnectionStatement(db, user, id, perms),
+      });
+    }
     if (method === "GET") {
       if (path === "admin") {
         const [state, items, changes] = await Promise.all([

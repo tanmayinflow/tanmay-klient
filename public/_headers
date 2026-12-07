@@ -11,3 +11,6 @@
 # the account-gated service worker, separately from the ordinary HTTP cache.
 https://app.tanmaypractice.com/assets/*
   Cache-Control: private, no-store
+
+/.well-known/oauth-authorization-server
+  Content-Type: application/json

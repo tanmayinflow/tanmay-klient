@@ -46,10 +46,16 @@ function SetupGuide({ provider, L }) {
       <li>{L("Vrať se sem, vyber místnost a klepni na Vytvořit klíč. Klepni na Kopírovat klíč a vlož ho do pole pro HTTP Bearer Token v Mistralu. Do pole pro token patří samotný klíč.", "Come back here, select a room and choose Create key. Select Copy key and paste it into Mistral’s HTTP Bearer Token field. Enter the key alone in the token field.")}</li>
     </ol>
   </details>;
-  if (provider === "chatgpt") return <p className="tm-ai-note">
-    {L("Přímé propojení s ChatGPT zatím není dostupné. ChatGPT pro přihlášení k soukromé aplikaci potřebuje OAuth. Tato aplikace zatím vydává přístupové klíče pro Claude a další asistenty, kteří je přijímají.",
-      "A direct ChatGPT connection is not available yet. ChatGPT needs OAuth to sign in to a private app. This app currently issues access keys for Claude and other assistants that accept them.")}
-  </p>;
+  if (provider === "chatgpt") return <details className="tm-ai-guide">
+    <summary>{L("Postup pro ChatGPT", "ChatGPT setup guide")}</summary>
+    <ol>
+      <li>{L("Klepni zde na Kopírovat adresu. Pak na počítači otevři ", "Select Copy address here, then open ")}<a href="https://chatgpt.com/plugins" target="_blank" rel="noopener noreferrer">{L("Pluginy v ChatGPT", "ChatGPT Plugins")}</a>{L(" a vyber + → Přidat vlastní server MCP.", " on your computer and choose + → Add custom MCP server.")}</li>
+      <li>{L("Do pole Název napiš Tanmay Practice. V části Připojení vyber Adresa URL serveru a vlož zkopírovanou adresu. Ikonu a popis můžeš přeskočit.", "Enter Tanmay Practice for Name. Under Connection, select Server URL and paste the address you copied. The icon and description are optional.")}</li>
+      <li>{L("V poli Ověřování ponech OAuth. Pokud tě Pokročilá nastavení OAuth vyzvou k výběru způsobu registrace, vyber dokument s metadaty klienta (CIMD).", "Under Authentication, select OAuth. If Advanced OAuth settings asks you to choose a registration method, select Client ID Metadata Document (CIMD).")}</li>
+      <li>{L("Přečti si upozornění, zaškrtni Rozumím a chci pokračovat a vyber Vytvořit jako plugin. Vytvořený plugin nainstaluj.", "Read the notice, check I understand and want to continue, then select Create as a plugin. Install the plugin you just created.")}</li>
+      <li>{L("Až tě ChatGPT vyzve k připojení, otevře se Tanmay Practice. Přihlas se ke svému účtu. Pro první zkoušku vyber u jedné místnosti, třeba u Zápisníku, možnost Pouze čtení. Klepni na Povolit vybraný přístup a vrať se do chatu.", "When ChatGPT prompts you to connect, sign in to Tanmay Practice. For a first test, choose read-only access for one room, such as Notebook. Approve the selected access, then return to the chat.")}</li>
+    </ol>
+  </details>;
   const claude = provider === "claude";
   return <details className="tm-ai-guide">
     <summary>{claude ? L("Postup pro Claude", "Claude setup guide") : L("Postup pro jiného asistenta", "Setup guide for another assistant")}</summary>
@@ -93,21 +99,21 @@ function ConnectionSetup({ data, L, roomName, busy, change, fresh, setFresh, cop
     });
   };
   return <>
-    <p>{L("Každému asistentovi vytvoř vlastní klíč. Kdykoli mu můžeš upravit oprávnění nebo ho odpojit.", "Give each assistant its own key. You can change its permissions or disconnect it at any time.")}</p>
+    <p>{L("Vyber asistenta, kterého chceš propojit se svým účtem.", "Choose the assistant you want to connect to your account.")}</p>
     <label className="tm-ai-field">{L("Asistent", "Assistant")}
       <select value={provider} onChange={selectProvider} disabled={busy || !!fresh}>
         <option value="claude">Claude</option><option value="mistral">Mistral Vibe</option><option value="chatgpt">ChatGPT</option>
         <option value="other">{L("Jiný asistent", "Other assistant")}</option>
       </select>
     </label>
-    <SetupGuide provider={provider} L={L} />
-    {provider !== "chatgpt" && <>
-      <div className="tm-ai-field"><span>{L("Adresa serveru (MCP)", "Server address (MCP)")}</span>
-        <div className="tm-ai-address"><code>{data.endpoint}</code>
-          <button type="button" onClick={() => copy(data.endpoint, L("Adresa zkopírována.", "Address copied."))}>{L("Kopírovat adresu", "Copy address")}</button>
-        </div>
+    {provider === "chatgpt" && <p>{L("Do ChatGPT zkopíruješ adresu serveru. Přístup ke svým místnostem pak schválíš přímo v Tanmay Practice.", "Copy the server address into ChatGPT, then approve access to your rooms in Tanmay Practice.")}</p>}
+    <div className="tm-ai-field"><span>{L("Adresa serveru (MCP)", "Server address (MCP)")}</span>
+      <div className="tm-ai-address"><code>{data.endpoint}</code>
+        <button type="button" onClick={() => copy(data.endpoint, L("Adresa zkopírována.", "Address copied."))}>{L("Kopírovat adresu", "Copy address")}</button>
       </div>
-      {fresh ? <div className="tm-ai-key-panel">
+    </div>
+    <SetupGuide key={provider} provider={provider} L={L} />
+    {provider !== "chatgpt" && (fresh ? <div className="tm-ai-key-panel">
         <strong>{L("Klíč pro ", "Key for ")}{fresh.name}</strong>
         <p>{L("Vlož ho přímo do nastavení asistenta. Po zavření stránky už klíč znovu nezobrazíš.", "Paste it directly into the assistant’s settings. Once you close this page, the key cannot be shown again.")}</p>
         <label className="tm-ai-field">{L("Přístupový klíč", "Access key")}
@@ -130,13 +136,16 @@ function ConnectionSetup({ data, L, roomName, busy, change, fresh, setFresh, cop
         </label>
         <p>{L("Další místnosti a právo zapisovat můžeš přidat v části Připojení a oprávnění.", "You can add more rooms and allow writing under Connections and permissions.")}</p>
         <button type="submit" className="tm-ai-primary" disabled={busy || !name.trim()}>{L("Vytvořit klíč", "Create key")}</button>
-      </form>}
-      <details className="tm-ai-guide"><summary>{L("Jak ověřit spojení", "How to check the connection")}</summary>
-        <p>{L("Zapni konektor v chatu se svým asistentem a pošli mu tento pokyn.", "Enable the connector in a chat with your assistant and send this message.")}</p>
-        <blockquote>{L("Použij Tanmay Practice. Zavolej nástroj app_overview a vypiš místnosti, které můžeš číst.", "Use Tanmay Practice. Call app_overview and list the rooms you can read.")}</blockquote>
-        <p>{L("Po úspěšném volání uvidíš u připojení čas použití. Pokud se objeví chyba 401, ověř adresu a způsob vložení klíče. Ztracený klíč vyřešíš odpojením asistenta a vytvořením nového klíče.", "After a successful call, the connection shows when the key was used. If you see error 401, check the address and how the key was entered. If you lose the key, disconnect the assistant and create another key.")}</p>
-      </details>
-    </>}
+      </form>)}
+    <details className="tm-ai-guide"><summary>{L("Jak ověřit spojení", "How to check the connection")}</summary>
+      <p>{provider === "chatgpt"
+        ? L("V novém chatu napiš @, vyber Tanmay Practice a pošli následující zprávu. Pokud se objeví tlačítko pro připojení, potvrď přístup ke svému účtu.", "In a new chat, type @, select Tanmay Practice, then send the message below. If a connect button appears, follow it to approve access to your account.")
+        : L("Zapni konektor v chatu se svým asistentem a pošli mu tento pokyn.", "Enable the connector in a chat with your assistant and send this message.")}</p>
+      <blockquote>{L("Použij Tanmay Practice a vypiš místnosti, které můžeš číst.", "Use Tanmay Practice and list the rooms you can read.")}</blockquote>
+      <p>{provider === "chatgpt"
+        ? L("V odpovědi porovnej seznam se svou volbou při připojení. Tady klepni na Obnovit stav. V části Připojení a oprávnění otevři ChatGPT. Uvidíš čas použití, můžeš povolit zápis nebo zvolit Odpojit asistenta.", "Compare the rooms in the reply with the access you approved. Select Refresh status here. Under Connections and permissions, open ChatGPT to see when it was used, allow writing, or choose Disconnect assistant.")
+        : L("Po úspěšném volání uvidíš u připojení čas použití. Pokud se objeví chyba 401, ověř adresu a způsob vložení klíče. Ztracený klíč vyřešíš odpojením asistenta a vytvořením nového klíče.", "After a successful call, the connection shows when the key was used. If you see error 401, check the address and how the key was entered. If you lose the key, disconnect the assistant and create another key.")}</p>
+    </details>
   </>;
 }
 
@@ -144,7 +153,7 @@ function Connection({ connection, data, L, roomName, when, change, busy }) {
   const [confirm, setConfirm] = useState(false);
   const c = connection;
   return <Fold title={c.name} hint={c.revokedAt ? L("Odpojeno", "Disconnected") : undefined}>
-    <p>{c.lastUsedAt ? L("Naposledy použito ", "Last used ") + when(c.lastUsedAt) : L("Tento klíč zatím žádný asistent nepoužil.", "No assistant has used this key yet.")}</p>
+    <p>{c.lastUsedAt ? L("Naposledy použito ", "Last used ") + when(c.lastUsedAt) : L("Toto připojení zatím žádný asistent nepoužil.", "No assistant has used this connection yet.")}</p>
     {!c.revokedAt && <>
       {data.roomDefs.filter(r => data.rooms[r.name]).map(r => <label key={r.name} className="tm-ai-perm">
         <span>{roomName(r)}</span>
@@ -156,7 +165,7 @@ function Connection({ connection, data, L, roomName, when, change, busy }) {
         </select>
       </label>)}
       {confirm ? <div className="tm-ai-note">
-        <p>{L("Odpojit připojení „", "Disconnect “")}{c.name}{L("“? Jeho klíč přestane platit.", "”? Its key will stop working.")}</p>
+        <p>{L("Odpojit připojení „", "Disconnect “")}{c.name}{L("“? Asistent ztratí přístup ke všem povoleným místnostem.", "”? The assistant will lose access to all rooms granted to this connection.")}</p>
         <div className="tm-ai-actions">
           <button type="button" disabled={busy} onClick={() => change("/connections/" + encodeURIComponent(c.id), { revoke: true }, L("Asistent odpojen.", "Assistant disconnected."))}>{L("Potvrdit odpojení", "Confirm disconnection")}</button>
           <button type="button" disabled={busy} onClick={() => setConfirm(false)}>{L("Zpět", "Back")}</button>
