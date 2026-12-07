@@ -1,5 +1,7 @@
 import { boundedRequestText } from "../../src/shared/product/boundedRequestText.js";
 
+// Local registration of OpenAI's stable public client and its exact RFC 9207 callback.
+// The URL is the client identifier. Grant issuance uses this registration and S256 PKCE.
 const CLIENT = "https://chatgpt.com/oauth/client.json";
 const CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect";
 const MCP_SCOPE = "mcp";
@@ -109,32 +111,6 @@ export function denyOAuthAuthorization(origin, intent) {
   return callback(origin, intent, "error", "access_denied");
 }
 
-// Only this pinned public client document may be fetched. Its live metadata must
-// still authorize the pinned callback and public-client PKCE token exchange.
-let clientValidUntil = 0;
-async function verifyClientDocument() {
-  if (Date.now() < clientValidUntil) return;
-  let doc;
-  try {
-    const response = await fetch(CLIENT, {
-      headers: { Accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(6000),
-    });
-    if (!response.ok) throw new Error();
-    doc = JSON.parse(await boundedRequestText(response, 16_384));
-  } catch {
-    throw oauthError("temporarily_unavailable", 503);
-  }
-  const methods = doc?.token_endpoint_auth_methods_supported ?? [doc?.token_endpoint_auth_method];
-  if (doc?.client_id !== CLIENT || !Array.isArray(doc.redirect_uris) || !doc.redirect_uris.includes(CALLBACK) ||
-      !Array.isArray(methods) || !methods.includes("none") ||
-      !Array.isArray(doc.grant_types) || !doc.grant_types.includes("authorization_code") ||
-      !doc.grant_types.includes("refresh_token") ||
-      !Array.isArray(doc.response_types) || !doc.response_types.includes("code")) {
-    throw oauthError("invalid_client");
-  }
-  clientValidUntil = Date.now() + 5 * MINUTE;
-}
-
 const schema = [
   `CREATE TABLE IF NOT EXISTS ai_oauth_grants (
     id TEXT PRIMARY KEY, connection_id TEXT NOT NULL, resource TEXT NOT NULL, scope TEXT NOT NULL,
@@ -189,7 +165,6 @@ export const isOAuthAccessToken = (value) => tokenMatches(value, "tmoa_");
 export async function finishOAuthAuthorization(db, origin, intent, connectionId, connectionStatement) {
   const code = randomToken("tmoc_");
   const redirect = callback(origin, intent, "code", code);
-  await verifyClientDocument();
   await ensureOAuth(db);
   const now = Date.now();
   const insert = db.prepare(`INSERT INTO ai_oauth_grants

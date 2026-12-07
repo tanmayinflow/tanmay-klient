@@ -101,9 +101,6 @@ export async function handleOAuthConsent(request, db, { userId, accountLabel, ro
   try {
     return redirect(await finishOAuthAuthorization(db, url.origin, intent, id, connectionStatement(id, perms)));
   } catch (error) {
-    if (error.code === "temporarily_unavailable" || error.code === "invalid_client") {
-      return page("<p>Nepodařilo se ověřit připojení od OpenAI. Vrať se do ChatGPT a zkus připojení později.</p>", 503);
-    }
     if (String(error.message).includes("UNIQUE constraint failed: ai_connections.id")) {
       return page("<p>Toto potvrzení už bylo použito. Vrať se do ChatGPT.</p>", 409);
     }

@@ -17,17 +17,8 @@ const consentPath = "/api/ai/oauth/authorize";
 
 function setup(t) {
   const env = makeEnv({ OWNER_EMAIL: email });
-  t.mock.method(globalThis, "fetch", async (input) => {
-    const url = typeof input === "string" ? input : input.url ?? input.href;
-    assert.equal(url, clientId, "only the pinned ChatGPT public metadata is requested");
-    return Response.json({
-      client_id: clientId,
-      redirect_uris: [redirectUri],
-      token_endpoint_auth_methods_supported: ["none"],
-      grant_types: ["authorization_code", "refresh_token"],
-      response_types: ["code"],
-    });
-  });
+  const outbound = t.mock.method(globalThis, "fetch", () => { throw new Error("Network unavailable"); });
+  t.after(() => assert.equal(outbound.mock.callCount(), 0, "registered ChatGPT client uses local metadata"));
   const app = (path, options) => worker.fetch(req(path, options), env);
   return { env, app };
 }
