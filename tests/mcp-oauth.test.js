@@ -98,6 +98,31 @@ async function mcp(app, bearer, method = "tools/list", params = {}) {
   });
 }
 
+test("unknown OAuth credentials return invalid_grant before the first client connects", async (t) => {
+  const { app, env } = setup(t);
+  const fields = {
+    grant_type: "authorization_code", client_id: clientId, redirect_uri: redirectUri,
+    resource: endpoint, code: "tmoc_" + randomBytes(32).toString("base64url"), code_verifier: authorization().verifier,
+  };
+  const refresh = { grant_type: "refresh_token", client_id: clientId, refresh_token: "tmor_" + randomBytes(32).toString("base64url") };
+  for (const grant of [fields, refresh]) {
+    const response = await token(app, grant);
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error: "invalid_grant" });
+  }
+  assert.equal(await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name GLOB 'ai_*'").first(), null);
+  await prepareAccount(app, email);
+  const valid = await authorize(app);
+  assert.equal((await token(app, valid)).status, 200);
+
+  // An older public request could have created only the OAuth tables.
+  await env.DB.prepare("DROP TABLE ai_connections").run();
+  const coldEnv = { ...env, DB: { ...env.DB } };
+  const partial = await token((path, options) => worker.fetch(req(path, options), coldEnv), fields);
+  assert.equal(partial.status, 400);
+  assert.equal((await partial.json()).error, "invalid_grant");
+});
+
 test("ChatGPT can discover the issuer and exact MCP resource before signing in", async (t) => {
   const { app } = setup(t);
   const unauthorized = await mcp(app);

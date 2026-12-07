@@ -166,6 +166,18 @@ function ensureOAuth(db) {
   return ready.get(db);
 }
 
+// Only consent creates the first grant. An exchange may arrive before the
+// account tables exist, including on installations with only old OAuth tables.
+async function existingOAuth(db) {
+  if (!ready.has(db)) {
+    const count = await db.prepare(`SELECT count(*) AS n FROM sqlite_master WHERE type='table'
+      AND name IN ('ai_connections','ai_oauth_grants')`).first("n");
+    if (count !== 2) return false;
+  }
+  await ensureOAuth(db);
+  return true;
+}
+
 const base64url = (bytes) =>
   btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const randomToken = (prefix) => prefix + base64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -197,7 +209,7 @@ export async function finishOAuthAuthorization(db, origin, intent, connectionId,
 const activeConnection = "EXISTS (SELECT 1 FROM ai_connections c WHERE c.id=ai_oauth_grants.connection_id AND c.revoked_at IS NULL)";
 export async function oauthConnectionId(db, origin, token) {
   if (!isOAuthAccessToken(token)) return null;
-  await ensureOAuth(db);
+  if (!(await existingOAuth(db))) return null;
   const row = await db.prepare(`SELECT connection_id FROM ai_oauth_grants
     WHERE access_hash=? AND resource=? AND access_until>? AND revoked_at IS NULL AND ${activeConnection}`)
     .bind(await digest(token), resourceURL(origin), Date.now()).first();
@@ -235,7 +247,7 @@ async function exchange(db, origin, params) {
     match = "refresh_hash=?";
     matchBindings = [credentialHash];
   }
-  await ensureOAuth(db);
+  if (!(await existingOAuth(db))) throw oauthError("invalid_grant");
   const accessToken = randomToken("tmoa_");
   const refreshToken = randomToken("tmor_");
   const scope = params.has("scope") ? requestedScope(params.get("scope")) : null;
