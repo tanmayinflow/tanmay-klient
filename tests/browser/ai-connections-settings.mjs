@@ -167,8 +167,10 @@ try {
     await journalPermission.selectOption("write");
     assert.ok((await journalUpdate).ok(), "the test client grants write access to their own journal");
     const settings = page.getByRole("dialog", { name: "Nastavení", exact: true });
-    await settings.getByRole("button", { name: "Zavřít", exact: true }).tap();
+    const applicationUrl = page.url();
+    await page.goBack();
     await settings.waitFor({ state: "hidden" });
+    assert.equal(page.url(), applicationUrl, "Back closes Settings inside the application");
     const { checkClientJournal } = await import("./client-ai-journal.mjs");
     await checkClientJournal(page, (tool, args) => callTool(token, tool, args));
     await openConnection(page, name);
