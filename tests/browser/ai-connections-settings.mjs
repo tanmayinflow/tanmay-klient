@@ -1,10 +1,13 @@
 // Run in either application after npm run browser:setup and npm run build.
 // The built SPA talks to its own production Worker with an in-memory test account.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { chromium } from "playwright-core";
 import { createServer, state } from "./server.mjs";
 import { makeEnv } from "../helpers/env.js";
 import worker from "../../worker/index.js";
+import { oauthServerMetadata } from "../../worker/mcp/oauth.js";
+import { checkChatGptConsent } from "./chatgpt-consent.mjs";
 
 const client = Boolean(state.me);
 const email = "assistant-settings@example.test";
@@ -61,6 +64,12 @@ async function disclose(panel, label) {
 
 let browser;
 try {
+  const productionOrigin = client ? "https://klient.tanmaypractice.com" : "https://app.tanmaypractice.com";
+  const discovery = await fetch(origin + "/.well-known/oauth-authorization-server");
+  assert.equal(discovery.status, 200);
+  assert.deepEqual(await discovery.json(), oauthServerMetadata(productionOrigin), "the built site serves this application's discovery document");
+  const assetHeaders = await readFile(new URL("../../dist/_headers", import.meta.url), "utf8");
+  assert.match(assetHeaders, /^\/\.well-known\/oauth-authorization-server\r?\n[ \t]+Content-Type:[ \t]*application\/json\b/im);
   const jsonHeaders = { "content-type": "application/json", origin };
   await fixture("/api/me");
   if (client) {
@@ -107,8 +116,16 @@ try {
   await panel.locator("summary").filter({ hasText: "Postup pro Mistral Vibe" }).tap();
   await panel.getByRole("link", { name: "Otevři Mistral Vibe" }).waitFor();
   await provider.selectOption("chatgpt");
-  await panel.getByText(/ChatGPT.*OAuth/).waitFor();
-  assert.equal(await panel.getByRole("button", { name: "Vytvořit klíč" }).count(), 0, "unsupported provider cannot issue a useless key");
+  await panel.locator("summary").filter({ hasText: "Postup pro ChatGPT" }).tap();
+  const plugins = panel.getByRole("link", { name: "Pluginy v ChatGPT" });
+  assert.equal(await plugins.getAttribute("href"), "https://chatgpt.com/plugins");
+  await panel.getByText(/Ověřování ponech OAuth/).waitFor();
+  await panel.getByRole("button", { name: "Kopírovat adresu", exact: true }).tap();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), origin + "/api/mcp", "ChatGPT receives this account’s server address");
+  assert.equal(await panel.getByRole("button", { name: "Vytvořit klíč" }).count(), 0, "ChatGPT connects through OAuth without creating a key");
+  await panel.locator("summary").filter({ hasText: "Jak ověřit spojení" }).tap();
+  await panel.getByText(/V novém chatu napiš @/).waitFor();
+  assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1), "the expanded ChatGPT guide fits a phone");
   await provider.selectOption("other");
   await panel.locator("summary").filter({ hasText: "Postup pro jiného asistenta" }).tap();
   await panel.getByText(/HTTP hlavičky/).waitFor();
@@ -160,6 +177,7 @@ try {
   assert.ok((await revoke).ok());
   assert.equal(await rpcStatus(token), 401, "a revoked key stops authenticating");
   assert.deepEqual(errors, [], "the built application had no page errors");
+  await checkChatGptConsent(browser, worker, env, email);
   console.log("PASS mobile AI settings", client ? "(client)" : "(personal)");
 } finally {
   if (browser) await browser.close();

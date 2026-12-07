@@ -51,6 +51,7 @@ export function buildServer(db, conn, only) {
       configs.set(name, {
         description,
         inputSchema: z.object(shape),
+        _meta: { securitySchemes: [{ type: "oauth2", scopes: ["mcp"] }] },
         annotations: { readOnlyHint, destructiveHint: false, openWorldHint: false },
       });
     server.registerTool(name, configs.get(name), async (args) => {

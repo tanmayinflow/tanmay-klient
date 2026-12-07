@@ -1,6 +1,7 @@
 import { ensureStateStorage } from "../../src/shared/product/stateStorage.js";
 import { ensureClientModuleCommands } from "../../src/shared/product/clientModulesServer.js";
 import { ROOMS, roomNames, roomExists, recordFields, normalizePerms } from "../../src/ai/rooms.js";
+import { isOAuthAccessToken, oauthConnectionId } from "./oauth.js";
 
 export const fail = (code, status = 400) => Object.assign(Error(code), { code, status });
 const parsed = (v, fallback) => {
@@ -144,20 +145,23 @@ export async function connections(db, user) {
     .all();
   return results.map(publicConn);
 }
-export async function authenticate(db, token) {
-  if (!/^tm_[a-f0-9]{64}$/.test(token)) return null;
+export async function authenticate(db, token, origin) {
+  const oauth = isOAuthAccessToken(token);
+  if (oauth ? !origin : !/^tm_[a-f0-9]{64}$/.test(token)) return null;
   // A fresh database has no keys. Public traffic never initializes a tenant.
   const table = await db
     .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ai_connections'")
     .first();
   if (!table) return null;
+  const credential = oauth ? await oauthConnectionId(db, origin, token) : await hash(token);
+  if (!credential) return null;
   const row = await db
     .prepare(
       `SELECT c.id,c.name,c.perms,c.user_id,c.last_used_at FROM ai_connections c
     JOIN members m ON m.user_id=c.user_id JOIN client_identity_bindings i ON i.user_id=m.user_id AND i.email=lower(trim(m.email))
-    WHERE c.token_hash=? AND c.revoked_at IS NULL AND NOT EXISTS(SELECT 1 FROM client_access_revocations r WHERE r.user_id=c.user_id AND r.blocked=1)`,
+    WHERE ${oauth ? "c.id=? AND c.token_hash=('oauth:'||c.id)" : "c.token_hash=?"} AND c.revoked_at IS NULL AND NOT EXISTS(SELECT 1 FROM client_access_revocations r WHERE r.user_id=c.user_id AND r.blocked=1)`,
     )
-    .bind(await hash(token))
+    .bind(credential)
     .first();
   if (!row) return null;
   if (!row.last_used_at || Date.now() - row.last_used_at > 600_000)
@@ -166,6 +170,18 @@ export async function authenticate(db, token) {
       .bind(Date.now(), row.user_id, row.id)
       .run();
   return { id: row.id, name: row.name, user: row.user_id, perms: normalizePerms(parsed(row.perms, {})) };
+}
+export function oauthConnectionStatement(db, user, id, perms) {
+  // A coach can remove a module while the client is confirming the form.
+  // Persist only permissions that are still available in the consent transaction.
+  return db
+    .prepare(`INSERT INTO ai_connections(id,user_id,name,token_hash,perms,created_at)
+      VALUES(?1,?2,'ChatGPT',?3,(
+        SELECT json_group_object(p.key,p.value) FROM json_each(?4) p
+        WHERE p.value IN ('read','write') AND ${memberCheck("?2", "p.key")}
+        AND COALESCE((SELECT enabled FROM ai_room_settings s WHERE s.user_id=?2 AND s.room=p.key),1)=1
+      ),?5)`)
+    .bind(id, user, "oauth:" + id, JSON.stringify(normalizePerms(perms)), Date.now());
 }
 export async function createConnection(db, user, body) {
   const name = typeof body.name === "string" && body.name.trim().slice(0, 60);
