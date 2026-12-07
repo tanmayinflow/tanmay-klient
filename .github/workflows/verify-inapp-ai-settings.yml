@@ -1,0 +1,38 @@
+name: Verify client AI connections
+on:
+  push:
+    branches: [qa/client-inapp-ai-settings-v2-20261207]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CANDIDATE_SHA: 427dfe80d50f9af95216793a50c0c0c5a8e0672d
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run check
+      - run: npm run browser:setup
+      - run: npm run build
+      - name: Locate hosted Chrome
+        shell: bash
+        run: |
+          set -euo pipefail
+          chrome="$(command -v google-chrome)"
+          test -x "$chrome"
+          echo "CHROMIUM_PATH=$chrome" >> "$GITHUB_ENV"
+      - name: Check the mobile settings flow
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/browser/ai-connections-settings.mjs | tee "$RUNNER_TEMP/ai-settings.log"
+          grep -Fxq 'PASS mobile AI settings (client)' "$RUNNER_TEMP/ai-settings.log"
