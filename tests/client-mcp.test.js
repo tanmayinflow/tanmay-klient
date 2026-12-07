@@ -208,6 +208,22 @@ test("replay preserves concurrent edits, accounts for skipped writes, and undo u
   assert.equal(undone.trash[0].entryKind, "notebook");
 });
 
+test("completed AI journal entries survive replay, leave drafts intact and use ordinary undo", () => {
+  const draft = { id: "mine", date: "2026-12-07", text: "still writing" };
+  const fields = { title: "From my assistant", date: draft.date };
+  const add = { seq: 1, room: "denik", op: { type: "add", id: "new", after: fields } };
+  const forged = { seq: 2, room: "denik", op: { type: "add", id: "other", after: { ...fields, committed: false } } };
+  const updated = replay({ journal: [draft] }, [add, forged]);
+  assert.deepEqual(updated.journal, [{ id: "new", ...fields, committed: true }, draft]);
+  assert.deepEqual(updated.tmAiReceipts.map(row => row.status), ["applied", "skipped"]);
+  const reopened = JSON.parse(JSON.stringify(updated));
+  assert.equal(replay(reopened, [add]), reopened);
+  const undo = { seq: 3, room: "denik", op: { type: "undo-add", id: "new", before: fields } };
+  const undone = replay(reopened, [undo]);
+  assert.deepEqual(undone.journal, [draft]);
+  assert.equal(undone.trash[0].data.committed, true);
+});
+
 test("switching accounts while pull is in flight cannot upload former content or apply queued writes", async () => {
   const win = new EventTarget(),
     doc = new EventTarget();

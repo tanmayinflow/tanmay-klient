@@ -19,21 +19,38 @@ async function fixture(path, { method = "GET", headers = {}, body, publicMcp = f
   return worker.fetch(new Request(origin + path, { method, headers: h, body }), env, { waitUntil() {} });
 }
 
-async function rpcStatus(token) {
-  const response = await fixture("/api/mcp", {
+async function rpcRequest(token, method, params) {
+  return fixture("/api/mcp", {
     publicMcp: true, method: "POST",
     headers: { authorization: "Bearer " + token, accept: "application/json, text/event-stream", "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
   });
+}
+
+async function rpcStatus(token) {
+  const response = await rpcRequest(token, "tools/list", {});
   if (response.ok) assert.match(await response.text(), /app_overview/, "a real MCP tool is available");
   return response.status;
 }
 
+async function callTool(token, name, args) {
+  const response = await rpcRequest(token, "tools/call", { name, arguments: args });
+  assert.ok(response.ok, "the tool call was accepted");
+  const text = await response.text();
+  const body = response.headers.get("content-type")?.includes("text/event-stream")
+    ? text.split("\n").find(line => line.startsWith("data: ")).slice(6)
+    : text;
+  const message = JSON.parse(body);
+  assert.ok(message.result && !message.result.isError, "the MCP tool returned a result");
+  return JSON.parse(message.result.content[0].text);
+}
+
 async function openSettings(page) {
   await page.locator(".tm-page-title").first().waitFor();
-  await page.getByRole("button", { name: /Nabídka Vše/ }).tap();
-  await page.getByRole("button", { name: "Nastavení", exact: true }).tap();
-  await page.getByRole("button", { name: "Připojení AI", exact: true }).tap();
+  await page.getByRole("button", { name: /Nabídka Vše/ }).click();
+  await page.getByRole("button", { name: "Nastavení", exact: true }).click();
+  const section = page.getByRole("button", { name: "Připojení AI", exact: true });
+  if (await section.getAttribute("aria-expanded") !== "true") await section.tap();
   return page.getByTestId("ai-settings");
 }
 
@@ -67,7 +84,7 @@ try {
   page.setDefaultTimeout(12000);
   page.on("pageerror", error => errors.push(error.message));
   let failAdminOnce = true;
-  await page.route("**/api/**", async route => {
+  await context.route("**/api/**", async route => {
     const request = route.request();
     const url = new URL(request.url());
     if (url.origin !== origin) return route.abort();
@@ -121,6 +138,20 @@ try {
   const update = page.waitForResponse(r => r.url().includes("/api/ai/admin/connections/") && r.request().method() === "POST");
   await permission.selectOption("write");
   assert.ok((await update).ok(), "per-room changes reach the application Worker");
+  if (client) {
+    const journalPermission = reopened.getByRole("combobox", { name: /Deník/ });
+    const journalUpdate = page.waitForResponse(r => r.url().includes("/api/ai/admin/connections/") && r.request().method() === "POST");
+    await journalPermission.selectOption("write");
+    assert.ok((await journalUpdate).ok(), "the test client grants write access to their own journal");
+    const journalPage = await context.newPage();
+    try {
+      await journalPage.goto(origin, { waitUntil: "domcontentloaded" });
+      const { checkClientJournal } = await import("./client-ai-journal.mjs");
+      await checkClientJournal(journalPage, (tool, args) => callTool(token, tool, args));
+    } finally {
+      await journalPage.close();
+    }
+  }
   await reopened.getByRole("button", { name: "Odpojit asistenta" }).tap();
   assert.equal(await rpcStatus(token), 200, "the first tap requests confirmation");
   const revoke = page.waitForResponse(r => r.url().includes("/api/ai/admin/connections/") && r.request().method() === "POST");

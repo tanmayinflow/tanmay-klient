@@ -5535,7 +5535,9 @@ function PageJournal() {
 
   // ---- Dnes · jedna psací plocha — deník začíná dneškem, ne archivem ----
   const today = todayISO();
-  const todayEntry = all.find((e) => e.date === today) || (draftId ? all.find((e) => e.id === draftId) : null);
+  const todayEntry = (draftId && all.find((e) => e.id === draftId))
+    || all.find((e) => e.date === today && !e.committed && !e.zamek)
+    || all.find((e) => e.date === today);
   const newJournalId = React.useMemo(() => uid(), [today, todayEntry?.id]);
   const journalSeed = { id: todayEntry?.id || newJournalId, date: today, title: "", tag: "Den", text: "" };
   const writeToday = (v) => {
@@ -5765,7 +5767,11 @@ function PageJournal() {
           <span style={{ color: t.sand, display: "inline-flex" }}><PenIcon size={12} /></span>
           <span style={{ fontFamily: FONT_BODY, fontSize: 13, color: t.textSec }}>{todayEntry.zamek ? L("Dnešní zápis je zamčený", "Today’s entry is locked") : L("Dnešní zápis uložen", "Today's entry saved")} · {fmtCZ(today)}</span>
           <span style={{ flex: 1 }} />
-          <button onClick={() => todayEntry.zamek ? otevri(todayEntry.id) : setEditingToday(true)} style={{ background: "transparent", border: `1px solid ${t.border}`, borderRadius: 8, padding: "4px 14px", cursor: "pointer", color: t.textSec, fontFamily: FONT_BODY, fontSize: 12 }}>{todayEntry.zamek ? L("Číst", "Read") : L("Upravit", "Edit")}</button>
+          <button onClick={() => {
+            if (todayEntry.zamek) { otevri(todayEntry.id); return; }
+            setDraftId(todayEntry.id);
+            setEditingToday(true);
+          }} style={{ background: "transparent", border: `1px solid ${t.border}`, borderRadius: 8, padding: "4px 14px", cursor: "pointer", color: t.textSec, fontFamily: FONT_BODY, fontSize: 12 }}>{todayEntry.zamek ? L("Číst", "Read") : L("Upravit", "Edit")}</button>
         </div>
       )}
 
@@ -13765,7 +13771,13 @@ export default function App() {
       const stop = (e) => { if (e.touches && e.touches.length > 1) e.preventDefault(); };
       document.addEventListener("touchmove", stop, { passive: false });
       let last = 0;
-      const dbl = (e) => { const n = Date.now(); if (n - last < 320) e.preventDefault(); last = n; };
+      const dbl = (e) => {
+        // Native AI controls already handle double-tap zoom through touch-action.
+        if (e.target?.closest?.(".tm-ai-settings :is(button, summary, select, input, label, a)")) return;
+        const n = Date.now();
+        if (n - last < 320) e.preventDefault();
+        last = n;
+      };
       document.addEventListener("touchend", dbl, { passive: false });
       return () => { document.removeEventListener("touchmove", stop); document.removeEventListener("touchend", dbl); };
     } catch (e) {}

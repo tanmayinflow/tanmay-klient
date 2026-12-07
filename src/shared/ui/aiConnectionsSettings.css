@@ -5,6 +5,9 @@
   min-width: 0;
   padding: 2px 0 12px;
 }
+.tm-ai-settings :is(button, summary, select, input, label, a) {
+  touch-action: manipulation;
+}
 .tm-ai-settings *, .tm-ai-settings *::before { box-sizing: border-box; }
 .tm-ai-settings [hidden] { display: none; }
 .tm-ai-settings p { margin: 0 0 12px; color: var(--ai-muted, inherit); }

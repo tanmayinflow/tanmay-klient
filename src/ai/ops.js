@@ -12,15 +12,16 @@ export function applyOperation(coll, row, available = () => true) {
   const index = list.findIndex((item) => item?.id === id),
     item = list[index];
   if (item?.zamek) return { coll, status: "skipped" };
+  const addedEntry = (fields) => ({ id, ...fields, ...(row.room === "denik" ? { committed: true } : {}) });
   if (op.type === "add" && recordFields(op.after)) {
     if (item || coll.trash?.some((t) => t.entryKind === key && t.data?.id === id))
       return { coll, status: "skipped" };
-    return { coll: { ...coll, [key]: [{ id, ...op.after }, ...list] }, status: "applied" };
+    return { coll: { ...coll, [key]: [addedEntry(op.after), ...list] }, status: "applied" };
   }
   if (!item) return { coll, status: "skipped" };
   if (op.type === "undo-add") {
     // Keep an entry if the client edited it or attached anything after creation.
-    const expected = { id, ...op.before };
+    const expected = addedEntry(op.before);
     if (
       Object.keys(item).length !== Object.keys(expected).length ||
       Object.keys(item).some((k) => !equal(item[k], expected[k]))
