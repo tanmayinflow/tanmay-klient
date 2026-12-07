@@ -1,0 +1,108 @@
+name: Trace client AI settings interaction
+on:
+  push:
+    branches: [qa/client-inapp-ai-taps-20261207]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CANDIDATE_SHA: d0f2ef9d8d15ff31628612d98a6e5802206f36a2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run browser:setup
+      - name: Trace retry handler state
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const path='src/shared/ui/AiConnectionsSettings.jsx';
+          let script=fs.readFileSync(path,'utf8');
+          for (const [from,to] of [
+            ['    if (pending.current) return;', '    console.log("QA DBG run", !!pending.current, path ? "write" : "read"); if (pending.current) return;'],
+            ['    } catch {\n      if (!controller.signal.aborted) setError(true);','    } catch (e) {\n      console.log("QA DBG caught", e.name, /Request failed/.test(e.message) ? "status" : "other",controller.signal.aborted); if (!controller.signal.aborted) setError(true);'],
+            ['onClick={() => run()}>{L("Znovu načíst"', 'onClick={() => {console.log("QA DBG retry"); run();}}>{L("Znovu načíst"']
+          ]) {
+            if(!script.includes(from)) throw Error('missing instrumentation anchor');
+            script=script.replace(from,to);
+          }
+          fs.writeFileSync(path,script);
+          JS
+      - run: npm run build
+      - name: Locate hosted Chrome
+        shell: bash
+        run: |
+          set -euo pipefail
+          chrome="$(command -v google-chrome)"
+          test -x "$chrome"
+          echo "CHROMIUM_PATH=$chrome" >> "$GITHUB_ENV"
+      - name: Trace public error categories for the synthetic test account
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const path='tests/browser/ai-connections-settings.mjs';
+          let script=fs.readFileSync(path,'utf8');
+          const start='  await page.goto(origin, { waitUntil: "domcontentloaded" });';
+          const first='  await disclose(panel, /^Připojit asistenta/);';
+          if(!script.includes(start) || !script.includes(first)) throw Error('diagnostic anchor missing');
+          script=script.replace(start,`
+            page.on("console", m => { if(m.text().startsWith("QA DBG")) console.log(m.text()); });
+            await page.addInitScript(() => {
+              for(const event of ["pointerdown","pointerup","touchstart","touchend","click"]) document.addEventListener(event,e=>{
+                const target=e.target.closest?.("button");
+                const label=target?.innerText||"";
+                console.log("QA DBG event",event,e.target.tagName,["Znovu načíst","Připojení AI","Nastavení"].find(x=>label.includes(x))||"other");
+              }, {capture:true, passive:true});
+            });
+            const pathGroup = raw => {
+              const route = new URL(raw).pathname;
+              return ["/api/me", "/api/ai/admin", "/api/state", "/api/ai/bridge", "/api/config", "/api/join"].includes(route) ? route : route.startsWith("/api/") ? "other API" : "";
+            };
+            page.on("response", r => {
+              const g=pathGroup(r.url()); if(g) console.log("QA HTTP",r.request().method(),g,r.status());
+            });
+            page.on("requestfailed", r => {
+              const g=pathGroup(r.url()); if(g) console.log("QA FAILED",g,String(r.failure()?.errorText || "").replace(/[^a-zA-Z0-9_:.-]/g," ").slice(0,120));
+            });
+            page.on("pageerror", e => console.log("QA ERROR", e.name, String(e.message).replace(/(?:[a-zA-Z0-9_-]{18,}|https?:\\/\\/[^ ]+)/g, "[redacted]").slice(0,160)));
+          `+'\n'+start);
+          script=script.replace(first,`  try {
+            await disclose(panel, /^Připojit asistenta/);
+            console.log("QA PANEL connected");
+          } catch (e) {
+            const panelText=await panel.allTextContents();
+            const known=["Stav připojení se nepodařilo ověřit","Znovu načíst","Připojit asistenta","Načítám připojení","Connections","Could not verify","Reload","Connect an assistant"];
+            console.log("QA PANEL COUNT",panelText.length,"QA PANEL TEXT",known.filter(x => panelText.join(" ").includes(x)).join(" | "));
+            console.log("QA FIXTURE", (await fixture("/api/ai/admin")).status);
+            throw e;
+          }`);
+          const tap='  await panel.getByRole("button", { name: /znovu/i }).tap();';
+          if(!script.includes(tap)) throw Error("missing retry");
+          script=script.replace(tap,`  const reload = panel.getByRole("button", { name: /znovu/i });
+            console.log("QA RETRY BEFORE", await reload.isEnabled(), (await reload.boundingBox()));
+            await reload.tap();
+            console.log("QA RETRY AFTER");
+            try { await panel.getByRole("button", { name: /^Připojit asistenta/ }).waitFor({timeout:3000}); }
+            catch {
+              console.log("QA RETRY STILL ERROR",await reload.isVisible()); 
+              if(await reload.isVisible()) await reload.click();
+            }`);
+          fs.writeFileSync(path,script);
+          JS
+      - name: Check the mobile settings flow
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/browser/ai-connections-settings.mjs | tee "$RUNNER_TEMP/ai-settings.log"
+          grep -Fxq 'PASS mobile AI settings (client)' "$RUNNER_TEMP/ai-settings.log"
