@@ -62,6 +62,13 @@ async function disclose(panel, label) {
   if (await button.getAttribute("aria-expanded") !== "true") await button.tap();
 }
 
+async function openConnection(page, name) {
+  const panel = await openSettings(page);
+  await disclose(panel, /^Připojení a oprávnění/);
+  await disclose(panel, new RegExp(name));
+  return panel;
+}
+
 let browser;
 try {
   const productionOrigin = client ? "https://klient.tanmaypractice.com" : "https://app.tanmaypractice.com";
@@ -148,9 +155,7 @@ try {
     Object.values(storage).every(value => !String(value).includes(key))), token), "the key is absent from browser storage");
 
   await page.reload({ waitUntil: "domcontentloaded" });
-  const reopened = await openSettings(page);
-  await disclose(reopened, /^Připojení a oprávnění/);
-  await disclose(reopened, new RegExp(name));
+  const reopened = await openConnection(page, name);
   assert.equal(await reopened.getByLabel("Přístupový klíč").count(), 0, "the one-time key input is removed on reload");
   const permission = reopened.getByRole("combobox", { name: /Zápisník/ });
   const update = page.waitForResponse(r => r.url().includes("/api/ai/admin/connections/") && r.request().method() === "POST");
@@ -161,14 +166,14 @@ try {
     const journalUpdate = page.waitForResponse(r => r.url().includes("/api/ai/admin/connections/") && r.request().method() === "POST");
     await journalPermission.selectOption("write");
     assert.ok((await journalUpdate).ok(), "the test client grants write access to their own journal");
-    const journalPage = await context.newPage();
-    try {
-      await journalPage.goto(origin, { waitUntil: "domcontentloaded" });
-      const { checkClientJournal } = await import("./client-ai-journal.mjs");
-      await checkClientJournal(journalPage, (tool, args) => callTool(token, tool, args));
-    } finally {
-      await journalPage.close();
-    }
+    const settings = page.getByRole("dialog", { name: "Nastavení", exact: true });
+    const applicationUrl = page.url();
+    await page.goBack();
+    await settings.waitFor({ state: "hidden" });
+    assert.equal(page.url(), applicationUrl, "Back closes Settings inside the application");
+    const { checkClientJournal } = await import("./client-ai-journal.mjs");
+    await checkClientJournal(page, (tool, args) => callTool(token, tool, args));
+    await openConnection(page, name);
   }
   await reopened.getByRole("button", { name: "Odpojit asistenta" }).tap();
   assert.equal(await rpcStatus(token), 200, "the first tap requests confirmation");

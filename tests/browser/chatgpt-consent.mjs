@@ -17,12 +17,12 @@ export async function checkChatGptConsent(browser, worker, env, email) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await context.newPage();
   const previousFetch = globalThis.fetch;
+  let outboundRequests = 0;
   let submitted;
   try {
-    globalThis.fetch = async (input) => {
-      assert.equal(String(input), clientId);
-      return Response.json({ client_id: clientId, redirect_uris: [callback], grant_types: ["authorization_code", "refresh_token"],
-        response_types: ["code"], token_endpoint_auth_methods_supported: ["none"] });
+    globalThis.fetch = async () => {
+      outboundRequests++;
+      throw new Error("The consent fixture has no external network");
     };
     await page.route("**/*", async (route) => {
       const request = route.request();
@@ -57,6 +57,7 @@ export async function checkChatGptConsent(browser, worker, env, email) {
         resource, redirect_uri: callback, code_verifier: verifier }),
     }), env);
     assert.equal(token.status, 200, "the code approved in Chromium can be exchanged");
+    assert.equal(outboundRequests, 0, "the registered ChatGPT client can connect without outbound requests");
   } finally {
     globalThis.fetch = previousFetch;
     await context.close();
