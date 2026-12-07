@@ -63,6 +63,33 @@ function SocRychly({ onNew }) {
   </>);
 }
 
+// priorita 1–3 a srdcovka · značky v řádku, na kartě i v detailu; seznam se podle nich řadí
+const socPrio = (i) => { const p = Number(i && i.prio); return p >= 1 && p <= 3 ? p : 0; };
+const socPodlePriority = (a, b) => ((socPrio(a) || 9) - (socPrio(b) || 9)) || ((b.fav ? 1 : 0) - (a.fav ? 1 : 0));
+function SocZnacky({ i }) {
+  const { t } = useT();
+  const p = socPrio(i);
+  if (!p && !i.fav) return null;
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0, color: t.accentInk || t.accent }}>
+      {p > 0 && <span title={L("Priorita ", "Priority ") + p} aria-label={L("Priorita ", "Priority ") + p} style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", minWidth: 18, height: 18, borderRadius: 9, border: "1px solid currentColor", fontFamily: FONT_TAG, fontSize: 12, lineHeight: 1 }}>{p}</span>}
+      {i.fav && <FamilyIcon id="heart" size={15} label={L("Srdcovka", "Favourite")} />}
+    </span>
+  );
+}
+function SocPriorita({ i, up }) {
+  const { t } = useT();
+  const p = socPrio(i);
+  const knoflik = (on) => ({ minWidth: 44, minHeight: 44, borderRadius: 22, cursor: "pointer", fontFamily: FONT_BODY, fontSize: 15, display: "inline-flex", alignItems: "center", justifyContent: "center", background: on ? hexA(t.accent, 0.16) : "transparent", border: `1px solid ${on ? t.accent : t.borderSoft}`, color: on ? (t.accentInk || t.accent) : t.textSec });
+  return (
+    <div role="group" aria-label={L("Priorita", "Priority")} style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, margin: "2px 0 12px" }}>
+      <span style={{ ...socLbl(t), marginRight: 4 }}>{L("Priorita", "Priority")}</span>
+      {[1, 2, 3].map((n) => <button key={n} type="button" aria-pressed={p === n} aria-label={L("Priorita ", "Priority ") + n + (n === 1 ? L(" · natočit nejdřív", " · film first") : "")} onClick={() => up({ prio: p === n ? 0 : n })} style={knoflik(p === n)}>{n}</button>)}
+      <button type="button" aria-pressed={!!i.fav} aria-label={L("Srdcovka · tohle mě baví", "Favourite · I enjoy this")} onClick={() => up({ fav: !i.fav })} style={knoflik(!!i.fav)}><FamilyIcon id="heart" size={18} /></button>
+    </div>
+  );
+}
+
 function SocRadek({ i, onOpen, onAdvance }) {
   const { t, tags } = useT();
   const st = useStore();
@@ -73,6 +100,7 @@ function SocRadek({ i, onOpen, onAdvance }) {
   return (
     <div className="tm-nav-item" style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 4px", borderBottom: `1px solid ${t.borderSoft}`, minHeight: 42 }}>
       {pil && <span title={L(pil.cz, pil.en)} style={{ width: 8, height: 8, borderRadius: 4, background: (tags[pil.color] || tags.default).fg, flexShrink: 0 }} />}
+      <SocZnacky i={i} />
       <button onClick={() => onOpen(i.id)} style={{ flex: 1, minWidth: 0, textAlign: "left", background: "transparent", border: "none", cursor: "pointer", padding: "8px 0", display: "flex", flexWrap:"wrap", alignItems: "center", gap: "2px 8px" }}>
         <span style={{ fontFamily: FONT_BODY, fontSize: 15, color: t.text, overflowWrap:"anywhere" }}>{i.title || L("(bez názvu)", "(untitled)")}</span>
         <span style={{ fontFamily: FONT_TAG, fontSize: 12, letterSpacing: "0.06em", color: t.textMuted, flexShrink: 0 }}>{L((SOC_FORMATY[i.format] || SOC_FORMATY.jine).cz, (SOC_FORMATY[i.format] || SOC_FORMATY.jine).en)}{(i.platforms || []).length ? " · " + i.platforms.map((p) => p[0]).join("") : ""}</span>
@@ -278,7 +306,8 @@ function SocDilna({ items, onOpen, selectedPhase="all" }) {
     name: (a, b) => (a.title || "").localeCompare(b.title || "", "cs"),
     nove: (a, b) => (b.createdAt || 0) - (a.createdAt || 0),
   };
-  const rows = [...filtrovane].sort(sorters[sortBy] || sorters.postAsc);
+  const radit = sorters[sortBy] || sorters.postAsc;
+  const rows = [...filtrovane].sort((a, b) => socPodlePriority(a, b) || radit(a, b));
 
   let groups = [];
   if (pohled === "faze") groups = SOC_STAVY.map((s) => [L(s.cz, s.en), s.color, rows.filter((i) => i.status === s.k), { status: s.k }]);
@@ -364,6 +393,7 @@ function SocCard({ i, onOpen }) {
       <div style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 7 }}>
         <span style={{ color: t.textMuted, fontSize: 12, lineHeight: "20px" }}>◍</span>
         <span style={{ fontFamily: FONT_BODY, fontSize: 15, fontWeight: 500, color: t.heading, lineHeight: 1.4 }}>{i.title || L("(bez názvu)", "(untitled)")}</span>
+        <SocZnacky i={i} />
       </div>
       <div style={{ fontFamily: FONT_BODY, fontSize: 12, color: t.textSec, marginBottom: 7 }}>
         {L(fmt.cz, fmt.en)}{(i.platforms || []).length ? " · " + i.platforms.join(" · ") : ""}
@@ -639,6 +669,7 @@ function SocDetail({ i, onClose }) {
     <CenterSheet title={L("Kus obsahu", "A piece of content")} onClose={onClose} naradi={<button type="button" onClick={onClose} style={{background:"transparent",border:0,color:t.heroInk,minHeight:44,fontFamily:FONT_BODY,cursor:"pointer"}}>{L("Hotovo","Done")}</button>}>
       <BufferedInput value={i.title || ""} onCommit={(v) => up({ title: v })} placeholder={L("Název…", "Title…")}
         style={{ fontFamily: FONT_DISPLAY, fontWeight: 400, fontSize: 24, color: t.heading, borderBottom: `1px solid transparent`, paddingBottom: 6, marginBottom: 8 }} />
+      <SocPriorita i={i} up={up} />
 
       <Toggle summary={L("Fáze, formát a termíny","Stage, format and dates")} color="stone">
       {/* VLASTNOSTI · řádky jako v poznámce — hodnota se rozklikne a vybere */}
