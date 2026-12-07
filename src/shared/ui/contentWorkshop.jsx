@@ -216,14 +216,6 @@ const socNatoceno = (i) => i.status === "strih" || i.status === "publikovat";
 const socHotovo = (i) => socNatoceno(i) || i.status === "vysledky";
 const socRazeni = (a, b) => socPodlePriority(a, b) || ((b.createdAt || 0) - (a.createdAt || 0));
 const socPopis = (arr, k) => { const hit = arr.find(([key]) => key === k); return hit ? L(hit[1], hit[2]) : (k || ""); };
-// fáze, která je právě na řadě · podle ní se dílna otevře
-const socVychoziFaze = (items) => {
-  const zive = (items || []).filter((i) => !i.arch);
-  if (zive.some((i) => i.status === "plan" && !i.hlas)) return "plan";
-  if (zive.some(socNatoceno)) return "hotovo";
-  if (zive.some((i) => i.status === "natocit")) return "natocit";
-  return "napad";
-};
 function socKopiruj(text, done) {
   const rucne = () => {
     try {
@@ -347,6 +339,27 @@ function SocKarta({ i, onEdit }) {
 function SocRizeni({ faze, items, onOpen }) {
   const podle = (fn) => items.filter((i) => !i.arch && fn(i)).sort(socRazeni);
   const karty = (list, prazdno) => list.length ? list.map((i) => <SocKarta key={i.id} i={i} onEdit={onOpen} />) : <p className="tm-soc-empty">{prazdno}</p>;
+  // přehled · co je teď na řadě a co čeká na Tanmaye; počty nese cesta nad ním
+  if (faze === "prehled") {
+    const navrhy = podle((i) => i.status === "plan"), bezHlasu = navrhy.filter((i) => !i.hlas), sHlasem = navrhy.length - bezHlasu.length;
+    const natoceno = podle(socNatoceno), natocit = podle((i) => i.status === "natocit");
+    let dalsi, kusy = [], kde = "";
+    if (bezHlasu.length) { dalsi = L("Ohodnoť návrhy: ", "Vote on proposals: ") + bezHlasu.length + "."; kusy = bezHlasu; kde = L("Návrh", "Proposal"); }
+    else if (natoceno.length) { dalsi = L("Zveřejni natočený kus a klepni na Zveřejněno.", "Publish the filmed piece and tap Published."); kusy = natoceno; kde = L("Hotovo", "Done"); }
+    else if (natocit.length) { dalsi = socPrio(natocit[0]) || natocit[0].fav ? L("Natoč nejdřív tenhle kus. Má u tebe přednost.", "Film this piece first. It has your priority.") : L("Natoč jeden z kusů k natočení: ", "Film one of the pieces to film: ") + natocit.length + "."; kusy = natocit; kde = L("K natočení", "To film"); }
+    else dalsi = L("Zapiš nový nápad.", "Capture a new idea.");
+    const ukazane = kusy.slice(0, 3), cekaji = podle((i) => i.ceka && !ukazane.includes(i));
+    return <>
+      <h3 className="tm-soc-h">{L("Teď na řadě", "Up next")}</h3>
+      <p>{dalsi}</p>
+      {ukazane.map((i) => <SocKarta key={i.id} i={i} onEdit={onOpen} />)}
+      {kusy.length > ukazane.length && <p className="tm-soc-muted">{L("Další najdeš ve fázi ", "Find the rest in the ") + kde + L(": ", " stage: ") + (kusy.length - ukazane.length) + "."}</p>}
+      <h3 className="tm-soc-h tm-soc-gap">{L("Čeká na tebe", "Waiting for you")}</h3>
+      {sHlasem > 0 && <p>{L("Návrhy s tvou poznámkou čekají na úpravu: ", "Proposals with your note await changes: ") + sHlasem + "."}</p>}
+      {cekaji.map((i) => <SocKarta key={i.id} i={i} onEdit={onOpen} />)}
+      {!sHlasem && !cekaji.length && <p className="tm-soc-empty">{L("Teď nic.", "Nothing right now.")}</p>}
+    </>;
+  }
   if (faze === "plan") return karty(podle((i) => i.status === "plan"), L("Žádné návrhy nečekají.", "No proposals are waiting."));
   if (faze === "natocit") return karty(podle((i) => i.status === "natocit"), L("Nic k natočení. Vyber si v Návrzích.", "Nothing to film. Pick from Proposals."));
   if (faze === "hotovo") return <>
@@ -358,7 +371,7 @@ function SocRizeni({ faze, items, onOpen }) {
 
 function PageContentWorkshop() {
   const {t}=useT(),st=useStore();
-  const [openId,setOpenId]=useState(null),[panel,setPanel]=useState('work'),[phase,setPhase]=useState(()=>rizeni?socVychoziFaze(st.coll.socItems):'napad');
+  const [openId,setOpenId]=useState(null),[panel,setPanel]=useState('work'),[phase,setPhase]=useState(rizeni?'prehled':'napad');
   const [exportMessage,setExportMessage]=useState('');
   const [delivery,setDelivery]=useState('idle'),deliveryMounted=React.useRef(false);
   const loadLibrary=async()=>{
@@ -383,6 +396,7 @@ function PageContentWorkshop() {
   React.useEffect(()=>{const target=st.openTarget;if(target?.kind==='socItems'){if((st.coll.socItems||[]).some(i=>i.id===target.id)){setOpenId(target.id);setPanel('work');}st.setOpenTarget(null);}else if(target?.kind==='notebook'){setPanel('notes');}},[st.openTarget]);
   const items=st.coll.socItems||[], active=items.filter(i=>!i.arch),openItem=items.find(i=>i.id===openId);
   const stages=rizeni?[
+    ['prehled','areas','Přehled','Overview','Co je teď na řadě a co čeká na tebe.','What is up next and what is waiting for you.','content-folded-pages-v1.webp'],
     ['napad','sprout','Nápad','Idea','Zachyť myšlenku, dokud je živá.','Catch the thought while it is fresh.','content-pencil-v1.webp'],
     ['plan','compass','Návrh','Proposal','Rozklikni návrh a rozhodni, jestli ho chceš točit.','Open a proposal and decide whether you want to make it.','content-folded-pages-v1.webp'],
     ['natocit','film','K natočení','To film','Kusy, které se ti líbí. Jednička jde první.','The pieces you like. Number one goes first.','content-pencil-v1.webp'],
@@ -396,7 +410,7 @@ function PageContentWorkshop() {
     ['vysledky','sprout','Ohlédnutí','Review','Zapiš, co se ukázalo a co zkusíš příště.','Record what you learned and what to try next.','content-shell-v1.webp'],
   ];
   const current=stages.find(s=>s[0]===phase)||stages[0];
-  const pocet=key=>active.filter(i=>key==='hotovo'?socHotovo(i):i.status===key).length;
+  const pocet=key=>key==='prehled'?active.length:active.filter(i=>key==='hotovo'?socHotovo(i):i.status===key).length;
   const notesCount=(st.coll.notebook||[]).filter(n=>n.folder==='Sociální sítě'||String(n.folder||'').startsWith('Sociální sítě/')).length;
   const button={minHeight:44,border:0,background:'transparent',color:t.accentInk||t.accent,fontFamily:FONT_BODY,fontSize:13,cursor:'pointer',padding:'8px 0'};
   return <div className="tm-content-workshop" style={{'--content-accent':t.accentInk||t.accent,'--content-ink':t.text,'--content-muted':t.textSec,'--content-line':t.borderSoft,'--content-card':t.card,'--content-shadow':t.shadow,'--content-label':t.sage,'--content-heading':t.heading,'--content-faint':t.textMuted,'--content-tint':hexA(t.accent,0.12),'--content-tint-line':hexA(t.accent,0.4)}}>
@@ -407,10 +421,10 @@ function PageContentWorkshop() {
       {[['work','Dílna','Workshop'],['calendar','Kalendář','Calendar'],['notes','Podklady','Resources']].map(([key,cs,en])=><button key={key} type="button" aria-pressed={panel===key} onClick={()=>setPanel(key)}>{L(cs,en)}{key==='notes'?' · '+notesCount:''}</button>)}
     </nav>
     {panel==='work'&&<section key="work" className="tm-content-panel" data-guide="socsite.overview">
-      <div className={rizeni?"tm-content-path tm-content-path-4":"tm-content-path"} role="group" aria-label={L('Fáze tvorby','Creation stages')}>{stages.map(([key,icon,cs,en])=><button type="button" key={key} aria-pressed={phase===key} aria-label={L(cs,en)+' · '+pocet(key)} onClick={()=>setPhase(key)}><FamilyIcon id={icon} size={23}/><span className="phase-name">{L(cs,en)}</span><span className="phase-count">{pocet(key)}</span></button>)}</div>
+      <div className={rizeni?"tm-content-path tm-content-path-5":"tm-content-path"} role="group" aria-label={L('Fáze tvorby','Creation stages')}>{stages.map(([key,icon,cs,en])=><button type="button" key={key} aria-pressed={phase===key} aria-label={L(cs,en)+' · '+pocet(key)} onClick={()=>setPhase(key)}><FamilyIcon id={icon} size={23}/><span className="phase-name">{L(cs,en)}</span><span className="phase-count">{pocet(key)}</span></button>)}</div>
       <div className="tm-content-intro"><h2>{phase==='all'?L('Vše rozpracované','All work in progress'):L(current[2],current[3])}</h2><div style={{color:t.textSec}}><ContentCopy name={(rizeni?'panel-':'stage-')+phase} cs={phase==='all'?'Každý příspěvek má svoje tempo. Vrať se k tomu, co je právě na řadě.':current[4]} en={phase==='all'?'Every piece has its own pace. Return to what needs your attention now.':current[5]}/></div><span className="tm-content-art" aria-hidden="true" style={{'--content-art':'url("/media/icons/'+current[6]+'")'}}/></div>
       <SocRychly onNew={setOpenId} />
-      <button type="button" style={button} aria-pressed={phase==='all'} onClick={()=>setPhase(phase==='all'?(rizeni?socVychoziFaze(items):'napad'):'all')}>{phase==='all'?(rizeni?L('Zpět k fázím','Back to stages'):L('Zpět k nápadům','Back to ideas')):L('Ukázat všechny fáze','Show every stage')} · {active.length}</button>
+      <button type="button" style={button} aria-pressed={phase==='all'} onClick={()=>setPhase(phase==='all'?(rizeni?'prehled':'napad'):'all')}>{phase==='all'?(rizeni?L('Zpět k fázím','Back to stages'):L('Zpět k nápadům','Back to ideas')):L('Ukázat všechny fáze','Show every stage')} · {active.length}</button>
       {rizeni&&phase!=='all'?<div className="tm-soc-view"><SocRizeni faze={phase} items={items} onOpen={setOpenId}/></div>:<SocDilna items={items} onOpen={setOpenId} selectedPhase={phase}/>}
       <Toggle summary={L('Pilíře obsahu a témata','Content pillars & topics')} color="green"><SocPilire items={active}/></Toggle>
       <Toggle summary={L('Laboratoř hooků','The hook lab')} color="orange"><SocHacky/></Toggle>

@@ -35,7 +35,7 @@ export const CONTENT_WORKSHOP_CSS = `
 @media(max-width:380px) { .tm-content-intro{padding-right:104px}.tm-content-art{width:96px}.tm-content-intro h2{font-size:26px}.tm-content-path button{gap:7px} }
 @media(max-width:360px) { .tm-content-workshop .tm-page-title[data-art-room="socsite"] h1{max-width:calc(100% - 96px)}.tm-content-workshop .tm-page-title[data-art-room="socsite"]::before{width:120px !important;height:122px !important;right:-4px !important} }
 @media(prefers-reduced-motion:reduce) { .tm-content-panel{animation:none}.tm-content-path svg{transition:none} }
-.tm-content-path.tm-content-path-4 { grid-template-columns:repeat(4,minmax(max-content,1fr)); }
+.tm-content-path.tm-content-path-5 { grid-template-columns:repeat(5,minmax(max-content,1fr)); }
 .tm-soc-view { display:flex; flex-direction:column; gap:10px; margin:8px 0 20px; font-family:var(--tm-font-body); color:var(--content-ink); font-size:15px; line-height:1.6; }
 .tm-soc-view p { margin:0; }
 .tm-soc-view ul,.tm-soc-view ol { margin:0; padding-left:1.2em; }
