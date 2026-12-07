@@ -11,12 +11,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 1f963b8c7d9a17fdae41ac89636ebfde66a7dfc7
+          ref: cdaad1d70f73d0a095c540c1148af0eecb121410
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: test "$(git rev-parse HEAD)" = "1f963b8c7d9a17fdae41ac89636ebfde66a7dfc7"
+      - run: test "$(git rev-parse HEAD)" = "cdaad1d70f73d0a095c540c1148af0eecb121410"
       - run: npm ci
       - run: npm run check
       - run: npm run browser:setup
