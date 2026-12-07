@@ -1,0 +1,72 @@
+name: Diagnose client AI settings
+on:
+  push:
+    branches: [qa/client-inapp-ai-diagnostic-20261207]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CANDIDATE_SHA: d0f2ef9d8d15ff31628612d98a6e5802206f36a2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run browser:setup
+      - run: npm run build
+      - name: Locate hosted Chrome
+        shell: bash
+        run: |
+          set -euo pipefail
+          chrome="$(command -v google-chrome)"
+          test -x "$chrome"
+          echo "CHROMIUM_PATH=$chrome" >> "$GITHUB_ENV"
+      - name: Trace public error categories for the synthetic test account
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const path='tests/browser/ai-connections-settings.mjs';
+          let script=fs.readFileSync(path,'utf8');
+          const start='  await page.goto(origin, { waitUntil: "domcontentloaded" });';
+          const first='  await disclose(panel, /^Připojit asistenta/);';
+          if(!script.includes(start) || !script.includes(first)) throw Error('diagnostic anchor missing');
+          script=script.replace(start,`
+            const pathGroup = raw => {
+              const route = new URL(raw).pathname;
+              return ["/api/me", "/api/ai/admin", "/api/state", "/api/ai/bridge", "/api/config", "/api/join"].includes(route) ? route : route.startsWith("/api/") ? "other API" : "";
+            };
+            page.on("response", r => {
+              const g=pathGroup(r.url()); if(g) console.log("QA HTTP",r.request().method(),g,r.status());
+            });
+            page.on("requestfailed", r => {
+              const g=pathGroup(r.url()); if(g) console.log("QA FAILED",g,String(r.failure()?.errorText || "").replace(/[^a-zA-Z0-9_:.-]/g," ").slice(0,120));
+            });
+            page.on("pageerror", e => console.log("QA ERROR", e.name, String(e.message).replace(/(?:[a-zA-Z0-9_-]{18,}|https?:\\/\\/[^ ]+)/g, "[redacted]").slice(0,160)));
+          `+'\n'+start);
+          script=script.replace(first,`  try {
+            await disclose(panel, /^Připojit asistenta/);
+            console.log("QA PANEL connected");
+          } catch (e) {
+            const panelText=await panel.allTextContents();
+            const known=["Stav připojení se nepodařilo ověřit","Znovu načíst","Připojit asistenta","Načítám připojení","Connections","Could not verify","Reload","Connect an assistant"];
+            console.log("QA PANEL COUNT",panelText.length,"QA PANEL TEXT",known.filter(x => panelText.join(" ").includes(x)).join(" | "));
+            console.log("QA FIXTURE", (await fixture("/api/ai/admin")).status);
+            throw e;
+          }`);
+          fs.writeFileSync(path,script);
+          JS
+      - name: Check the mobile settings flow
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/browser/ai-connections-settings.mjs | tee "$RUNNER_TEMP/ai-settings.log"
+          grep -Fxq 'PASS mobile AI settings (client)' "$RUNNER_TEMP/ai-settings.log"
