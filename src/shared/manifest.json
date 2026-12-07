@@ -1,7 +1,7 @@
 {
   "generatedBy": "Shared/scripts/sync-product-core.mjs",
   "canonicalSource": "Work/web-application/Shared/product-core/",
-  "sharedCoreVersion": "1.35.14",
+  "sharedCoreVersion": "1.35.15",
   "note": "Zrcadlo sdíleného jádra. Needituj tyhle soubory v aplikačním repozitáři — `npm run shared:check` to pozná a build spadne.",
   "files": {
     "public/_headers": "0fc9d3f57af487a7e9c1fb60701930fdff523f86bf7282516289a642b03c0c28",
@@ -197,8 +197,8 @@
     "src/shared/ui/color.js": "85a550018b4c13e055e329bb7c8200b6ddbecd05c32cec940977bfcbb1c088a3",
     "src/shared/ui/compass.jsx": "09fbf73ff33ba425767ae2182b78085b366c15c8dab64fd1de291bd89e408d6c",
     "src/shared/ui/components.js": "5b3d5c0b392798e371a19b413f43bdbf534692aa9b0d5e4a4f31a1ff04faccc1",
-    "src/shared/ui/contentWorkshop.jsx": "fdab4b17675c41c783e1c26206778ed185c686b72de443ca30a1d7e667864f95",
-    "src/shared/ui/contentWorkshopStyles.js": "be2a07cbdd4fcb1bf5175cf5fc76db5faa612221b580a3ae89fe59f071f5ead6",
+    "src/shared/ui/contentWorkshop.jsx": "482ad5c4da86a8d3d28e1d607ded5883c88a9c2db94384366ee7596de8aa6173",
+    "src/shared/ui/contentWorkshopStyles.js": "4fa482cf14cc229a93457de2a81efdf5139f087c2bd4890382442f5afe7c586a",
     "src/shared/ui/contrast.js": "891f099fb646e802bb422bd8fc6a59f8047b9a998d0ced5391f9562aedd61ece",
     "src/shared/ui/conversationRecorder.jsx": "c59737501d3d7981dbd31538caa9a0456c37223957a0e360d6def6a23080ace0",
     "src/shared/ui/customExercises.jsx": "cafd60d366d0faa19bf3da97617408b73c6c5d5140adee27da92832dbde7d256",
@@ -324,7 +324,7 @@
     "src/shared/ui/typography.jsx": "4abd3f98e2b791ddc21c57760a9d7fc12e09c16de1706c25aa5adb0f15d28112",
     "src/shared/ui/weeklyAvailability.jsx": "183f934fff6ba15608d18502e8201d156c14eb3c5cfcbb1e38008af884306e74",
     "src/shared/ui/wellbeingPalette.js": "b17a69043ff09cb4a33abbab2244a36b831efe6c6c9541793f20303d2bac295b",
-    "src/shared/version.js": "1c9d5a3fec32d9fc08b223aa473a4d49ba0113b9ce296371a30bd7be8f7c7db3",
+    "src/shared/version.js": "ccffea6978885d8924159e713c9a41333a00d06d5cb283190c1c25847941a20c",
     "src/training/adapters.js": "21d3e31fa79d62697f0b4de2932a6d8854378632f3c355caf1b7adc73d48d81c",
     "src/training/atlasResolver.js": "7d656de854b93919676029fcf5fc7940bb86ceba5211521687f444d354858009",
     "src/training/carryProgressPolicy.js": "e59a02b57e134599c889a0e89e1774baf548cf847d04a1424c0d1dd9edb0b5cf",
