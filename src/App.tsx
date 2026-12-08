@@ -2514,6 +2514,30 @@ const TM_SLASH = [
 
 const TM_AUTO_BARE = [[/^###$/, "h3"], [/^#$/, "h1"], [/^##$/, "h2"], [/^[-*•]$/, "ul"], [/^\d{1,3}[.)]$/, "ol"], [/^>$/, "qt"], [/^\[[ xX]?\]$/, "chk"]];
 
+/* KDE LIŠTĚ ZAČÍNÁ NULA.
+   Lišta je absolutní prvek v <body>. Dokud je body obyčejné, počítá se její
+   poloha od začátku dokumentu. Jakmile se ale otevře list s poznámkou, zámek
+   stránky udělá z body `position: fixed; top: -Y` (Y = kam byl seznam
+   odrolovaný) — a lišta se pak počítá od body, tedy o Y výš. Čím níž byl
+   seznam odrolovaný, tím dál od klávesnice lišta stála. Tahle funkce vrací
+   začátek body v souřadnicích dokumentu, aby se dal odečíst. */
+function tmPocatekListy() {
+  try {
+    const b = document.body;
+    if (!b || getComputedStyle(b).position === "static") return 0;
+    return Math.round((window.scrollY || 0) + b.getBoundingClientRect().top);
+  } catch (e) { return 0; }
+}
+// první rolující předek · v listu s poznámkou neroluje stránka, ale list
+function tmRolujiciPredek(el) {
+  for (let n = el; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+    try {
+      const oy = getComputedStyle(n).overflowY;
+      if ((oy === "auto" || oy === "scroll") && n.scrollHeight > n.clientHeight + 1) return n;
+    } catch (e) { return null; }
+  }
+  return null;
+}
 function useKlavesnice() {
   /* Líné první měření · efekt běží až PO vykreslení, takže bez něj by lišta
      na jeden snímek stála na špatném místě a pak uskočila. */
@@ -2522,7 +2546,7 @@ function useKlavesnice() {
       const vv = window.visualViewport;
       if (!vv) return { otevrena: false, dno: 0, vyska: 0, roluje: false };
       const pageTop = vv.pageTop != null ? vv.pageTop : (window.scrollY || 0) + (vv.offsetTop || 0);
-      return { otevrena: (window.innerHeight - vv.height) > 60, dno: Math.round(pageTop + vv.height), vyska: Math.round(vv.height), roluje: false };
+      return { otevrena: (window.innerHeight - vv.height) > 60, dno: Math.round(pageTop + vv.height) - tmPocatekListy(), vyska: Math.round(vv.height), roluje: false };
     } catch (e) { return { otevrena: false, dno: 0, vyska: 0, roluje: false }; }
   });
   React.useEffect(() => {
@@ -2536,7 +2560,7 @@ function useKlavesnice() {
       /* dno nikdy za konec dokumentu · iOS 26 umí po zavření klávesnice
          chvíli hlásit výřez, který ještě nesedí */
       const strop = Math.max(document.documentElement.scrollHeight, window.innerHeight);
-      const dno = Math.min(strop, Math.max(0, Math.round(pageTop + vv.height)));
+      const dno = Math.min(strop, Math.max(0, Math.round(pageTop + vv.height))) - tmPocatekListy();
       const n = { otevrena, dno, vyska: Math.round(vv.height), roluje };
       if (posledni && posledni.otevrena === n.otevrena && posledni.dno === n.dno && posledni.vyska === n.vyska && posledni.roluje === n.roluje) return;
       posledni = n;
@@ -2554,8 +2578,12 @@ function useKlavesnice() {
     vv.addEventListener("resize", naplanuj);
     vv.addEventListener("scroll", rolni);
     window.addEventListener("scroll", rolni, { passive: true });
+    // zámek stránky mění styl body bez jediné události výřezu · přeměř i tehdy
+    let hlidac = null;
+    try { hlidac = new MutationObserver(naplanuj); hlidac.observe(document.body, { attributes: true, attributeFilter: ["style"] }); } catch (e) { hlidac = null; }
     mer();
     return () => {
+      if (hlidac) hlidac.disconnect();
       if (snimek) cancelAnimationFrame(snimek);
       window.clearTimeout(rolT);
       vv.removeEventListener("resize", naplanuj);
@@ -2643,7 +2671,7 @@ function PsaciLista({ exec, onImage, imageInputId, attachmentInputId, onZen, zen
   /* Kurzor nad lištu, kdykoli by se pod ni schoval. V klidném psaní roluje
      překryv, ne stránka — posouvá se tedy nejbližší rolující předek. */
   React.useEffect(() => {
-    if (!kl.otevrena && !zen) return;
+    if (!kl.otevrena && !zen && !focused) return;
     let t2 = 0;
     const hlidej = () => {
       window.clearTimeout(t2);
@@ -2652,15 +2680,18 @@ function PsaciLista({ exec, onImage, imageInputId, attachmentInputId, onZen, zen
           const s = window.getSelection();
           if (!s || !s.rangeCount) return;
           let r = s.getRangeAt(0).getBoundingClientRect();
+          const uzel = s.anchorNode && (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement);
           if (!r || (!r.height && !r.top)) {
-            const el = s.anchorNode && (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement);
-            if (!el) return;
-            r = el.getBoundingClientRect();
+            if (!uzel) return;
+            r = uzel.getBoundingClientRect();
           }
-          const strop = (window.visualViewport ? window.visualViewport.height : window.innerHeight) - TM_LISTA_V - 22;
+          // spodek viditelného výřezu v souřadnicích rozvržení · iOS výřez při psaní posouvá (offsetTop)
+          const vv = window.visualViewport;
+          const strop = (vv ? (vv.offsetTop || 0) + vv.height : window.innerHeight) - TM_LISTA_V - 22;
           if (r.bottom <= strop) return;
-          const zenBox = document.querySelector(".tm-zen");
-          if (zenBox) zenBox.scrollBy({ top: r.bottom - strop + 16, behavior: "smooth" });
+          // roluje nejbližší rolující předek: klidné psaní, list s poznámkou, jinak stránka
+          const box = (uzel && tmRolujiciPredek(uzel)) || document.querySelector(".tm-zen");
+          if (box) box.scrollBy({ top: r.bottom - strop + 16, behavior: "smooth" });
           else window.scrollBy({ top: r.bottom - strop + 16, behavior: "smooth" });
         } catch (e) {}
       }, 120);
@@ -2669,7 +2700,7 @@ function PsaciLista({ exec, onImage, imageInputId, attachmentInputId, onZen, zen
     document.addEventListener("input", hlidej, true);
     hlidej();
     return () => { window.clearTimeout(t2); document.removeEventListener("selectionchange", hlidej); document.removeEventListener("input", hlidej, true); };
-  }, [kl.otevrena, zen]);
+  }, [kl.otevrena, zen, focused]);
 
   const stav = (c) => { try { return document.queryCommandState(c); } catch (err) { return false; } };
   const kind = (blockOf && blockOf()) || "p";
@@ -2746,7 +2777,7 @@ function PsaciLista({ exec, onImage, imageInputId, attachmentInputId, onZen, zen
      kreslí systém NAD stránkou a z webu se přes ně malovat nedá; jediné,
      co jde, je nenechat mezi nimi a lištou mrtvé místo. Bez klávesnice
      (čtení v klidném psaní) drží lišta nad domovní čárou telefonu. */
-  const G = focused ? 4 : 10;
+  const G = focused ? 2 : 10;
   const dnoCss = focused ? G + "px" : "calc(max(env(safe-area-inset-bottom), 6px) + " + G + "px)";
   const dnoListu = focused
     ? (G + TM_LISTA_V + 8) + "px"
