@@ -5,7 +5,7 @@
 // nesmí nést nic, co patří trenérovi.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loadLibrary, loadEngine, seedOrder, SEED_NAMES } from "../scripts/lib/exercise-library.mjs";
+import { loadLibrary, loadCompleteLibrary, loadEngine, seedOrder, SEED_NAMES } from "../scripts/lib/exercise-library.mjs";
 import { TRAINING_V2_EXERCISES } from "../src/training/catalogV2.js";
 import { LIBRARY_PARITY_ADDITIONS } from "../src/training/catalogParityData.js";
 import { EXERCISE_EQUIPMENT } from "../src/training/exerciseEquipment.js";
@@ -76,6 +76,58 @@ test("police, stav a role jsou platné · a archiv je archiv", () => {
     assert.equal(E.tExOnDefaultShelf(byId[id]), false, id);
     assert.ok(E.tExOnShelf(byId[id], ["archived"]), `${id} přes filtr Archiv`);
   }
+});
+
+test("knihovna, jak ji aplikace doplní při prvním otevření, je celá pod kontrolou", () => {
+  // Zdrojová pole nejsou to, co klient dostane. `seedCompleteExerciseLibrary` přes ně
+  // pustí audity a přidá karty základů, které v žádném poli neleží. Zkoušky výš je
+  // nevidí; tahle pouští stejná pravidla přes knihovnu v podobě, v jaké se dodává.
+  const complete = loadCompleteLibrary();
+  const known = new Set(rows.map((x) => x.id));
+  assert.equal(complete.role, "client");
+  assert.equal(new Set(complete.rows.map((x) => x.id)).size, complete.rows.length, "žádné id dvakrát");
+  for (const id of known) assert.ok(complete.byId[id], id + " se při doplnění neztratil");
+  assert.equal(complete.rows.length, rows.length + complete.added.length);
+  assert.ok(complete.added.length > 0, "doplnění přidává karty; kdyby ne, tahle kontrola nic nehlídá");
+
+  const pat = new Set(lib.taxonomy.patterns.map((x) => x.k));
+  const eq = new Set([...lib.taxonomy.equipment.map((x) => x.k), ...EXERCISE_EQUIPMENT.map((x) => x.id)]);
+  const mus = new Set(lib.taxonomy.muscles.map((x) => x.k));
+  const jo = new Set(lib.taxonomy.joints.map((x) => x.k));
+  for (const x of complete.rows) {
+    const at = x.id + " (" + x.seed + ")";
+    assert.ok(x.cz && x.en, at + ": název v obou jazycích");
+    assert.ok(pat.has(x.pat), at + ": vzor " + x.pat);
+    for (const k of x.eq || []) assert.ok(eq.has(k), at + ": vybavení " + k);
+    for (const k of [...(x.mp || []), ...(x.ms || [])]) assert.ok(mus.has(k), at + ": sval " + k);
+    for (const k of Object.keys(x.J || {})) assert.ok(jo.has(k), at + ": kloub " + k);
+    assert.ok(x.S >= 1 && x.S <= 5 && x.C >= 1 && x.C <= 5, at + ": stupnice S a C");
+    if (x.ez) assert.ok(complete.byId[x.ez], at + ".ez míří na " + x.ez);
+    if (x.hd) assert.ok(complete.byId[x.hd], at + ".hd míří na " + x.hd);
+    for (const f of ["foc", "pos", "exe", "wat", "pro"]) {
+      const v = x[f];
+      if (v == null) continue;
+      assert.ok(Array.isArray(v) && v.length === 2, at + "." + f + " je dvojice [cz, en]");
+      assert.equal(!!v[0], !!v[1], at + "." + f + " v obou jazycích");
+    }
+    assert.ok(lib.tiers.includes(E.tTierOf(x)), at + ": police");
+    assert.ok(lib.statuses.includes(E.tStatusOf(x)), at + ": stav");
+    assert.ok(lib.goalRoles.includes(E.tRoleOf(x)), at + ": role");
+    assert.ok(lib.sessionBlocks.includes(E.tBlockOf(x)), at + ": blok");
+  }
+  // karta přidaná při prvním otevření musí být použitelná tak, jak je
+  for (const x of complete.added) {
+    for (const f of ["pos", "exe", "wat"]) assert.ok(Array.isArray(x[f]) && x[f][0] && x[f][1], x.id + "." + f + " v obou jazycích");
+  }
+  for (const dir of ["ez", "hd"]) {
+    for (const x of complete.rows) {
+      const seen = new Set([x.id]);
+      let c = complete.byId[x[dir]];
+      while (c) { assert.ok(!seen.has(c.id), "cyklus přes " + x.id); seen.add(c.id); c = complete.byId[c[dir]]; }
+    }
+  }
+  // čtečka nesmí doplněním poškodit úroveň, ze které čtou ostatní zkoušky
+  assert.equal(loadLibrary().all.length, rows.length);
 });
 
 test("13 programových řádků zůstává ve svém programu", () => {
