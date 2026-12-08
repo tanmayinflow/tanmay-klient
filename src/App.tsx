@@ -262,12 +262,12 @@ let TM_ON_SAVE_FAIL = null, TM_SAVE_STATE = null;
 const tmSaveState = failure => { TM_SAVE_STATE = failure; try { TM_ON_SAVE_FAIL?.(failure); } catch {} };
 const tmSaveFailed = (where, error) => tmSaveState({ where, name: error?.name || "Error", kind: "unknown" });
 const TM_LOCAL_WRITER = createLocalDocumentWriter({ getStorage: () => window.localStorage, onChange: tmSaveState });
-function loadEdits() { try { const r = window.localStorage.getItem(LS_KEY); return r ? JSON.parse(r) : {}; } catch (e) { return {}; } }
+function loadEdits() { try { const r = window.localStorage.getItem(LS_KEY); return r ? JSON.parse(r) : {}; } catch { return {}; } }
 function saveEdits(e) { return saveClientDocument(LS_KEY, e, "edits"); }
 const LS_COLL = "tanmay_coll_v1";
 
 
-function loadColl() { try { const r = window.localStorage.getItem(LS_COLL); return r ? JSON.parse(r) : { goals: {}, journal: [], notebook: [] }; } catch (e) { return { goals: {}, journal: [], notebook: [] }; } }
+function loadColl() { try { const r = window.localStorage.getItem(LS_COLL); return r ? JSON.parse(r) : { goals: {}, journal: [], notebook: [] }; } catch { return { goals: {}, journal: [], notebook: [] }; } }
 function saveColl(c) { return saveClientDocument(LS_COLL, c, "coll"); }
 const COLL_EMPTY = () => ({ goals: {}, journal: [], notebook: [] });
 
@@ -281,7 +281,7 @@ const COLL_EMPTY = () => ({ goals: {}, journal: [], notebook: [] });
 // s otiskem předchozího vlastníka a dá se odtud kdykoli vzít zpět.
 // ————————————————————————————————————————————————————————————
 const LS_OWNER = "tm_owner_v1";
-function ownerLoad() { try { return window.localStorage.getItem(LS_OWNER) || ""; } catch (e) { return ""; } }
+function ownerLoad() { try { return window.localStorage.getItem(LS_OWNER) || ""; } catch { return ""; } }
 
 async function ownerQuarantine(prevTag) {
   if (TM_LOCAL_WRITER.currentFailure()) throw new Error("UnsavedLocalChanges");
@@ -353,8 +353,8 @@ async function syncFetch(path, init) {
 // ————————————————————————————————————————————————————————————
 const LS_SYNCED = "tm_synced_v1";
 function tmDocSig(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return s.length + ":" + h.toString(36); }
-function syncMarkLoad() { try { const r = window.localStorage.getItem(LS_SYNCED); return r ? JSON.parse(r) : null; } catch (e) { return null; } }
-function syncMarkSave(v, sig) { try { window.localStorage.setItem(LS_SYNCED, JSON.stringify({ v: v || 0, sig })); } catch (e) {} }
+function syncMarkLoad() { try { const r = window.localStorage.getItem(LS_SYNCED); return r ? JSON.parse(r) : null; } catch { return null; } }
+function syncMarkSave(v, sig) { try { window.localStorage.setItem(LS_SYNCED, JSON.stringify({ v: v || 0, sig })); } catch {} }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 function fmtSize(n) { if (!n && n !== 0) return ""; if (n < 1024) return n + " B"; if (n < 1048576) return Math.round(n / 1024) + " kB"; return (n / 1048576).toFixed(1) + " MB"; }
 function tmFileNamespace() { return (window.localStorage.getItem("tm_files_namespace") || "tanmay_files"); }
@@ -486,8 +486,8 @@ async function unpinEntry(entryId) {
   for (const ids of Object.values(reg)) for (const id of ids) stillNeeded.add(id);
   try {
     const cache = await caches.open("pinned");
-    for (const id of mine) if (!stillNeeded.has(id)) { try { await cache.delete(r2Url(id)); await cache.delete("/api/files/" + encodeURIComponent(id)); } catch (e) {} }
-  } catch (e) {}
+    for (const id of mine) if (!stillNeeded.has(id)) { try { await cache.delete(r2Url(id)); await cache.delete("/api/files/" + encodeURIComponent(id)); } catch {} }
+  } catch {}
   if (!clientAccount.isCurrent(owner) || ownerLoad() !== owner) throw new Error("account changed");
   savePinnedRegistry(reg);
 }
@@ -527,7 +527,7 @@ function PinToggle({ entry }) {
   if (!ids.length) return null;
   const toggle = async () => {
     setBusy(true); setError(false);
-    try { if (pinned) { await unpinEntry(entry.id); setPinned(false); } else { await pinEntry(entry); setPinned(true); } } catch (e) { setPinned(false); setError(true); }
+    try { if (pinned) { await unpinEntry(entry.id); setPinned(false); } else { await pinEntry(entry); setPinned(true); } } catch { setPinned(false); setError(true); }
     setBusy(false); window.dispatchEvent(new Event("tm-pin-change"));
   };
   return (
@@ -556,7 +556,7 @@ async function migrateNode(node, stats, dryRun) {
         await r2Put(node.id, blob, node.name);
         stats.uploaded++;
         return { id: node.id, name: node.name, type: node.type, size: node.size, r2: true };
-      } catch (e) { stats.failed++; return node; }
+      } catch { stats.failed++; return node; }
     }
     if (node.id && node.idb === true) {
       stats.found++;
@@ -568,7 +568,7 @@ async function migrateNode(node, stats, dryRun) {
         stats.uploaded++;
         const { idb, ...rest } = node;
         return { ...rest, r2: true };
-      } catch (e) { stats.failed++; return node; }
+      } catch { stats.failed++; return node; }
     }
     for (const k of Object.keys(node)) {
       const v = node[k];
@@ -581,7 +581,7 @@ async function migrateNode(node, stats, dryRun) {
             await r2Put(id, blob, k);
             stats.uploaded++;
             node[k] = (k === "bg") ? r2Url(id) : { r2id: id };
-          } catch (e) { stats.failed++; }
+          } catch { stats.failed++; }
         }
       } else {
         node[k] = await migrateNode(v, stats, dryRun);
@@ -817,7 +817,7 @@ function makePagePicker(st, pageKey, field, maxSide) {
         st.setPageMeta(pageKey, { [field]: { r2id: id } });
         if (old && old.r2id) r2Del(old.r2id);
       }
-      catch (e) { st.ask(L("Obrázek se nepodařilo načíst.", "Couldn't load the image."), null); }
+      catch { st.ask(L("Obrázek se nepodařilo načíst.", "Couldn't load the image."), null); }
     };
     inp.click();
   };
@@ -1051,7 +1051,7 @@ function useHoldReorder(ref, id, attr, onOverRef, disabledRef) {
       if (disabledRef && disabledRef.current) return;
       if (e.target && e.target.closest && e.target.closest("textarea, input, button, a, select")) return;
       const p = e.touches[0]; sx = p.clientX; sy = p.clientY;
-      timer = setTimeout(() => { active = true; setDragging(true); try { navigator.vibrate && navigator.vibrate(12); } catch (err) {} }, 400);
+      timer = setTimeout(() => { active = true; setDragging(true); try { navigator.vibrate && navigator.vibrate(12); } catch {} }, 400);
     };
     const onMove = (e) => {
       const p = e.touches[0];
@@ -1077,12 +1077,12 @@ async function tmSdilejPrilohu(a) {
   try {
     const blob = await attBlob(a);
     f = new File([blob], a.name || "soubor", { type: a.type || blob.type || "application/octet-stream" });
-  } catch (e) { return "chyba"; }
+  } catch { return "chyba"; }
   if (tmLzeSdilet() && tmLzeSdiletSoubor(f)) {
     try { await navigator.share({ files: [f], title: a.name || "" }); return "sdileno"; }
     catch (e) { if (/abort/i.test(String(e && e.name))) return "zruseno"; }
   }
-  try { tmDlBlob(f, f.name); return "stazeno"; } catch (e) { return "chyba"; }
+  try { tmDlBlob(f, f.name); return "stazeno"; } catch { return "chyba"; }
 }
 
 function useAttSrc(a) {
@@ -1407,9 +1407,9 @@ function inkName(color, t) { const h = normHex(color); if (!h) return null; if(t
 // inline renderer · recursive over {c|name}…{/c}, **bold**, *italic* (any nesting order)
 let TM_LINK_TITLES = null, TM_LINK_GO = null;
 
-const tmTitles = () => { try { return TM_LINK_TITLES ? TM_LINK_TITLES() : []; } catch (e) { return []; } };
+const tmTitles = () => { try { return TM_LINK_TITLES ? TM_LINK_TITLES() : []; } catch { return []; } };
 
-const tmGoLink = (title) => { try { TM_LINK_GO && TM_LINK_GO(title); } catch (e) {} };
+const tmGoLink = (title) => { try { TM_LINK_GO && TM_LINK_GO(title); } catch {} };
 
 const LINK_RE = /\[\[([^\]\[\n]+)\]\]/g;
 
@@ -1462,7 +1462,7 @@ function tmDlBlob(blob, name) {
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
     return true;
-  } catch (e) { return false; }
+  } catch { return false; }
 }
 
 const tmXe = (s0) => String(s0 == null ? "" : s0).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -1561,10 +1561,10 @@ function tmDocMd(doc) {
 const TM_PRINT_DEF = { foot: true, date: true, pages: false, brand: "tanmay" };
 
 function tmPrintCfg() {
-  try { return { ...TM_PRINT_DEF, ...(JSON.parse(localStorage.getItem("tanmay_print_v1") || "{}") || {}) }; } catch (e) { return { ...TM_PRINT_DEF }; }
+  try { return { ...TM_PRINT_DEF, ...(JSON.parse(localStorage.getItem("tanmay_print_v1") || "{}") || {}) }; } catch { return { ...TM_PRINT_DEF }; }
 }
 
-function tmPrintSave(v) { try { localStorage.setItem("tanmay_print_v1", JSON.stringify(v)); } catch (e) {} TM_PRINT_LS.forEach((f) => { try { f(); } catch (e) {} }); }
+function tmPrintSave(v) { try { localStorage.setItem("tanmay_print_v1", JSON.stringify(v)); } catch {} TM_PRINT_LS.forEach((f) => { try { f(); } catch {} }); }
 
 const TM_PRINT_LS = new Set();
 
@@ -1660,11 +1660,11 @@ function tmPrintHtml(html) {
     document.body.appendChild(f);
     const d = f.contentWindow.document;
     d.open(); d.write(html); d.close();
-    const go = () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) {} setTimeout(() => { try { f.remove(); } catch (e) {} }, 60000); };
+    const go = () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch {} setTimeout(() => { try { f.remove(); } catch {} }, 60000); };
     // čísla stran se dopisují na load · tisk musí počkat, až budou na místě
     if (d.readyState === "complete") setTimeout(go, 420); else f.onload = () => setTimeout(go, 420);
     return true;
-  } catch (e) { return false; }
+  } catch { return false; }
 }
 
 function tmDocxRuns(parts, extra) {
@@ -1753,9 +1753,9 @@ function tmDocxBlob(doc) {
   return new Blob([tmZip(files)], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
 }
 
-const tmLzeSdilet = () => { try { return typeof navigator !== "undefined" && !!navigator.share; } catch (e) { return false; } };
+const tmLzeSdilet = () => { try { return typeof navigator !== "undefined" && !!navigator.share; } catch { return false; } };
 
-const tmLzeSdiletSoubor = (f) => { try { return !!(navigator.canShare && navigator.canShare({ files: [f] })); } catch (e) { return false; } };
+const tmLzeSdiletSoubor = (f) => { try { return !!(navigator.canShare && navigator.canShare({ files: [f] })); } catch { return false; } };
 
 function tmDocSoubor(doc, fmt) {
   const jmeno = tmSafeName(doc.title || doc.date || "zapis");
@@ -1801,7 +1801,7 @@ async function tmSdilejText(doc) {
 }
 
 async function tmDoSchranky(text) {
-  try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
   try {
     const ta = document.createElement("textarea");
     ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
@@ -1809,7 +1809,7 @@ async function tmDoSchranky(text) {
     const ok = document.execCommand("copy");
     ta.remove();
     return ok;
-  } catch (e) { return false; }
+  } catch { return false; }
 }
 
 const TM_SDIL_MAX = 10;
@@ -1853,7 +1853,7 @@ async function tmSdilejSoubory(docs, fmt, jmeno) {
   if (!docs.length) return "chyba";
   if (docs.length === 1) return tmSdilejSoubor(docs[0], fmt);
   if (docs.length > TM_SDIL_MAX) return tmSdilejZip(docs, jmeno);
-  const lze = (fs) => { try { return !!(navigator.canShare && navigator.canShare({ files: fs })); } catch (e) { return false; } };
+  const lze = (fs) => { try { return !!(navigator.canShare && navigator.canShare({ files: fs })); } catch { return false; } };
   if (tmLzeSdilet()) {
     let fs = docs.map((d) => tmDocSoubor(d, fmt || "md"));
     if (!lze(fs)) fs = docs.map((d) => tmDocSoubor(d, "txt"));
@@ -1930,14 +1930,14 @@ function useStranky(ref, on, opts) {
       const w = krok();
       const k = Math.min(pocet() - 1, Math.max(0, cil));
       try { el.scrollTo({ left: k * w, behavior: hladce === false ? "auto" : "smooth" }); }
-      catch (err) { el.scrollLeft = k * w; }
+      catch { el.scrollLeft = k * w; }
     };
     jdiRef.current = jdi;
     prepocti();
     const t0 = window.setTimeout(prepocti, 130);
     const t1 = window.setTimeout(prepocti, 460);
     let ro = null;
-    try { ro = new ResizeObserver(prepocti); ro.observe(el); const sl = el.querySelector(".tm-strcol"); if (sl) ro.observe(sl); } catch (err) {}
+    try { ro = new ResizeObserver(prepocti); ro.observe(el); const sl = el.querySelector(".tm-strcol"); if (sl) ro.observe(sl); } catch {}
     /* Doskok · když plochou pohne něco jiného (obnovený posun, myš), po
        utišení se dorovná na nejbližší celou stránku. Text nesmí zůstat
        rozpůlený v půli řádku. */
@@ -1945,7 +1945,7 @@ function useStranky(ref, on, opts) {
       if (tah || hasTextSelection()) return;
       const w = krok();
       const cil = Math.round(el.scrollLeft / w) * w;
-      if (Math.abs(cil - el.scrollLeft) > 1) { try { el.scrollTo({ left: cil, behavior: "smooth" }); } catch (err) { el.scrollLeft = cil; } }
+      if (Math.abs(cil - el.scrollLeft) > 1) { try { el.scrollTo({ left: cil, behavior: "smooth" }); } catch { el.scrollLeft = cil; } }
     };
     const priRolovani = () => { prepocti(); window.clearTimeout(doskok); doskok = window.setTimeout(dorovnej, 170); };
     el.addEventListener("scroll", priRolovani, { passive: true });
@@ -2010,7 +2010,7 @@ function useStranky(ref, on, opts) {
     if (klavesy) window.addEventListener("keydown", klavesa);
     return () => {
       cancelAnimationFrame(raf); window.clearTimeout(t0); window.clearTimeout(t1); window.clearTimeout(doskok);
-      if (ro) { try { ro.disconnect(); } catch (err) {} }
+      if (ro) { try { ro.disconnect(); } catch {} }
       el.removeEventListener("scroll", priRolovani);
       window.removeEventListener("resize", prepocti);
       el.removeEventListener("touchstart", dolu);
@@ -2234,7 +2234,7 @@ function gdFigHtml(url, h, t) {
 
 let TM_GESTURE = 0;
 
-const TM_MAC = (() => { try { return /Mac|iPad|iPhone|iPod/.test(navigator.platform || navigator.userAgent || ""); } catch (e) { return false; } })();
+const TM_MAC = (() => { try { return /Mac|iPad|iPhone|iPod/.test(navigator.platform || navigator.userAgent || ""); } catch { return false; } })();
 
 const TM_MK_CLS = ["tm-mk", "tm-chk", "tm-hr"];
 
@@ -2300,7 +2300,7 @@ function tmCaretOffset(block) {
   if (block !== r.endContainer && !block.contains(r.endContainer)) return null;
   const pre = document.createRange();
   pre.selectNodeContents(block);
-  try { pre.setEnd(r.endContainer, r.endOffset); } catch (err) { return null; }
+  try { pre.setEnd(r.endContainer, r.endOffset); } catch { return null; }
   let off = pre.toString().length;
   const mk = block.firstElementChild;
   if (tmIsMarker(mk)) off -= (mk.textContent || "").length;
@@ -2329,7 +2329,7 @@ function tmSetCaret(block, off) {
     if (off === 0 || off == null) { r.setStart(block, tmIsMarker(block.firstChild) ? 1 : 0); r.collapse(true); }
     else { r.selectNodeContents(block); r.collapse(false); }
   } else r.collapse(true);
-  try { s.removeAllRanges(); s.addRange(r); } catch (err) {}
+  try { s.removeAllRanges(); s.addRange(r); } catch {}
 }
 
 function tmFill(nn, nodes) {
@@ -2373,7 +2373,7 @@ function tmSplitBlock(root, blk, kind) {
   if (!r.collapsed) r.deleteContents();
   const after = document.createRange();
   after.selectNodeContents(blk);
-  try { after.setStart(r.endContainer, r.endOffset); } catch (err) { after.collapse(false); }
+  try { after.setStart(r.endContainer, r.endOffset); } catch { after.collapse(false); }
   const frag = after.extractContents();
   const nb = tmMakeBlock(kind, 1);
   // nový odstavec pokračuje ve stejném zarovnání jako ten, ze kterého vznikl
@@ -2448,7 +2448,7 @@ function tmMarkAncestor(tags) {
       if (tags.indexOf(n.tagName) >= 0) return n;
       n = n.parentElement;
     }
-  } catch (e) {}
+  } catch {}
   return null;
 }
 
@@ -2463,7 +2463,7 @@ function tmUnwrapEl(el) {
       r.setStartBefore(first); r.setEndAfter(lastC);
       sel.removeAllRanges(); sel.addRange(r);
     }
-  } catch (e) {}
+  } catch {}
 }
 
 function tmToggleWrap(tag, cls) {
@@ -2475,11 +2475,11 @@ function tmToggleWrap(tag, cls) {
     const el = document.createElement(tag);
     if (cls) el.className = cls;
     try { r.surroundContents(el); }
-    catch (e) { el.appendChild(r.extractContents()); r.insertNode(el); }
+    catch { el.appendChild(r.extractContents()); r.insertNode(el); }
     const rr = document.createRange(); rr.selectNodeContents(el);
     sel.removeAllRanges(); sel.addRange(rr);
     return true;
-  } catch (e) { return false; }
+  } catch { return false; }
 }
 
 function tmHiOn() { return !!tmMarkAncestor(["MARK"]); }
@@ -2526,7 +2526,7 @@ function tmPocatekListy() {
     const b = document.body;
     if (!b || getComputedStyle(b).position === "static") return 0;
     return Math.round((window.scrollY || 0) + b.getBoundingClientRect().top);
-  } catch (e) { return 0; }
+  } catch { return 0; }
 }
 // první rolující předek · v listu s poznámkou neroluje stránka, ale list
 function tmRolujiciPredek(el) {
@@ -2534,7 +2534,7 @@ function tmRolujiciPredek(el) {
     try {
       const oy = getComputedStyle(n).overflowY;
       if ((oy === "auto" || oy === "scroll") && n.scrollHeight > n.clientHeight + 1) return n;
-    } catch (e) { return null; }
+    } catch { return null; }
   }
   return null;
 }
@@ -2547,7 +2547,7 @@ function useKlavesnice() {
       if (!vv) return { otevrena: false, dno: 0, vyska: 0, roluje: false };
       const pageTop = vv.pageTop != null ? vv.pageTop : (window.scrollY || 0) + (vv.offsetTop || 0);
       return { otevrena: (window.innerHeight - vv.height) > 60, dno: Math.round(pageTop + vv.height) - tmPocatekListy(), vyska: Math.round(vv.height), roluje: false };
-    } catch (e) { return { otevrena: false, dno: 0, vyska: 0, roluje: false }; }
+    } catch { return { otevrena: false, dno: 0, vyska: 0, roluje: false }; }
   });
   React.useEffect(() => {
     const vv = typeof window !== "undefined" ? window.visualViewport : null;
@@ -2580,7 +2580,7 @@ function useKlavesnice() {
     window.addEventListener("scroll", rolni, { passive: true });
     // zámek stránky mění styl body bez jediné události výřezu · přeměř i tehdy
     let hlidac = null;
-    try { hlidac = new MutationObserver(naplanuj); hlidac.observe(document.body, { attributes: true, attributeFilter: ["style"] }); } catch (e) { hlidac = null; }
+    try { hlidac = new MutationObserver(naplanuj); hlidac.observe(document.body, { attributes: true, attributeFilter: ["style"] }); } catch { hlidac = null; }
     mer();
     return () => {
       if (hlidac) hlidac.disconnect();
@@ -2693,7 +2693,7 @@ function PsaciLista({ exec, onImage, imageInputId, attachmentInputId, onZen, zen
           const box = (uzel && tmRolujiciPredek(uzel)) || document.querySelector(".tm-zen");
           if (box) box.scrollBy({ top: r.bottom - strop + 16, behavior: "smooth" });
           else window.scrollBy({ top: r.bottom - strop + 16, behavior: "smooth" });
-        } catch (e) {}
+        } catch {}
       }, 120);
     };
     document.addEventListener("selectionchange", hlidej);
@@ -2702,9 +2702,9 @@ function PsaciLista({ exec, onImage, imageInputId, attachmentInputId, onZen, zen
     return () => { window.clearTimeout(t2); document.removeEventListener("selectionchange", hlidej); document.removeEventListener("input", hlidej, true); };
   }, [kl.otevrena, zen, focused]);
 
-  const stav = (c) => { try { return document.queryCommandState(c); } catch (err) { return false; } };
+  const stav = (c) => { try { return document.queryCommandState(c); } catch { return false; } };
   const kind = (blockOf && blockOf()) || "p";
-  const curInk = (() => { try { return inkName(document.queryCommandValue("foreColor"), t); } catch (err) { return null; } })();
+  const curInk = (() => { try { return inkName(document.queryCommandValue("foreColor"), t); } catch { return null; } })();
   const STYLY = tmStylyBloku(t);
   const seznamAktivni = kind === "ul" || kind === "ol" || kind === "chk";
   const inks = EDITOR_CHOICES.map(name => [name, inkHex(name, t)]);
@@ -2745,7 +2745,7 @@ function PsaciLista({ exec, onImage, imageInputId, attachmentInputId, onZen, zen
   const drz = (fn) => ({
     onPointerDown: (e) => {
       e.preventDefault();
-      try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) {}
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
       tapRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY, ok: true });
     },
     onPointerMove: (e) => { const t0 = tapRef.current.get(e.pointerId); if (t0 && t0.ok && (Math.abs(e.clientX - t0.x) > 9 || Math.abs(e.clientY - t0.y) > 9)) t0.ok = false; },
@@ -2884,7 +2884,7 @@ function PsaciLista({ exec, onImage, imageInputId, attachmentInputId, onZen, zen
           {sheet === "zarov" && ZAROVNANI.map(([k, cmd, cz, en]) => {
             const on = kurZarov === k;
             return (
-              <button key={k} type="button" {...drz(() => { spust(() => { try { document.execCommand("styleWithCSS", false, true); } catch (err) {} document.execCommand(cmd); }); setSheet(null); })} style={radekListu(on)}>
+              <button key={k} type="button" {...drz(() => { spust(() => { try { document.execCommand("styleWithCSS", false, true); } catch {} document.execCommand(cmd); }); setSheet(null); })} style={radekListu(on)}>
                 <span style={{ width: 20, display: "inline-flex", justifyContent: "center" }}><TmIcZarovnat typ={k} size={16} /></span>
                 <span style={{ flex: 1 }}>{L(cz, en)}</span>
                 {on && <span aria-hidden="true"><FamilyIcon id="check" size={16} label={L("Hotovo","Done")} style={{ display: "inline-block", verticalAlign: "middle" }} /></span>}
@@ -3042,14 +3042,14 @@ function ExportBtn({ doc, docs, pocet, small, label, jmeno }) {
     // deset zvlášť stažených souborů nikdo nechce. Archiv je opak — ten
     // je právě proto, aby zůstaly zápisy zápisy.
     const d = ds.length > 1 ? tmSlucDok(ds, jmeno) : ds[0];
-    try { if (tmExportDoc(d, k)) setDone(k); } catch (e) {}
+    try { if (tmExportDoc(d, k)) setDone(k); } catch {}
   };
   const polozka = { display: "flex", alignItems: "flex-start", gap: 8, width: "100%", textAlign: "left", background: "transparent", border: "none", borderRadius: 8, cursor: "pointer", color: t.textSec, padding: "8px 9px", minHeight: 36, fontFamily: FONT_BODY, fontSize: 13, flexShrink: 0 };
   const dejVse = () => {
     try {
       const v = docs ? (typeof docs === "function" ? docs() : docs) : null;
       if (v && v.length) return v;
-    } catch (e) {}
+    } catch {}
     const d = typeof doc === "function" ? doc() : doc;
     return d ? [d] : [];
   };
@@ -3066,7 +3066,7 @@ function ExportBtn({ doc, docs, pocet, small, label, jmeno }) {
       if (jak === "kopie") { setDone((await tmDoSchranky(tmDocyDoZpravy(ds, 100000))) ? "zkopirovano" : "chyba"); return; }
       const kam = TM_KAM.find((x) => x.k === jak);
       if (kam) { window.open(kam.url(tmDocyDoZpravy(ds), ds.length > 1 ? tmZapisu(ds.length) : (d.title || "")), "_blank", "noopener,noreferrer"); setDone("odeslano"); }
-    } catch (e) { setDone("chyba"); }
+    } catch { setDone("chyba"); }
   };
   const setPrint = (px) => { const nx = { ...tmPrintCfg(), ...px }; tmPrintSave(nx); setPc(nx); };
   const tick = (on) => (
@@ -3447,9 +3447,9 @@ function FolderSheet({ onClose, folder, setFolder, koren, korenNazev, mode, coun
 }
 
 function useWide(px = 1000) {
-  const [wide, setWide] = useState(() => { try { return window.matchMedia("(min-width: " + px + "px)").matches; } catch (e) { return false; } });
+  const [wide, setWide] = useState(() => { try { return window.matchMedia("(min-width: " + px + "px)").matches; } catch { return false; } });
   React.useEffect(() => {
-    let m; try { m = window.matchMedia("(min-width: " + px + "px)"); } catch (e) { return; }
+    let m; try { m = window.matchMedia("(min-width: " + px + "px)"); } catch { return; }
     const h = () => setWide(m.matches);
     h();
     if (m.addEventListener) m.addEventListener("change", h); else m.addListener(h);
@@ -3712,9 +3712,9 @@ function MdToolbar({ exec, onImage, imageInputId, onZen, zen, blockOf, setBlock,
     document.addEventListener("pointerdown", h, true);
     return () => document.removeEventListener("pointerdown", h, true);
   }, [palOpen, parOpen]);
-  const state = (c) => { try { return document.queryCommandState(c); } catch (err) { return false; } };
+  const state = (c) => { try { return document.queryCommandState(c); } catch { return false; } };
   const kind = (blockOf && blockOf()) || "p";
-  const curInk = (() => { try { return inkName(document.queryCommandValue("foreColor"), t); } catch (err) { return null; } })();
+  const curInk = (() => { try { return inkName(document.queryCommandValue("foreColor"), t); } catch { return null; } })();
   const btn = (on) => ({ background: on ? hexA(t.accent, 0.16) : "transparent", border: `1px solid ${on ? t.accent : t.borderSoft}`, borderRadius: 8, cursor: "pointer", color: on ? t.accent : t.textSec, padding: "2px 7px", minWidth: 28, height: 26, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 });
   const sep = <span style={{ width: 1, height: 15, background: t.borderSoft, margin: "0 1px", flexShrink: 0 }} />;
   const ICO = {ul: <FamilyIcon id="list-bullets" size={15} />,ol: <FamilyIcon id="list-numbers" size={15} />,chk: <FamilyIcon id="checklist" size={15} />,qt: <FamilyIcon id="quote" size={15} />,hr: <FamilyIcon id="divider" size={15} />};
@@ -3906,14 +3906,14 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
     const s = window.getSelection();
     if (!s || !s.isCollapsed || !s.rangeCount || !pole.contains(s.anchorNode)) return;
     let r = null;
-    try { r = s.getRangeAt(0).getBoundingClientRect(); } catch (err) { return; }
+    try { r = s.getRangeAt(0).getBoundingClientRect(); } catch { return; }
     if (!r || (!r.width && !r.height && !r.left)) {
       const blk = tmBlockOfNode(pole, s.anchorNode);
       if (blk) r = blk.getBoundingClientRect(); else return;
     }
     const x = r.left - box.getBoundingClientRect().left + box.scrollLeft;
     const cil = Math.max(0, Math.floor(x / w)) * w;
-    if (Math.abs(cil - box.scrollLeft) > 2) { try { box.scrollTo({ left: cil, behavior: "smooth" }); } catch (err) { box.scrollLeft = cil; } }
+    if (Math.abs(cil - box.scrollLeft) > 2) { try { box.scrollTo({ left: cil, behavior: "smooth" }); } catch { box.scrollLeft = cil; } }
   }, []);
   React.useEffect(() => {
     if (!strankyOn) return;
@@ -4004,7 +4004,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
     if (sel && sel.rangeCount && el.contains(sel.anchorNode)) return;
     const r = rozsahRef.current;
     if (!sel || !r || !el.contains(r.startContainer)) return;
-    try { sel.removeAllRanges(); sel.addRange(r); } catch (e) {}
+    try { sel.removeAllRanges(); sel.addRange(r); } catch {}
   };
   const exec = (fn) => (e) => { e.preventDefault(); if (richLockedRef.current) return; const el = ref.current; if (!el) return; el.focus(); vratKurzor(); fn(); sync(); };
   // blok pod kurzorem · lišta se podle něj rozsvěcí
@@ -4040,7 +4040,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
     try {
       const s = window.getSelection(), el = ref.current;
       if (s && s.rangeCount && el && el.contains(s.anchorNode)) hlasRange.current = s.getRangeAt(0).cloneRange();
-    } catch (err) {}
+    } catch {}
   };
   const znakVlevo = () => {
     try {
@@ -4048,7 +4048,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
       if (!el || !s || !s.rangeCount || !el.contains(s.anchorNode)) return "";
       const r = s.getRangeAt(0).cloneRange(); r.collapse(true); r.setStart(el, 0);
       return (r.toString() || "").slice(-1);
-    } catch (err) { return ""; }
+    } catch { return ""; }
   };
   const vlozHlas = (txt) => {
     if (richLockedRef.current) return;
@@ -4069,11 +4069,11 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
   };
   const diktuj = () => {
     if (richLockedRef.current) return;
-    if (rozRef.current) { try { rozRef.current.stop(); } catch (err) {} return; }
+    if (rozRef.current) { try { rozRef.current.stop(); } catch {} return; }
     const R = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!R) return;
     let r;
-    try { r = new R(); } catch (err) { return; }
+    try { r = new R(); } catch { return; }
     r.lang = LANG === "cs" ? "cs-CZ" : "en-US";
     r.continuous = true;
     r.interimResults = true;
@@ -4094,9 +4094,9 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
     r.onend = () => { rozRef.current = null; setPosloucham(false); setSlysim(""); };
     rozRef.current = r;
     zapamatujHlas();
-    try { r.start(); setPosloucham(true); } catch (err) { rozRef.current = null; setPosloucham(false); }
+    try { r.start(); setPosloucham(true); } catch { rozRef.current = null; setPosloucham(false); }
   };
-  React.useEffect(() => () => { try { if (rozRef.current) rozRef.current.abort(); } catch (err) {} }, []);
+  React.useEffect(() => () => { try { if (rozRef.current) rozRef.current.abort(); } catch {} }, []);
 
   // ——— SAZEČ · offline agent nad celou poznámkou · Vrátit drží snímek ———
   const [sazecZpet, setSazecZpet] = React.useState(null);
@@ -4121,7 +4121,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
   };
   const zarovnej = (k) => {
     if (richLockedRef.current) return;
-    try { document.execCommand("styleWithCSS", false, true); } catch (err) {}
+    try { document.execCommand("styleWithCSS", false, true); } catch {}
     document.execCommand(k === "c" ? "justifyCenter" : k === "r" ? "justifyRight" : k === "j" ? "justifyFull" : "justifyLeft");
   };
   // psaní dělá práci · spouštěče se přepíšou na blok hned, jak je dopíšeš.
@@ -4180,7 +4180,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
       const r = window.getSelection().getRangeAt(0).getClientRects()[0] || ref.current.getBoundingClientRect();
       x = Math.min(Math.max(8, r.left), window.innerWidth - 250);
       y = r.bottom + 6;
-    } catch (err) {}
+    } catch {}
     return [x, y];
   };
   const checkSlash = () => {
@@ -4210,7 +4210,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
       for (let i = 0; i < n; i++) sel.modify("extend", "backward", "character");
       sel.deleteFromDocument();
       sel.collapseToStart();
-    } catch (err) {}
+    } catch {}
   };
   const pickSlash = (it) => {
     if (richLockedRef.current) return;
@@ -4231,7 +4231,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
     }
     if (it.k === "hr") insertHr();
     else if (it.k === "img") { if (imgRef.current) imgRef.current.click(); }
-    else if (it.k === "lk") { document.execCommand("insertText", false, "[["); try { checkLink(); } catch (err) {} }
+    else if (it.k === "lk") { document.execCommand("insertText", false, "[["); try { checkLink(); } catch {} }
     else tmSetBlock(el, it.k, true);
     sync();
   };
@@ -4248,7 +4248,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
       const r = window.getSelection().getRangeAt(0).getClientRects()[0] || ref.current.getBoundingClientRect();
       x = Math.min(Math.max(8, r.left), window.innerWidth - 250);
       y = r.bottom + 6;
-    } catch (err) {}
+    } catch {}
     setLk({ items, i: 0, x, y });
   };
   const pickLink = (title) => {
@@ -4271,12 +4271,12 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
     node.nodeValue = before.slice(0, i);
     parent.insertBefore(sp, node.nextSibling);
     parent.insertBefore(after, sp.nextSibling);
-    try { const rr = document.createRange(); rr.setStart(after, 0); rr.collapse(true); s.removeAllRanges(); s.addRange(rr); } catch (err) {}
+    try { const rr = document.createRange(); rr.setStart(after, 0); rr.collapse(true); s.removeAllRanges(); s.addRange(rr); } catch {}
     setLk(null);
     el.focus();
     sync();
   };
-  const onInput = () => { if (richLockedRef.current) return; let did = false; try { did = autoFormat(); } catch (err) {} if (!did) lastAuto.current = null; sync(); try { checkLink(); } catch (err) {} try { checkSlash(); } catch (err) {} if (strankyOn) requestAnimationFrame(naKurzor); };
+  const onInput = () => { if (richLockedRef.current) return; let did = false; try { did = autoFormat(); } catch {} if (!did) lastAuto.current = null; sync(); try { checkLink(); } catch {} try { checkSlash(); } catch {} if (strankyOn) requestAnimationFrame(naKurzor); };
   // VLOŽENÍ ZE SCHRÁNKY · text si přinese tvar, který měl jinde.
   //   schránka s formátem (web, Word, Dokumenty, jiná poznámka) → nadpisy,
   //     seznamy, tučné a kurzíva se převedou na bloky poznámky
@@ -4343,7 +4343,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
       }
       nove.forEach((n) => el.insertBefore(n, pred));
       const posl = nove[nove.length - 1];
-      try { if (posl.nodeType === 1) tmSetCaret(posl, null); } catch (err) {}
+      try { if (posl.nodeType === 1) tmSetCaret(posl, null); } catch {}
       return nove;
     };
     const vloz = (md, bloky) => {
@@ -4367,7 +4367,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
     let md = "";
     const html = cd.getData("text/html") || "";
     if (html) {
-      try { md = tmHtmlToMd(html); } catch (err) { md = ""; }
+      try { md = tmHtmlToMd(html); } catch { md = ""; }
       // schránka občas nese formát, který přišel o řádky · pak je věrnější holý text
       const rH = md.split("\n").filter((x) => x.trim()).length;
       const rT = raw.split("\n").filter((x) => x.trim()).length;
@@ -4379,7 +4379,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
     const viceRadku = /\n/.test(jedno);
     // schránka bez stavby (holý text, nebo formát, který nic nenese) · zkus PDF, která aplikace zná
     const maStavbu = !!md && (/^(#{1,3}\s|[-•]\s|\d{1,3}\.\s|>\s)/m.test(md) || /\*\*|~~|==/.test(md));
-    if (raw && !maStavbu) { try { zPdf = tmPdfFromMemory(raw); } catch (err) { zPdf = null; } }
+    if (raw && !maStavbu) { try { zPdf = tmPdfFromMemory(raw); } catch { zPdf = null; } }
     if (zPdf) {
       md = zPdf.md;
       if (!viceRadku && md.indexOf("\n") < 0) md = md.replace(/^(#{1,3}\s|- \[[ xX]\]\s|-\s|\d{1,3}\.\s|>\s)/, "");
@@ -4686,7 +4686,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
         onMouseDown={(e) => { if (e.target?.closest?.(".tm-fig-tools,.tm-chk")) e.preventDefault(); }}
         onClick={figAction}
         onInput={onInput}
-        onFocus={() => { setFocused(true); try { document.execCommand("styleWithCSS", false, true); } catch (err) {} }}
+        onFocus={() => { setFocused(true); try { document.execCommand("styleWithCSS", false, true); } catch {} }}
         onBlur={() => { setFocused(false); setTimeout(() => { setLk(null); setSl(null); }, 120); }}
         onPaste={onPaste}
         onKeyDown={(e) => {
@@ -4701,7 +4701,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
             if (k) { e.preventDefault(); tmSetBlock(el, k, true); sync(); return; }
             if (e.key === "X" || e.key === "x") { e.preventDefault(); tmStrike(); sync(); return; }
             if (e.key === "H" || e.key === "h") { e.preventDefault(); tmHilite(); sync(); return; }
-            if (e.key === "K" || e.key === "k") { e.preventDefault(); document.execCommand("insertText", false, "[["); try { checkLink(); } catch (err) {} return; }
+            if (e.key === "K" || e.key === "k") { e.preventDefault(); document.execCommand("insertText", false, "[["); try { checkLink(); } catch {} return; }
           }
           // nabídka pod lomítkem si bere šipky, Enter a Escape jako první
           const S0 = slRef.current;
@@ -4759,7 +4759,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
               blk.parentNode.insertBefore(p, blk.nextSibling);
               tmSetCaret(p, 0); sync(); return;
             }
-            requestAnimationFrame(() => { try { tmNormalize(el); } catch (err) {} });
+            requestAnimationFrame(() => { try { tmNormalize(el); } catch {} });
             return;
           }
           // Backspace na začátku řádku sundá značku, než začne mazat text
@@ -8557,7 +8557,7 @@ function tmAdvance(compiled, cur, el) {
 
 // ---- haptics ---------------------------------------------------------------
 let TM_HAPTICS = true;
-const tmBuzz = (pattern, on) => { if (!on || !TM_HAPTICS) return; try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) {} };
+const tmBuzz = (pattern, on) => { if (!on || !TM_HAPTICS) return; try { if (navigator.vibrate) navigator.vibrate(pattern); } catch {} };
 
 // ---- SEZNAMY · sdílená generace -----------------------------------------
 // Přepínač zobrazení, hledání v hlavičce, filtrační pilulky, pruh „vrátit"
@@ -8685,7 +8685,7 @@ function useFullscreen(ref) {
     try {
       if (document.fullscreenElement) document.exitFullscreen();
       else if (ref.current && ref.current.requestFullscreen) ref.current.requestFullscreen();
-    } catch (e) {}
+    } catch {}
   };
   return [full, toggle];
 }
@@ -12396,9 +12396,9 @@ const tmGuideVidel = () => {
     const v = parseInt(localStorage.getItem("tmGuideVersion") || "", 10);
     if (!isNaN(v)) return v;
     return localStorage.getItem("tmGuideSeen") ? 1 : 0;
-  } catch (e) { return 0; }
+  } catch { return 0; }
 };
-const tmGuideOznac = () => { try { localStorage.setItem("tmGuideVersion", String(TM_GUIDE_VERZE)); } catch (e) {} };
+const tmGuideOznac = () => { try { localStorage.setItem("tmGuideVersion", String(TM_GUIDE_VERZE)); } catch {} };
 
 // Průvodce se v klientské aplikaci smí otevřít jednou při prvním spuštění
 // a pak už jen tehdy, když přijde významně nová verze.
@@ -12715,9 +12715,9 @@ async function bkcFetch(path, opts) {
   if (o.idempotencyKey) init.headers["Idempotency-Key"] = o.idempotencyKey;
   let res;
   try { res = await clientFetch(BKC_API + path, init); }
-  catch (e) { const err = new Error("network"); err.code = "OFFLINE"; throw err; }
+  catch { const err = new Error("network"); err.code = "OFFLINE"; throw err; }
   let body = null;
-  try { body = await res.json(); } catch (e) { body = null; }
+  try { body = await res.json(); } catch { body = null; }
   if (!res.ok || !body || body.ok === false) {
     const err = new Error((body && body.error) || "http-" + res.status);
     err.code = (body && body.error) || "VALIDATION_ERROR";
@@ -12732,7 +12732,7 @@ const bkcErr = (e) => {
   return BK.errorCopy(e.code, LANG);
 };
 
-const bkcTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Prague"; } catch (e) { return "Europe/Prague"; } };
+const bkcTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Prague"; } catch { return "Europe/Prague"; } };
 const bkcName = (x) => (!x ? "" : (LANG === "cs" ? (x.nameCs || x.nameEn) : (x.nameEn || x.nameCs)) || "");
 const bkcDay = (iso) => { const d = new Date(iso + "T12:00:00Z"); return isNaN(d) ? iso : d.toLocaleDateString(LANG === "cs" ? "cs-CZ" : "en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }); };
 const bkcTime = (ms, tz) => BK.hhmm(ms, tz || bkcTz());
@@ -13141,7 +13141,7 @@ function BkcDetail({ b, onClose, onChanged, canReschedule = true }) {
       a.href = url; a.download = "tanmay-termin.ics";
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 2000);
-    } catch (e) {}
+    } catch {}
   };
 
   return (
@@ -13279,8 +13279,8 @@ const TM_BEZICI_BUNDLE = (() => {
   try {
     const s = document.querySelector('script[type="module"][src*="/assets/"]');
     if (s && s.src) return new URL(s.src, location.href).pathname;
-  } catch (e) {}
-  try { return new URL(import.meta.url).pathname; } catch (e) {}
+  } catch {}
+  try { return new URL(import.meta.url).pathname; } catch {}
   return null;
 })();
 
@@ -13304,7 +13304,7 @@ function TmNovaVerze() {
         const m = html.match(/\/assets\/[A-Za-z0-9._-]+\.js/);
         // Bez rozpoznatelného bundlu radši mlč, než abys hlásil planý poplach.
         if (zivy && m && m[0] !== TM_BEZICI_BUNDLE) setNova(true);
-      } catch (e) { /* offline nebo Access — zkusí se příště */ }
+      } catch { /* offline nebo Access — zkusí se příště */ }
     };
     const prvni = setTimeout(zkus, 5000);
     const kolo = setInterval(zkus, 30 * 60 * 1000);
@@ -13601,7 +13601,7 @@ export default function App() {
       try {
         const el = document.getElementById("tm-vzhled");
         if (el && el.scrollIntoView) el.scrollIntoView({ block: "start" });
-      } catch (e) { /* posun je pohodlí, ne podmínka */ }
+      } catch { /* posun je pohodlí, ne podmínka */ }
     }, 60);
   }, []);
   /* S volbou jde i barva prohlížeče: lišta telefonu a plocha pod přetaženým
@@ -13614,11 +13614,11 @@ export default function App() {
   const [lang, setLang] = useState(() => (typeof window !== "undefined" ? detectLang() : "cs"));
   LANG = lang; tmSetLang(lang); // render flag + sdílené jádro drží týž jazyk
   FONT_DISPLAY = lang === "cs" ? FONT_DISPLAY_CS : FONT_DISPLAY_EN; // CZ display = EB Garamond 400 (§6)
-  const toggleLang = () => setLang((l) => { const n = l === "cs" ? "en" : "cs"; try { localStorage.setItem("tm-lang", n); } catch (e) {} return n; });
+  const toggleLang = () => setLang((l) => { const n = l === "cs" ? "en" : "cs"; try { localStorage.setItem("tm-lang", n); } catch {} return n; });
   React.useEffect(()=>{const change=event=>{const next=event.detail?.lang;if(next!=="cs"&&next!=="en")return;try{localStorage.setItem("tm-lang",next);}catch{}setLang(next);};window.addEventListener("tm-set-language",change);return()=>window.removeEventListener("tm-set-language",change);},[]);
   // Odečítač obrazovky čte podle jazyka dokumentu, ne podle jazyka textu.
   // Bez tohohle zněla anglická verze česky vyslovená.
-  React.useEffect(() => { try { document.documentElement.lang = lang === "cs" ? "cs" : "en"; } catch (e) {} }, [lang]);
+  React.useEffect(() => { try { document.documentElement.lang = lang === "cs" ? "cs" : "en"; } catch {} }, [lang]);
   const [page, setPage] = useState("praxe"); // the house opens into the day · Praxe is the threshold
   const startupNavigation = React.useRef(createClientStartupNavigation());
   const startupRequest = React.useRef(typeof location !== "undefined" ? new URL(location.href).searchParams.get("open") : null);
@@ -13645,7 +13645,7 @@ export default function App() {
       };
       ensure("apple-touch-icon", "/apple-touch-icon.png", { sizes: "180x180" });
       ensure("manifest", "/manifest.webmanifest");
-    } catch (e) {}
+    } catch {}
   }, []);
   // Identita padá dřív, než se cokoli odešle. `null` = ještě nevíme,
   // `""` = offline nebo starší Worker bez otisku, jinak otisk vlastníka.
@@ -13756,8 +13756,8 @@ export default function App() {
   const dockAnimRef = React.useRef(false);
 
   const guideConsidered = React.useRef(false);
-  const [sideHidden, setSideHidden] = useState(() => { try { return localStorage.getItem("tm-side-hidden") === "1"; } catch (e) { return false; } });
-  const toggleSide = () => setSideHidden((h) => { const n = !h; try { localStorage.setItem("tm-side-hidden", n ? "1" : "0"); } catch (e) {} return n; });
+  const [sideHidden, setSideHidden] = useState(() => { try { return localStorage.getItem("tm-side-hidden") === "1"; } catch { return false; } });
+  const toggleSide = () => setSideHidden((h) => { const n = !h; try { localStorage.setItem("tm-side-hidden", n ? "1" : "0"); } catch {} return n; });
   // ---- mobile · a swipe from the left edge opens the menu, a left swipe closes it.
   // Deliberately strict thresholds (edge ≤28px, |dy| kills it) so it never fights
   // horizontal scrollers or text selection. On desktop widths it is inert — the
@@ -13788,7 +13788,7 @@ export default function App() {
       // odvodí (displej ÷ měřítko) a min/max ho zamknou, takže zůstane vypnuté
       // i gesto přiblížení dvěma prsty.
       const sc = readScale();
-      const rd = (v) => { try { document.documentElement.style.setProperty("--tm-read", v); } catch (e) {} };
+      const rd = (v) => { try { document.documentElement.style.setProperty("--tm-read", v); } catch {} };
       const one = Math.abs(sc - 1) < 0.005;
       const q = Math.round(sc * 1000) / 1000;
       m.setAttribute("content", one
@@ -13802,7 +13802,7 @@ export default function App() {
           const scr = (window.screen && window.screen.width) || w;
           const took = one || Math.abs(w - scr / sc) < Math.max(8, scr * 0.06);
           rd(took ? "1" : String(sc));
-        } catch (e) { rd("1"); }
+        } catch { rd("1"); }
       }));
       const stop = (e) => { if (e.touches && e.touches.length > 1) e.preventDefault(); };
       document.addEventListener("touchmove", stop, { passive: false });
@@ -13816,7 +13816,7 @@ export default function App() {
       };
       document.addEventListener("touchend", dbl, { passive: false });
       return () => { document.removeEventListener("touchmove", stop); document.removeEventListener("touchend", dbl); };
-    } catch (e) {}
+    } catch {}
   }, [coll.readScale]);
 
   const swipeRef = React.useRef(null);
@@ -13887,7 +13887,7 @@ export default function App() {
   const persistColl = (updater) => setColl((prev) => {
     if (["changed", "signed-out"].includes(clientAccount.getSnapshot().status)) return prev;
     if (typeof updater !== "function" && typeof console !== "undefined") {
-      try { console.error("persistColl dostal hotový objekt místo aktualizace — hrozí přepsání cizího zápisu", updater); } catch (e) {}
+      try { console.error("persistColl dostal hotový objekt místo aktualizace — hrozí přepsání cizího zápisu", updater); } catch {}
     }
     const next = typeof updater === "function" ? updater(prev) : { ...prev, ...updater };
     if (next === prev) return prev;
@@ -13963,7 +13963,7 @@ export default function App() {
           if (!b) continue;
           await r2Put(id, b, jmeno);
           hotove.add(id);
-        } catch (e) { /* zkusí se příště */ }
+        } catch { /* zkusí se příště */ }
       }
       if (hotove.size && clientAccount.isCurrent(owner)) {
         // Místní kopie se maže až potom, co je povýšený odkaz zapsaný.
@@ -13984,9 +13984,9 @@ export default function App() {
       // vrací 200 s HTML — a `stateOk` se tu dřív nastavilo i na ně, tedy
       // „stav přečten" bez jediné reference. Odsud vede cesta k mazání příloh,
       // na které se jen nepovedlo podívat.
-      try { const sv = await syncFetch("/api/state"); if (sv.druh === SYNC_OK && sv.telo && sv.telo.doc) { collectFileRefs(sv.telo.doc, refs); stateOk = true; } } catch (e) {}
+      try { const sv = await syncFetch("/api/state"); if (sv.druh === SYNC_OK && sv.telo && sv.telo.doc) { collectFileRefs(sv.telo.doc, refs); stateOk = true; } } catch {}
       let files = [];
-      try { const lr = await clientFetch("/api/files", { cache: "no-store" }); files = (await lr.json()).files || []; } catch (e) {}
+      try { const lr = await clientFetch("/api/files", { cache: "no-store" }); files = (await lr.json()).files || []; } catch {}
       const cutoff = Date.now() - 24 * 60 * 60 * 1000;
       const orphansAll = files.filter((f) => !refs.has(f.id));
       // Never delete files younger than ~24h: their reference may not have synced yet.
@@ -14007,13 +14007,13 @@ export default function App() {
           console.warn("[file gc] aborted: " + orphans.length + "/" + files.length + " orphans - too many");
           return { stored: files.length, referenced: refs.size, orphans: orphans.length, deleted: 0, aborted: true };
         }
-        for (const f of orphans) { try { await clientFetch("/api/files/" + encodeURIComponent(f.id), { method: "DELETE" }); } catch (e) {} }
+        for (const f of orphans) { try { await clientFetch("/api/files/" + encodeURIComponent(f.id), { method: "DELETE" }); } catch {} }
       }
       const out = { stored: files.length, referenced: refs.size, orphans: orphansAll.length, eligible: orphans.length, tooYoung, deleted: dryRun ? 0 : orphans.length };
       console.log("[file gc]", dryRun ? "DRY RUN - nothing deleted" : "APPLIED", out);
       return out;
     };
-    return () => { try { delete window.tmMigrateMedia; delete window.tmGcFiles; delete window.tmPrilohyNahoru; } catch (e) {} };
+    return () => { try { delete window.tmMigrateMedia; delete window.tmGcFiles; delete window.tmPrilohyNahoru; } catch {} };
   }, []);
   // Jeden běh naráz, po startu a při návratu signálu.
   React.useEffect(() => createMediaRecovery({retry:() => window.tmPrilohyNahoru?.()}), []);
@@ -14069,7 +14069,7 @@ export default function App() {
     // Poslední brzda před odesláním. Když souhrn neprojde, neodejde nic —
     // radši ať trenér nevidí nic, než aby uviděl něco, co vidět nemá.
     const v = validateShareSnapshot(snap);
-    if (!v.ok) { try { console.warn("share snapshot refused:", v.errors); } catch (err) {} return null; }
+    if (!v.ok) { try { console.warn("share snapshot refused:", v.errors); } catch {} return null; }
     return snap;
   };
   // Odeslání na server bylo jediná cesta, kterou práce opouští zařízení,
@@ -14320,8 +14320,8 @@ export default function App() {
         if (_serializeDoc(_collRef.current, _editsRef.current) !== _lastSynced.current) setTimeout(() => _pushRef.current({ retry: true }), 0);
         // Safety-net garbage collection, once per load, in the background.
         // Respects the 24h age guard, so freshly-uploaded files are never touched.
-        gc = setTimeout(() => { try { window.tmGcFiles && window.tmGcFiles(false); } catch (e) {} }, 8000);
-      } catch (e) {
+        gc = setTimeout(() => { try { window.tmGcFiles && window.tmGcFiles(false); } catch {} }, 8000);
+      } catch {
         // offline / unreadable -> stay purely local, and try again when the
         // network comes back. Bez tohohle se relace zahájená offline
         // nesynchronizovala až do dalšího načtení stránky.
@@ -14353,7 +14353,7 @@ export default function App() {
       try {
         c = JSON.parse(window.localStorage.getItem(LS_COLL) || "null");
         ed = JSON.parse(window.localStorage.getItem(LS_KEY) || "{}");
-      } catch (err) { return; }
+      } catch { return; }
       if (!c || typeof c !== "object") return;
       const jina = _serializeDoc(c, ed);
       const moje = _serializeDoc(_collRef.current, _editsRef.current);
@@ -15086,7 +15086,7 @@ export default function App() {
     const cur = _collRef.current || {};
     if (TV.isCurrentSchema(cur)) return;
     const preview = TV.resetTrainingDomain(cur, { now: Date.now() });
-    if (preview.changed) { try { TV.writeLegacyBackup(window.localStorage, preview.backup); } catch (e) { /* plný disk nesmí zastavit trénink */ } }
+    if (preview.changed) { try { TV.writeLegacyBackup(window.localStorage, preview.backup); } catch { /* plný disk nesmí zastavit trénink */ } }
   };
   const seedTraining = () => { tvBackupOnce(); return seedTrainingColl(); };
   // ---- co klient s tréninkem opravdu dělá ------------------------------------
@@ -16131,7 +16131,7 @@ export default function App() {
           <div role="status" aria-live="polite" style={{ position: "fixed", top: saveErr ? 44 : 0, left: 0, right: 0, zIndex: 398, background: t.card, color: t.text, borderBottom: `1px solid ${syncErr.druh === SYNC_SIT ? t.border : t.accent}`, padding: "10px 14px", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", fontFamily: FONT_BODY, fontSize: 13 }}>
             <span style={{ flex: 1, minWidth: 200 }}>{syncHlaska(syncErr.druh, L, syncErr)}</span>
             {syncErr.druh === SYNC_PRIHLASENI && (
-              <button onClick={() => { try { window.location.reload(); } catch (e) {} }} style={{ background: t.accent, color: t.onAccent || t.bg, border: "none", borderRadius: 8, padding: "6px 12px", cursor: "pointer", fontFamily: FONT_BODY, fontSize: 13 }}>{L("Načíst znovu a přihlásit", "Reload and sign in")}</button>
+              <button onClick={() => { try { window.location.reload(); } catch {} }} style={{ background: t.accent, color: t.onAccent || t.bg, border: "none", borderRadius: 8, padding: "6px 12px", cursor: "pointer", fontFamily: FONT_BODY, fontSize: 13 }}>{L("Načíst znovu a přihlásit", "Reload and sign in")}</button>
             )}
             {syncLzeZkusitZnovu(syncErr.druh) && (
               <button onClick={() => zkusOdeslat()} style={{ background: "transparent", color: t.text, border: `1px solid ${t.border}`, borderRadius: 8, padding: "6px 12px", cursor: "pointer", fontFamily: FONT_BODY, fontSize: 13 }}>{L("Zkusit znovu", "Try again")}</button>

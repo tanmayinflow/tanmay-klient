@@ -137,12 +137,12 @@ async function initializeSchema(env) {
     ).run();
   }
   // migrace starší tabulky bez sloupce name — bezpečně, jen jednou selže naprázdno
-  try { await env.DB.prepare("ALTER TABLE members ADD COLUMN name TEXT").run(); } catch (e) {}
-  try { await env.DB.prepare("ALTER TABLE members ADD COLUMN share TEXT").run(); } catch (e) {}
+  try { await env.DB.prepare("ALTER TABLE members ADD COLUMN name TEXT").run(); } catch {}
+  try { await env.DB.prepare("ALTER TABLE members ADD COLUMN share TEXT").run(); } catch {}
   // Zapnuté soukromé místnosti. Trenér potřebuje vědět, které moduly má klient
   // otevřené, aby uměl poradit — ale jeho dotaz kvůli tomu nesmí sahat do
   // `state.doc`, kde leží Deník a Zápisník. Klient je sem zapisuje sám.
-  try { await env.DB.prepare("ALTER TABLE members ADD COLUMN modules TEXT").run(); } catch (e) {}
+  try { await env.DB.prepare("ALTER TABLE members ADD COLUMN modules TEXT").run(); } catch {}
   await ensureClientIdentities(env.DB);
 }
 
@@ -168,7 +168,7 @@ async function handleKlientDoc(request, env, userId, jmeno) {
   const row = await env.DB.prepare("SELECT doc, updated_at FROM " + jmeno + " WHERE user_id = ?").bind(userId).first();
   if (!row) return Response.json({ doc: null, updated_at: null });
   let doc = null;
-  try { doc = JSON.parse(row.doc); } catch (e) {}
+  try { doc = JSON.parse(row.doc); } catch {}
   // Trenérova poznámka u cíle je jeho pracovní záznam · ke klientovi nejde.
   if (jmeno === "goals") doc = coachGoalsForClient(doc);
   return Response.json({ doc, updated_at: row.updated_at });
@@ -280,7 +280,7 @@ async function handleState(request, env, userId) {
           if (cur.indexOf("memento") === -1) cur.push("memento");
           mods = JSON.stringify(cur);
         }
-      } catch (e) { mods = null; }
+      } catch { mods = null; }
       modulesValue = mods;
     }
 

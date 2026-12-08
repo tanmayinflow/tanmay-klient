@@ -129,11 +129,11 @@ export function createServer({ bookingFactory = createBookingFixture, accountFix
       return res.end(Buffer.from(await odpoved.arrayBuffer()));
     }
     if (u.pathname === "/__share") return send(200, JSON.stringify({ share: await ulozenySouhrn() }));
-    if (u.pathname === "/__plan") { let b = ""; for await (const c of req) b += c; try { state.plan = JSON.parse(b); } catch (e) {} return send(200, JSON.stringify({ ok: true })); }
+    if (u.pathname === "/__plan") { let b = ""; for await (const c of req) b += c; try { state.plan = JSON.parse(b); } catch {} return send(200, JSON.stringify({ ok: true })); }
     if (u.pathname === "/api/plan") return send(200, JSON.stringify({ doc: state.plan || null, updated_at: state.plan ? Date.now() : null }));
     // ---- cíle a prameny od Tanmaye · jen ke čtení ------------------------
-    if (u.pathname === "/__goals") { let b = ""; for await (const c of req) b += c; try { state.goals = JSON.parse(b); } catch (e) {} return send(200, JSON.stringify({ ok: true })); }
-    if (u.pathname === "/__sources") { let b = ""; for await (const c of req) b += c; try { state.sources = JSON.parse(b); } catch (e) {} return send(200, JSON.stringify({ ok: true })); }
+    if (u.pathname === "/__goals") { let b = ""; for await (const c of req) b += c; try { state.goals = JSON.parse(b); } catch {} return send(200, JSON.stringify({ ok: true })); }
+    if (u.pathname === "/__sources") { let b = ""; for await (const c of req) b += c; try { state.sources = JSON.parse(b); } catch {} return send(200, JSON.stringify({ ok: true })); }
     if (u.pathname === "/api/goals") {
       if (req.method !== "GET") return send(405, JSON.stringify({ error: "method not allowed" }));
       return send(200, JSON.stringify({ doc: state.goals || null, updated_at: state.goals ? Date.now() : null }));
