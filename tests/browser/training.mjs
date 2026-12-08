@@ -50,16 +50,19 @@ try {
   // Nasazuje se jen do prázdného telefonu. Init skript běží i při reloadu, a
   // kdyby zapisoval pokaždé, přepsal by odcvičený trénink a test by měřil sám
   // sebe, ne aplikaci.
-  await page.addInitScript(() => {
+  await page.addInitScript((vlastnik) => {
     localStorage.setItem("tm-lang", "cs");
+    // průvodce už viděný · jinak jeho vrstva leží přes zápis série a klepnutí nedojde
+    localStorage.setItem("tmGuideVersion", "999");
     // sdílení tréninku zapnuté · onboarding přeskočený
     if (localStorage.getItem("tanmay_coll_v1")) return;
+    localStorage.setItem("tm_owner_v1", vlastnik);
     localStorage.setItem("tanmay_coll_v1", JSON.stringify({
       modules: ["praxe", "trenink", "denik"], jmeno: "Test",
       share: { habits: false, goals: false, training: true },
       journal: [{ id: "j1", text: "moje soukromé" }],
     }));
-  });
+  }, state.me.owner);
   await page.goto(BASE, { waitUntil: "networkidle" });
   await page.waitForTimeout(1600);
   await hit(page, "Trénink");
@@ -154,11 +157,13 @@ try {
     const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const page2 = await ctx2.newPage();
     const errs2 = []; page2.on("pageerror", (e) => errs2.push(String(e).split("\n")[0]));
-    await page2.addInitScript(() => {
+    await page2.addInitScript((vlastnik) => {
       localStorage.setItem("tm-lang", "cs");
+      localStorage.setItem("tmGuideVersion", "999");
       if (localStorage.getItem("tanmay_coll_v1")) return;
+      localStorage.setItem("tm_owner_v1", vlastnik);
       localStorage.setItem("tanmay_coll_v1", JSON.stringify({ modules: ["praxe", "trenink"], jmeno: "Test", share: { habits: false, goals: false, training: false } }));
-    });
+    }, state.me.owner);
     await page2.goto(BASE, { waitUntil: "networkidle" });
     await page2.waitForTimeout(1600);
     await hit(page2, "Trénink");

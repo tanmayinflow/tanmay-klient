@@ -10,10 +10,15 @@ import { localDateISO, shiftDateISO } from "../../src/booking/time.js";
 export async function createBookingFixture({ now = Date.now() } = {}) {
   const email = "a@example.test";
   const env = makeEnv();
+  // Nejdřív členství, potom rezervační záznamy. Účet, ke kterému už na serveru
+  // leží data bez ověřené adresy, Worker při vstupu odmítne (409) — a klient by
+  // místo Termínů uviděl bránu s pozvánkou. Stejné pořadí drží i zkoušky Workeru.
+  const joined = await worker.fetch(req("/api/join", { email, method: "POST", body: { word: env.INVITE_WORD } }), env, {});
+  if (!joined.ok) throw new Error("booking fixture: join refused (" + joined.status + ")");
   await seedBooking(env.DB, { now });
   await givePackage(env.DB, "cl_a", 7, { now: now - 30 * 86400000, name: "7 sezení" });
-  await worker.fetch(req("/api/join", { email, method: "POST", body: { word: env.INVITE_WORD } }), env, {});
-  const { owner } = await (await worker.fetch(req("/api/me", { email }), env, {})).json();
+  const { owner, member } = await (await worker.fetch(req("/api/me", { email }), env, {})).json();
+  if (!member) throw new Error("booking fixture: the preview account is not a member");
   await env.DB.prepare("UPDATE booking_services SET active = 0 WHERE id = 'svc_req'").run();
   await env.DB.prepare("UPDATE booking_services SET buffer_before_min = 0, buffer_after_min = 0 WHERE id = 'svc_pt'").run();
   await env.DB.prepare("DELETE FROM booking_service_locations WHERE location_id = 'loc_online'").run();

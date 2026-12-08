@@ -30,11 +30,12 @@ async function otevri(ctx, lang) {
     if (/Failed to load resource|net::ERR_|fonts\.g(oogleapis|static)/.test(txt)) return;
     errs.push(txt.slice(0, 140));
   });
-  await page.addInitScript((l) => {
+  await page.addInitScript(([l, vlastnik]) => {
     localStorage.setItem("tm-lang", l);
     localStorage.setItem("tmGuideVersion", "999");
+    localStorage.setItem("tm_owner_v1", vlastnik);
     localStorage.setItem("tanmay_coll_v1", JSON.stringify({ modules: ["praxe", "trenink", "terminy", "denik"] }));
-  }, lang);
+  }, [lang, state.me.owner]);
   await page.goto(BASE, { waitUntil: "domcontentloaded" });
   await page.waitForTimeout(1600);
   await page.evaluate(() => {
@@ -99,10 +100,11 @@ try {
     const page = await ctx.newPage();
     const zadosti = [];
     page.on("request", (r) => zadosti.push(r.url()));
-    await page.addInitScript(() => {
+    await page.addInitScript((vlastnik) => {
       localStorage.setItem("tm-lang", "cs");
+      localStorage.setItem("tm_owner_v1", vlastnik);
       localStorage.setItem("tanmay_coll_v1", JSON.stringify({ modules: ["praxe", "terminy"] }));
-    });
+    }, state.me.owner);
     await page.goto(BASE, { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(1600);
     await page.evaluate(() => { const b = [...document.querySelectorAll("button")].find((x) => /Termíny/.test(x.textContent || "")); if (b) b.click(); });
