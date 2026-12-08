@@ -27,6 +27,10 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { locomotionEquipmentDecision } from "../../src/training/catalogLocomotionAuditPolicy.js";
 import { LOCOMOTION_AUDIT_CONTEXT } from "../../src/data/locomotionAuditContext.js";
+import { BALANCE_AUDIT_CONTEXT } from "../../src/data/balanceAuditContext.js";
+import { MOVEMENT_AUDIT_CONTEXT } from "../../src/data/movementAuditContext.js";
+import { TRUNK_AUDIT_CONTEXT } from "../../src/data/trunkAuditContext.js";
+import { seedCompleteExerciseLibrary } from "../../src/training/catalogParity.js";
 // Rozšíření V2 je skutečný modul, takže se importuje, ne vyřezává ze zdroje.
 import { TRAINING_V2_META, extensionFor } from "../../src/training/catalogV2.js";
 
@@ -231,6 +235,64 @@ export function loadEngine() {
   vm.runInContext(body + "\n" + expose + "\n", sandbox, { timeout: 20000 });
   engine = sandbox.__engine;
   return engine;
+}
+
+// ---- the library as the app completes it --------------------------------------
+// `loadLibrary()` is the seed level plus the parity additions. On first open the
+// app hands the seed level to `seedCompleteExerciseLibrary`, which runs every
+// content audit over it and adds the foundation cards. Those cards live in the
+// audit modules, not in any seed array, so no general check here ever saw them.
+//
+// Nothing is copied: the pipeline is the app's own function, and the role, the
+// seed rows and the options are read out of the app's own calls. A context the
+// app adds and this reader does not know stops the check instead of being skipped.
+function completionCalls(src) {
+  const calls = [];
+  const re = /seedCompleteExerciseLibrary\(/g;
+  let m;
+  while ((m = re.exec(src))) {
+    const args = [];
+    let depth = 0, start = m.index + m[0].length;
+    const end = scan(src, start, (c, i) => {
+      if (c === "(" || c === "[" || c === "{") { depth += 1; return false; }
+      if (c === ")" || c === "]" || c === "}") { if (depth === 0) return true; depth -= 1; return false; }
+      if (c === "," && depth === 0) { args.push(src.slice(start, i).trim()); start = i + 1; }
+      return false;
+    });
+    if (end < 0) throw new Error("exercise-library: unbalanced seedCompleteExerciseLibrary call");
+    args.push(src.slice(start, end).trim());
+    calls.push(args);
+  }
+  return calls;
+}
+
+let complete = null;
+export function loadCompleteLibrary() {
+  if (complete) return complete;
+  const lib = loadLibrary();
+  const { TEX_META } = loadEngine();
+  const calls = completionCalls(lib.src);
+  // The first argument is the person's own collection and differs by call site.
+  const shapes = new Set(calls.map((a) => JSON.stringify([a[0], a[2], String(a[3]).replace(/\s+/g, "")])));
+  if (!calls.length || shapes.size !== 1) throw new Error("exercise-library: the app completes its library in " + shapes.size + " different ways");
+  const [roleText, , rowsText, optionsText] = calls[0];
+  const role = roleText.replace(/^['"]|['"]$/g, "");
+  if (rowsText !== EXTENSION_NAME) throw new Error("exercise-library: unexpected seed rows in the app's call: " + rowsText);
+  const sandbox = vm.createContext({ TRUNK_AUDIT_CONTEXT, MOVEMENT_AUDIT_CONTEXT, BALANCE_AUDIT_CONTEXT,
+    LOCOMOTION_AUDIT_CONTEXT, LOWER_LEG_AUDIT_CONTEXT, HIP_AUDIT_CONTEXT, SHOULDER_AUDIT_CONTEXT,
+    ELBOW_HAND_AUDIT_CONTEXT, LANDING_AUDIT_CONTEXT, COMPLEX_TASK_AUDIT_CONTEXT, THROW_AUDIT_CONTEXT,
+    BREATHING_AUDIT_CONTEXT, POSITION_HOLD_AUDIT_CONTEXT, TEX_META });
+  const options = vm.runInContext("(" + optionsText + ")", sandbox, { timeout: 5000 });
+  // Seed level only, without the reader's `seed` label: the parity additions are
+  // the pipeline's to add. Deep copies, so nothing an audit does to a row can
+  // reach the cached library other tests read.
+  const seedLevel = lib.all.filter((x) => x.seed).map(({ seed: _seed, ...row }) => structuredClone(row));
+  const done = seedCompleteExerciseLibrary(role, { tEx: seedLevel }, lib.seeds[EXTENSION_NAME], options);
+  const seedOf = new Map(lib.all.map((x) => [x.id, x.seed || "TEX_SEED_PARITY"]));
+  const rows = done.tEx.map((row) => ({ ...row, seed: seedOf.get(row.id) || "FIRST_OPEN" }));
+  complete = { role, rows, byId: Object.fromEntries(rows.map((x) => [x.id, x])),
+    added: rows.filter((x) => !seedOf.has(x.id)) };
+  return complete;
 }
 
 export function seedOrder() {
