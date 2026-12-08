@@ -386,11 +386,17 @@ function SocText({ text }) {
     const bod = line.match(/^[-•]\s+(?:\[.\]\s*)?(.*)$/), cislo = line.match(/^\d+[.)]\s+(.*)$/), nadpis = line.match(/^#{1,3}\s+(.*)$/);
     if (bod || cislo) { const typ = bod ? "ul" : "ol"; if (!seznam || seznam.typ !== typ) { seznam = { typ, radky: [] }; bloky.push(seznam); } seznam.radky.push((bod || cislo)[1]); continue; }
     seznam = null;
-    if (!line || /^-{3,}$/.test(line)) continue;
+    if (!line || /^-{3,}$/.test(line) || line === "<<") continue;
+    // rozbalovací blok a kartička z editoru · tady se čtou rozbalené, jako název a otázka s odpovědí
+    const blok = line.match(/^>>\s+(.*)$/), karta = line.match(/^\?\?\s(.+?)\s::\s(.+)$/);
+    if (blok) { bloky.push({ typ: "t", text: blok[1] }); continue; }
+    if (karta) { bloky.push({ typ: "k", q: karta[1], a: karta[2] }); continue; }
     bloky.push(nadpis ? { typ: "h", text: nadpis[1] } : line[0] === ">" ? { typ: "q", text: line.replace(/^>\s?/, "") } : { typ: "p", text: line });
   }
   return bloky.map((b, n) => b.typ === "h" ? <h4 key={n} className="tm-soc-h tm-soc-gap">{tucne(b.text)}</h4>
     : b.typ === "ul" || b.typ === "ol" ? React.createElement(b.typ, { key: n }, b.radky.map((r, k) => <li key={k}>{tucne(r)}</li>))
+    : b.typ === "t" ? <p key={n}><strong>{tucne(b.text)}</strong></p>
+    : b.typ === "k" ? <p key={n}><strong>{tucne(b.q)}</strong><br />{tucne(b.a)}</p>
     : <p key={n} className={b.typ === "q" ? "tm-soc-muted" : undefined}>{tucne(b.text)}</p>);
 }
 function SocPredTocenim() {
