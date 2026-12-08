@@ -49,6 +49,8 @@ const mereni = () => ({
       if (r.top > window.innerHeight || r.bottom < 0) continue;
       const st = getComputedStyle(el);
       if (st.visibility === "hidden" || st.display === "none" || st.pointerEvents === "none") continue;
+      // skryté pole pro výběr souboru (1×1 px) není cíl k trefě · mačká se jeho popisek
+      if (el.tagName === "INPUT" && el.type === "file" && (r.width <= 2 || r.height <= 2)) continue;
       const jmeno = (el.innerText || el.title || el.getAttribute("aria-label") || el.getAttribute("placeholder") || el.tagName).trim().slice(0, 26);
       // Skutečná plocha k trefě · `tm-tap` rozšiřuje cíl neviditelným ::after,
       // takže samotný rámeček prvku o velikosti dotyku nic neříká.

@@ -10,7 +10,7 @@
 // skončil focus. Běží v obou aplikacích proti témuž kódu.
 //
 //   npm run build && node tests/browser/overlay.mjs
-import { createServer } from "./server.mjs";
+import { createServer, state } from "./server.mjs";
 
 let chromium;
 try { ({ chromium } = await import("playwright-core")); }
@@ -53,11 +53,15 @@ try {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await ctx.newPage();
   const errs = []; page.on("pageerror", (e) => errs.push(String(e).split("\n")[0]));
-  await page.addInitScript(() => {
+  // Klientská aplikace zasetá data bez otisku vlastníka odloží stranou jako cizí;
+  // osobní aplikace otisk nezná a klíč si nevšimne.
+  const VLASTNIK = (state.me && state.me.owner) || "";
+  await page.addInitScript((vlastnik) => {
     localStorage.setItem("tm-lang", "cs");
     localStorage.setItem("tm-theme", "light");
+    if (vlastnik) localStorage.setItem("tm_owner_v1", vlastnik);
     if (!localStorage.getItem("tanmay_coll_v1")) localStorage.setItem("tanmay_coll_v1", JSON.stringify({ modules: [] }));
-  });
+  }, VLASTNIK);
   await page.goto(BASE, { waitUntil: "domcontentloaded" });
   await page.waitForTimeout(1600);
 
@@ -118,7 +122,8 @@ try {
   await page.evaluate(() => {
     const cs = document.querySelector(".tm-cs");
     const btns = [...cs.querySelectorAll("button")];
-    const x = btns.find((b) => (b.innerText || "").trim() === "×");
+    // křížek je dnes ikona s popiskem, ne znak „ד
+    const x = btns.find((b) => /^(Zavřít|Close)$/.test(b.getAttribute("aria-label") || "") || (b.innerText || "").trim() === "×");
     if (x) x.click();
   });
   await page.waitForTimeout(600);
@@ -139,12 +144,13 @@ try {
   const ctx2 = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const p2 = await ctx2.newPage();
   const errs2 = []; p2.on("pageerror", (e) => errs2.push(String(e).split("\n")[0]));
-  await p2.addInitScript(() => {
+  await p2.addInitScript((vlastnik) => {
     localStorage.setItem("tm-lang", "en");
     localStorage.setItem("tm-theme", "dark");
     localStorage.setItem("tmGuideVersion", "999");
+    if (vlastnik) localStorage.setItem("tm_owner_v1", vlastnik);
     if (!localStorage.getItem("tanmay_coll_v1")) localStorage.setItem("tanmay_coll_v1", JSON.stringify({ modules: [] }));
-  });
+  }, VLASTNIK);
   await p2.goto(BASE, { waitUntil: "domcontentloaded" });
   await p2.waitForTimeout(1600);
   const otevriD = await p2.evaluate(() => {

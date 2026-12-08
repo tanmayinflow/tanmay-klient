@@ -23,25 +23,37 @@ let browser;
 try { browser = await chromium.launch({ executablePath: EXE, args: ["--no-sandbox"] }); }
 catch (e) { console.log("SKIP · Chromium se nepodařilo spustit: " + e.message); srv.close(); process.exit(0); }
 
+// Sdílení dnes bydlí v Nastavení jako „Sdílení s trenérem". Dřív mělo vlastní
+// tlačítko v levém sloupci; zkouška ho tam hledala a dál se nedostala.
 const otevriSdileni = async (page) => {
-  const ok = await page.evaluate(() => {
-    const b = [...document.querySelectorAll("button")].find((x) => (x.innerText || "").trim() === "Sdílení");
+  const najdi = (text) => page.evaluate((t) => {
+    const b = [...document.querySelectorAll("button")].find((x) => (x.innerText || "").trim() === t);
     if (!b) return false;
     b.click(); return true;
-  });
+  }, text);
+  if (!(await najdi("Sdílení s trenérem"))) {
+    if (!(await najdi("Nastavení"))) return false;
+    await page.waitForTimeout(500);
+    if (!(await najdi("Sdílení s trenérem"))) return false;
+  }
   await page.waitForTimeout(700);
-  return ok;
+  return true;
 };
 
 try {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage();
   const errs = []; page.on("pageerror", (e) => errs.push(String(e).split("\n")[0]));
-  await page.addInitScript(() => {
+  // Klient, který už uvítáním prošel: místnosti vybrané, sdílení vypnuté.
+  // Bez otisku vlastníka by aplikace zasetá data odložila stranou jako cizí.
+  await page.addInitScript((vlastnik) => {
     localStorage.setItem("tm-lang", "cs");
     localStorage.setItem("tm-theme", "light");
     localStorage.setItem("tmGuideVersion", "999");
-  });
+    if (localStorage.getItem("tanmay_coll_v1")) return;
+    localStorage.setItem("tm_owner_v1", vlastnik);
+    localStorage.setItem("tanmay_coll_v1", JSON.stringify({ modules: ["praxe", "trenink", "kompas"], jmeno: "Test", share: { habits: false, goals: false, training: false } }));
+  }, state.me.owner);
   await page.goto(BASE, { waitUntil: "domcontentloaded" });
   await page.waitForTimeout(2000);
 
@@ -70,12 +82,13 @@ try {
   await page.keyboard.press("Escape");
   await page.waitForTimeout(500);
 
-  check("Sdílení se dá otevřít z levého sloupce", await otevriSdileni(page));
+  check("Sdílení se dá otevřít z Nastavení", await otevriSdileni(page));
 
   const panel = await page.evaluate(() => {
     const txt = document.body.innerText || "";
     return {
-      nadpis: txt.toLowerCase().indexOf("vědomé sdílení") !== -1,
+      // List se dnes jmenuje „Sdílení s trenérem"; pozná se podle věty, která říká, co trenér uvidí.
+      nadpis: txt.indexOf("Trenér uvidí jen to, co tady zapneš") !== -1,
       tlacitko: txt.indexOf("Ukázat, co přesně odejde") !== -1,
       nikdy: txt.indexOf("nesdílejí nikdy") !== -1 || txt.indexOf("Deník, Zápisník") !== -1,
     };
@@ -127,7 +140,7 @@ try {
   // Potvrzení · na server odejde přesně to, co náhled ukázal.
   // Tlačítko hledáme uvnitř dialogu — „Uložit" má i dílna Kompasu.
   const potvrzeno = await page.evaluate(async () => {
-    const dlg = [...document.querySelectorAll('[role="dialog"]')].find((d) => (d.innerText || "").toLowerCase().indexOf("vědomé sdílení") !== -1);
+    const dlg = [...document.querySelectorAll('[role="dialog"]')].find((d) => /co přesně odejde/.test(d.innerText || ""));
     if (!dlg) return "bez dialogu sdílení";
     // Popisek kreslí CSS verzálkami · innerText vrací „ULOŽIT".
     const b = [...dlg.querySelectorAll("button")].find((x) => ["uložit", "vstoupit", "save", "enter"].indexOf((x.innerText || "").trim().toLowerCase()) !== -1);
@@ -150,7 +163,7 @@ try {
   // Vypnutí · snímek se zneplatní.
   await otevriSdileni(page);
   await page.evaluate(async () => {
-    const dlg = [...document.querySelectorAll('[role="dialog"]')].find((d) => (d.innerText || "").toLowerCase().indexOf("vědomé sdílení") !== -1);
+    const dlg = [...document.querySelectorAll('[role="dialog"]')].find((d) => /co přesně odejde/.test(d.innerText || ""));
     if (!dlg) return;
     const b = [...dlg.querySelectorAll('button[aria-pressed="true"]')].find((x) => (x.innerText || "").indexOf("Cíle") === 0);
     if (b) b.click();

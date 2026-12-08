@@ -2,7 +2,7 @@
 // smí a nesmí dostat do mezipaměti.
 // Vyžaduje Chromium a playwright-core; kde nejsou, zkouška se přeskočí.
 //   npm run build && node tests/browser/pwa.mjs
-import { createServer } from "./server.mjs";
+import { createServer, ZKUSEBNI_VLASTNIK } from "./server.mjs";
 let chromium;
 try { ({ chromium } = await import("playwright-core")); }
 catch { console.log("SKIP · playwright-core není k dispozici (npm i -D playwright-core)"); process.exit(0); }
@@ -21,7 +21,7 @@ try {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage();
   const errs = []; page.on("pageerror", (e) => errs.push(String(e).split("\n")[0]));
-  await page.addInitScript(() => { localStorage.setItem("tm-lang", "cs"); if (!localStorage.getItem("tanmay_coll_v1")) localStorage.setItem("tanmay_coll_v1", JSON.stringify({ modules: ["praxe","trenink","denik","kompas","zapisnik","prameny","hospodareni"] })); });
+  await page.addInitScript((vlastnik) => { localStorage.setItem("tm-lang", "cs"); if (!localStorage.getItem("tanmay_coll_v1")) { localStorage.setItem("tm_owner_v1", vlastnik); localStorage.setItem("tanmay_coll_v1", JSON.stringify({ modules: ["praxe","trenink","denik","kompas","zapisnik","prameny","hospodareni"] })); } }, ZKUSEBNI_VLASTNIK);
   await page.goto(BASE, { waitUntil: "domcontentloaded" });
   await page.waitForTimeout(2500);
 

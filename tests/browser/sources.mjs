@@ -8,7 +8,7 @@
 // a že po odebrání ze sdílení nezmizí.
 //
 //   npm run build && node tests/browser/sources.mjs
-import { createServer } from "./server.mjs";
+import { createServer, state } from "./server.mjs";
 
 let chromium;
 try { ({ chromium } = await import("playwright-core")); }
@@ -18,6 +18,9 @@ const EXE = process.env.CHROMIUM_PATH || "/opt/pw-browsers/chromium-1194/chrome-
 const PORT = Number(process.env.PORT || 8939);
 const BASE = "http://localhost:" + PORT;
 const KLIENT = process.env.TM_ROLE === "client";
+// Klientská aplikace zasetá data bez otisku vlastníka odloží stranou jako cizí;
+// osobní aplikace otisk nezná a klíč si nevšimne.
+const VLASTNIK = (state.me && state.me.owner) || "";
 
 const R = []; let failed = 0;
 const check = (n, ok, x = "") => { if (!ok) failed++; R.push((ok ? "PASS " : "FAIL ") + n + (x ? " — " + x : "")); };
@@ -31,12 +34,13 @@ try {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await ctx.newPage();
   const errs = []; page.on("pageerror", (e) => errs.push(String(e).split("\n")[0]));
-  await page.addInitScript(() => {
+  await page.addInitScript((vlastnik) => {
     localStorage.setItem("tm-lang", "cs");
     localStorage.setItem("tm-theme", "light");
     localStorage.setItem("tmGuideVersion", "999");
+    if (vlastnik) localStorage.setItem("tm_owner_v1", vlastnik);
     if (!localStorage.getItem("tanmay_coll_v1")) localStorage.setItem("tanmay_coll_v1", JSON.stringify({ modules: ["praxe", "trenink", "terminy", "prameny"], jImported: true, nbImported: true, journal: [], notebook: [] }));
-  });
+  }, VLASTNIK);
   await page.goto(BASE, { waitUntil: "domcontentloaded" });
   await page.waitForTimeout(1800);
 
@@ -214,8 +218,9 @@ try {
   const ctx2 = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const p2 = await ctx2.newPage();
   const errs2 = []; p2.on("pageerror", (e) => errs2.push(String(e).split("\n")[0]));
-  await p2.addInitScript(() => { localStorage.setItem("tm-lang", "en"); localStorage.setItem("tmGuideVersion", "999");
-    if (!localStorage.getItem("tanmay_coll_v1")) localStorage.setItem("tanmay_coll_v1", JSON.stringify({ modules: ["praxe", "trenink", "terminy", "prameny"], jImported: true, nbImported: true, journal: [], notebook: [] })); });
+  await p2.addInitScript((vlastnik) => { localStorage.setItem("tm-lang", "en"); localStorage.setItem("tmGuideVersion", "999");
+    if (vlastnik) localStorage.setItem("tm_owner_v1", vlastnik);
+    if (!localStorage.getItem("tanmay_coll_v1")) localStorage.setItem("tanmay_coll_v1", JSON.stringify({ modules: ["praxe", "trenink", "terminy", "prameny"], jImported: true, nbImported: true, journal: [], notebook: [] })); }, VLASTNIK);
   await p2.goto(BASE, { waitUntil: "domcontentloaded" });
   await p2.waitForTimeout(1800);
   const en = await p2.evaluate(async () => {

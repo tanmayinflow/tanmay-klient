@@ -47,6 +47,13 @@ test('oversized archive declarations are rejected before decompression', async (
 test('decompression cannot exceed even a forged small declared size', async () => {
   await assert.rejects(readDocumentArchive(zip([{ name: 'bomb', body: 'x'.repeat(200000), method: 8, declared: 1 }])), /archive-limit/);
 });
+test('a file too short to be an archive is damaged, not too large', async () => {
+  await assert.rejects(readDocumentArchive(new TextEncoder().encode('tohle neni zip')), /archive-invalid/);
+  await assert.rejects(readDocumentArchive(new Uint8Array(0)), /archive-invalid/);
+  // an empty archive (end record only, zero entries) is damaged as well
+  const empty = new Uint8Array(22); new DataView(empty.buffer).setUint32(0, 0x06054b50, true);
+  await assert.rejects(readDocumentArchive(empty), /archive-invalid/);
+});
 test('truncated and duplicate entries fail without partial success', async () => {
   const good = zip([{ name: 'a', body: 'ok' }]);
   await assert.rejects(readDocumentArchive(good.subarray(0, good.length - 3)), /archive-/);

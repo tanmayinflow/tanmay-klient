@@ -35,12 +35,17 @@ async function device(ctxOpts = {}) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, ...ctxOpts });
   const page = await ctx.newPage();
   page.on("pageerror", (e) => errs.push(String(e).split("\n")[0]));
-  if (KLIENT) await page.addInitScript(() => { window.__tmKlient = true; });
+  // Klientská aplikace zasetá data bez otisku vlastníka odloží stranou jako cizí
+  // a zkouška by běžela nad prázdným prostorem s uvítáním přes obrazovku.
+  if (KLIENT) await page.addInitScript((vlastnik) => { window.__tmKlient = true; window.__tmVlastnik = vlastnik; }, (state.me && state.me.owner) || "");
   await page.addInitScript(() => {
     localStorage.setItem("tm-lang", "cs");
     localStorage.setItem("tmGuideVersion", "999");
     localStorage.setItem("tmGuideSeen", "1");
-    if (window.__tmKlient && !localStorage.getItem("tanmay_coll_v1")) localStorage.setItem("tanmay_coll_v1", JSON.stringify({ modules: ["praxe", "trenink", "terminy"] }));
+    if (window.__tmKlient && !localStorage.getItem("tanmay_coll_v1")) {
+      localStorage.setItem("tm_owner_v1", window.__tmVlastnik);
+      localStorage.setItem("tanmay_coll_v1", JSON.stringify({ modules: ["praxe", "trenink", "terminy"] }));
+    }
   });
   await page.goto(BASE, { waitUntil: "networkidle" });
   await page.waitForTimeout(1200);

@@ -18,6 +18,28 @@ test("persistColl se nevolá s hotovým objektem", () => {
   assert.equal(hits, 0, "nalezeno " + hits + " volání v objektovém tvaru");
 });
 
+test("vyprázdnění prostoru pro nového vlastníka se nepočítá jako zápis člověka", () => {
+  // Prostor se vyprázdní, když na zařízení leží data jiného nebo neznámého účtu.
+  // Odesílací smyčka to četla jako místní změnu: úvodní čtení pak dokument ze
+  // serveru nepřevzalo, zeptalo se „Mezitím psalo jiné zařízení" a volba
+  // „Nechat moji" přepsala klientův dokument na serveru prázdným.
+  // Chování hlídá tests/browser/account-switch.mjs; tady jen, aby řádek nezmizel.
+  const reset = app.match(/resetDocument: notice => \{[\s\S]{0,1200}?setOwnerSwitched\(notice\);/);
+  assert.ok(reset, "resetDocument nenalezen");
+  assert.match(reset[0], /_lastSynced\.current = _serializeDoc\(COLL_EMPTY\(\), \{\}\); _dirty\.current = false;/);
+});
+
+test("návrat k záložce zná přihlášený účet", () => {
+  // Obsluha visibilitychange ověřuje účet přes `ownerId`. Bez něj v závislostech
+  // si držela hodnotu z prvního vykreslení (null), ověření pokaždé selhalo
+  // a zařízení bez rozepsané změny novější verzi ze serveru nikdy samo nepřevzalo.
+  // Chování hlídá tests/browser/sync-conflict.mjs (3a) s TM_ROLE=client.
+  const efekt = app.match(/const onVis = async \(\) => \{[\s\S]{0,1800}?document\.removeEventListener\("visibilitychange", onVis\);[\s\S]{0,400}?\}, \[([^\]]*)\]\);/);
+  assert.ok(efekt, "obsluha návratu k záložce nenalezena");
+  assert.match(efekt[0], /clientAccount\.isCurrent\(ownerId\)/);
+  assert.ok(efekt[1].split(",").map((x) => x.trim()).includes("ownerId"), "závislosti: [" + efekt[1] + "]");
+});
+
 test("trenérská správa klientů v klientském sestavení vůbec není", () => {
   // Dřív tu ležel celý kokpit trenéra a jen se k němu nedalo dojít: cesta
   // vracela null a `klFetch` odmítal. Plot okolo mrtvého kódu je slabší

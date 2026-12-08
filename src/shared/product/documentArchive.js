@@ -37,7 +37,10 @@ async function inflate(bytes, method, declared, signal) {
 
 export async function readDocumentArchive(buffer, wants = () => true, signal) {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-  if (bytes.length < 22 || bytes.length > ARCHIVE_LIMITS.totalBytes) throw new Error('archive-limit');
+  // Too short to hold an archive at all: that is a damaged file, not a too-large one.
+  // Reporting it as a size limit told people their 14-byte file was "larger than 40 MB".
+  if (bytes.length < 22) throw new Error('archive-invalid');
+  if (bytes.length > ARCHIVE_LIMITS.totalBytes) throw new Error('archive-limit');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let end = -1;
   for (let p = bytes.length - 22; p >= Math.max(0, bytes.length - 65557); p--) {
@@ -45,7 +48,8 @@ export async function readDocumentArchive(buffer, wants = () => true, signal) {
   }
   if (end < 0 || view.getUint16(end + 4, true) || view.getUint16(end + 6, true)) throw new Error('archive-invalid');
   const count = view.getUint16(end + 10, true);
-  if (!count || count > ARCHIVE_LIMITS.entries || count !== view.getUint16(end + 8, true)) throw new Error('archive-limit');
+  if (!count || count !== view.getUint16(end + 8, true)) throw new Error('archive-invalid');
+  if (count > ARCHIVE_LIMITS.entries) throw new Error('archive-limit');
   let cursor = view.getUint32(end + 16, true), total = 0;
   const directoryEnd = cursor + view.getUint32(end + 12, true);
   if (directoryEnd > end) throw new Error('archive-invalid');

@@ -8,6 +8,7 @@ import { cpSync, readdirSync, renameSync, rmSync, mkdtempSync, readFileSync, wri
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawn } from "node:child_process";
+import { ZKUSEBNI_VLASTNIK } from "./server.mjs";
 
 let chromium;
 try { ({ chromium } = await import("playwright-core")); }
@@ -31,13 +32,19 @@ catch (e) { console.log("SKIP · Chromium se nepodařilo spustit: " + e.message)
 try {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage();
-  await page.addInitScript(() => { localStorage.setItem("tm-lang", "cs"); if (!localStorage.getItem("tanmay_coll_v1")) localStorage.setItem("tanmay_coll_v1", JSON.stringify({ modules: ["praxe","trenink","denik","kompas","zapisnik","prameny","hospodareni"] })); });
+  await page.addInitScript((vlastnik) => { localStorage.setItem("tm-lang", "cs"); if (!localStorage.getItem("tanmay_coll_v1")) { localStorage.setItem("tm_owner_v1", vlastnik); localStorage.setItem("tanmay_coll_v1", JSON.stringify({ modules: ["praxe","trenink","denik","kompas","zapisnik","prameny","hospodareni"] })); } }, ZKUSEBNI_VLASTNIK);
   await page.goto(BASE, { waitUntil: "domcontentloaded" });
   await page.waitForTimeout(2500);
-  await page.evaluate(() => { const i = document.querySelector("input"); if (i) { i.focus(); i.value = "ROZEPSANO"; i.dispatchEvent(new Event("input", { bubbles: true })); } });
+  // Psát se musí jako člověk. Hodnota vložená rovnou do pole obejde React,
+  // ten ji při dalším vykreslení vrátí zpět a zkouška pak hlásí ztrátu, která nebyla.
+  await page.locator("input").first().fill("ROZEPSANO");
+  await page.evaluate(() => { window.__tmBezNacteni = true; });
   check("před nasazením se nic nenabízí", (await page.getByText(/Nová verze|New version/).count()) === 0);
 
-  const stary = readdirSync(join(ROOT, "assets")).find((f) => f.endsWith(".js"));
+  // Balík, který stránka opravdu načítá. První .js ve složce to být nemusí:
+  // sestavení má i pracovní skripty (zvuk, PDF) a ty v index.html nejsou.
+  const stary = (readFileSync(join(ROOT, "index.html"), "utf8").match(/\/assets\/([A-Za-z0-9._-]+\.js)/) || [])[1];
+  if (!stary || !readdirSync(join(ROOT, "assets")).includes(stary)) throw Error("Sestavený index neodkazuje na balík ve složce assets");
   const novy = stary.replace(/-([A-Za-z0-9_-]+)\.js$/, "-ZZnovaverze.js");
   renameSync(join(ROOT, "assets", stary), join(ROOT, "assets", novy));
   writeFileSync(join(ROOT, "index.html"), readFileSync(join(ROOT, "index.html"), "utf8").replace(stary, novy));
@@ -46,8 +53,8 @@ try {
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await page.waitForTimeout(1500);
   check("po nasazení se nabídne načtení", (await page.getByText(/Nová verze|New version/).count()) > 0);
-  const porad = await page.evaluate(() => { const i = document.querySelector("input"); return i ? i.value : null; });
-  check("aplikace se nenačte sama a rozepsané zůstane", porad === "ROZEPSANO", String(porad));
+  const porad = await page.evaluate(() => { const i = document.querySelector("input"); return { hodnota: i ? i.value : null, bezNacteni: window.__tmBezNacteni === true }; });
+  check("aplikace se nenačte sama a rozepsané zůstane", porad.bezNacteni && porad.hodnota === "ROZEPSANO", JSON.stringify(porad));
   await ctx.close();
 } catch (e) { check("harness", false, e.message); }
 await browser.close(); srv.kill(); rmSync(ROOT, { recursive: true, force: true });

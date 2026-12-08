@@ -41,12 +41,17 @@ async function device() {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await ctx.newPage();
   page.on("pageerror", (e) => errs.push(String(e).split("\n")[0]));
-  if (KLIENT) await page.addInitScript(() => { window.__tmKlient = true; });
+  // Klientská aplikace zasetá data bez otisku vlastníka odloží stranou jako cizí
+  // a zkouška by běžela nad prázdným prostorem s uvítáním přes obrazovku.
+  if (KLIENT) await page.addInitScript((vlastnik) => { window.__tmKlient = true; window.__tmVlastnik = vlastnik; }, (state.me && state.me.owner) || "");
   await page.addInitScript(() => {
     localStorage.setItem("tm-lang", "cs");
     localStorage.setItem("tmGuideVersion", "999");
     localStorage.setItem("tmGuideSeen", "1");
-    if (window.__tmKlient && !localStorage.getItem("tanmay_coll_v1")) localStorage.setItem("tanmay_coll_v1", JSON.stringify({ modules: ["praxe", "trenink", "terminy"] }));
+    if (window.__tmKlient && !localStorage.getItem("tanmay_coll_v1")) {
+      localStorage.setItem("tm_owner_v1", window.__tmVlastnik);
+      localStorage.setItem("tanmay_coll_v1", JSON.stringify({ modules: ["praxe", "trenink", "terminy"] }));
+    }
   });
   await page.goto(BASE, { waitUntil: "networkidle" });
   await page.waitForTimeout(1200);
@@ -64,8 +69,14 @@ const PRIHLASENI = /Přihlášení se nepodařilo ověřit|sign-in could not be 
 const STROP = /strop úložiště|storage ceiling/;
 const ODMITL = /Server zápis odmítl|server refused the write/;
 const JEN_ZDE = /jen v tomhle zařízení|on this device only/;
+// hláška výpadku sítě má vlastní znění: „Uložení na server se nepodařilo potvrdit. Změny máš v tomhle zařízení.“
+const SIT = /nepodařilo potvrdit|could not be confirmed/;
 const ZNOVU = /Zkusit znovu|Try again/;
 const NACIST = /Načíst znovu a přihlásit|Reload and sign in/;
+// Klientská aplikace při vypršelém přihlášení zamkne celý prostor: soukromý obsah
+// zmizí z obrazovky a zůstane jedno tlačítko. Osobní aplikace ukáže proužek.
+const ZAMEK = /Uložená data jsou uzamčená|Saved data is locked/;
+const NACIST_UCET = /Načíst přihlášený účet|Load the signed-in account/;
 
 try {
   // ---- 1 · vypršelá relace · přesměrování na přihlášení -------------------
@@ -76,10 +87,10 @@ try {
     await writeJournal(d.page, "R1");
     await d.page.evaluate(() => { const c = JSON.parse(localStorage.getItem("tanmay_coll_v1")); localStorage.setItem("tanmay_coll_v1", JSON.stringify(c)); window.dispatchEvent(new Event("storage")); });
     await d.page.reload({ waitUntil: "networkidle" }); await d.page.waitForTimeout(2400);
-    check("1a · proužek řekne, že vypršelo přihlášení", (await vidi(d.page, PRIHLASENI)) > 0);
-    check("1b · nabídne načtení stránky, ne fetch", (await tlacitko(d.page, NACIST)) > 0);
+    check("1a · proužek řekne, že vypršelo přihlášení", (await vidi(d.page, KLIENT ? ZAMEK : PRIHLASENI)) > 0);
+    check("1b · nabídne načtení stránky, ne fetch", (await tlacitko(d.page, KLIENT ? NACIST_UCET : NACIST)) > 0);
     check("1c · marné „Zkusit znovu“ tam není", (await tlacitko(d.page, ZNOVU)) === 0);
-    check("1d · a nevydává se za obyčejný výpadek sítě", (await vidi(d.page, JEN_ZDE)) === 0);
+    check("1d · a nevydává se za obyčejný výpadek sítě", (await vidi(d.page, SIT)) === 0);
     await d.ctx.close();
   }
 
@@ -133,14 +144,14 @@ try {
     await writeJournal(d.page, "R5");
     await force("net", "");                                // celé podání ruky selže
     await d.page.reload({ waitUntil: "networkidle" }); await d.page.waitForTimeout(2600);
-    check("5a · selhané úvodní čtení už není tiché", (await vidi(d.page, JEN_ZDE)) > 0);
+    check("5a · selhané úvodní čtení už není tiché", (await vidi(d.page, SIT)) > 0);
     check("5b · bez spojení se nic neodeslalo", (await peek()).doc === null);
     await force("", "");
     await d.page.getByRole("button", { name: ZNOVU }).first().click();
     await d.page.waitForTimeout(3000);
     check("5c · „Zkusit znovu“ zopakuje celé podání ruky", titles((await peek()).doc).includes("R5"),
       JSON.stringify(titles((await peek()).doc)));
-    check("5d · proužek zmizel", (await vidi(d.page, JEN_ZDE)) === 0);
+    check("5d · proužek zmizel", (await vidi(d.page, SIT)) === 0);
     await d.ctx.close();
   }
 
