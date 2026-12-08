@@ -13663,6 +13663,11 @@ export default function App() {
         setColl(COLL_EMPTY()); setEdits({});
         _collRef.current = COLL_EMPTY(); _editsRef.current = {};
         histRef.current = { past: [], future: [], last: 0 };
+        // Vyprázdnění prostoru pro nového vlastníka není zápis člověka. Odesílací
+        // smyčka ho ale četla jako místní změnu: úvodní čtení pak místo převzetí
+        // dokumentu ze serveru skončilo otázkou „Mezitím psalo jiné zařízení"
+        // a volba „Nechat moji" přepsala klientův dokument na serveru prázdným.
+        _lastSynced.current = _serializeDoc(COLL_EMPTY(), {}); _dirty.current = false;
         setOwnerSwitched(notice);
       },
     }));
@@ -14391,7 +14396,9 @@ export default function App() {
     };
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
-  }, [conflict]);
+    // `ownerId` tu musí být: bez něj si obsluha držela hodnotu z prvního vykreslení
+    // (null), ověření účtu pokaždé selhalo a návrat k záložce nikdy nic nepřevzal.
+  }, [conflict, ownerId]);
   // Delivered plans refresh independently of private client state.
   React.useEffect(() => {
     if (ownerId === null) return;
@@ -16151,7 +16158,7 @@ export default function App() {
         )}
         {ownerSwitched && (
           <div role="status" aria-live="polite" style={{ position: "fixed", top: saveErr ? 44 : 0, left: 0, right: 0, zIndex: 399, background: t.card, color: t.text, borderBottom: `1px solid ${t.border}`, padding: "10px 14px", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", fontFamily: FONT_BODY, fontSize: 13 }}>
-            <span style={{ flex: 1, minWidth: 200 }}>{ownerSwitched === "unclaimed" ? L("Dříve uložené záznamy neměly ověřeného vlastníka. Jsou uchované odděleně od tohoto účtu.", "Previously saved records had no verified owner. They are preserved separately from this account.") : L("Tohle zařízení naposledy použil někdo jiný. Jeho obsah je odložený stranou, tvůj prostor je prázdný.", "Someone else used this device last. Their content is set aside; your space starts empty.")}</span>
+            <span style={{ flex: 1, minWidth: 200 }}>{ownerSwitched === "unclaimed" ? L("Dříve uložené záznamy neměly ověřeného vlastníka. Jsou uchované odděleně od tohoto účtu.", "Previously saved records had no verified owner. They are preserved separately from this account.") : L("Tohle zařízení naposledy použil někdo jiný. Jeho obsah je odložený stranou a k tvému účtu se nepřidal.", "Someone else used this device last. Their content is set aside and was not added to your account.")}</span>
             <button onClick={() => setOwnerSwitched(false)} style={{ background: "transparent", color: t.textSec, border: `1px solid ${t.border}`, borderRadius: 8, padding: "6px 12px", cursor: "pointer", fontFamily: FONT_BODY, fontSize: 13 }}>{L("Rozumím", "Understood")}</button>
           </div>
         )}
@@ -16311,7 +16318,7 @@ export default function App() {
         <PersonalSettingsBridge onOpen={target=>{setPersonalTarget(target);setSettingsSection(({profile:"account",calendar:"calendar",sources:"version"})[target.section]||"account");setSetsOpen(true);}}/>
         {setsOpen && (
           <CenterSheet title={L("Nastavení", "Settings")} onClose={() => setSetsOpen(false)}>
-            <button onClick={() => { setSetsOpen(false); go("memento"); }} title="memento mori" style={{ display: "block", width: "100%", textAlign: "left", background: "transparent", border: "none", cursor: "pointer", padding: 0, fontFamily: FONT_BODY, fontSize: 13, color: t.textMuted, marginBottom: 16 }}>
+            <button onClick={() => { setSetsOpen(false); go("memento"); }} title="memento mori" style={{ display: "flex", alignItems: "center", width: "100%", minHeight: 30, textAlign: "left", background: "transparent", border: "none", cursor: "pointer", padding: 0, fontFamily: FONT_BODY, fontSize: 13, color: t.textMuted, marginTop: -6, marginBottom: 10 }}>
               {fmtCZ(todayISO())} · ☾ {moonName(moonPhaseOf(todayISO()))}{(() => { const su = sunsetOf(todayISO()); return su ? ` · ${L("západ", "sunset")} ${su}` : ""; })()}
             </button>
             {[

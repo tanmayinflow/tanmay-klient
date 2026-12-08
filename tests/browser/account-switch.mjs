@@ -38,8 +38,14 @@ try {
   const note = page.getByRole("textbox", { name: /Today I am|Dnes jsem/i });
   await note.fill("SYNTHETIC-ACCOUNT-A");
   await note.press("Tab");
-  await page.waitForFunction(async () => JSON.stringify((await (await fetch("/__peek")).json()).doc).includes("SYNTHETIC-ACCOUNT-A"));
-  check("the real Worker persisted the account A entry", true);
+  // Čeká se tady, ne ve stránce: waitForFunction bere asynchronní podmínku jako
+  // splněnou hned (vrácený příslib je pravdivá hodnota), takže nečekala na nic.
+  let ulozeno = false;
+  for (let i = 0; i < 40 && !ulozeno; i++) {
+    ulozeno = JSON.stringify((await api("/__peek")).doc).includes("SYNTHETIC-ACCOUNT-A");
+    if (!ulozeno) await page.waitForTimeout(250);
+  }
+  check("the real Worker persisted the account A entry", ulozeno);
   await page.reload({ waitUntil: "networkidle" });
   await page.getByRole("tab", { name: /^(morning|ráno)$/i }).click();
   check("the entry survived a reload", await note.inputValue() === "SYNTHETIC-ACCOUNT-A");
@@ -90,6 +96,35 @@ try {
   const remote = await api("/__peek");
   check("unclaimed data is preserved separately and never adopted or uploaded", legacyResult.archive && !legacyResult.active && !JSON.stringify(remote.doc).includes("unclaimed-local"));
   await legacy.close();
+
+  // ÚČET, KTERÝ UŽ NA SERVERU DATA MÁ, PŘIJDE NA ZAŘÍZENÍ PO NĚKOM JINÉM
+  // Vyprázdnění prostoru pro nového vlastníka se dřív četlo jako místní změna.
+  // Úvodní čtení pak dokument ze serveru nepřevzalo a zeptalo se „Mezitím psalo
+  // jiné zařízení" — a volba „Nechat moji" přepsala klientův dokument prázdným.
+  // Cizí zápis musí v zařízení opravdu ležet, jinak se chyba neprojeví.
+  await api("/__owner?tag=aaaaaaaaaaaaaaaa");
+  const cizi = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const ciziPage = await cizi.newPage();
+  const ciziErrs = []; ciziPage.on("pageerror", (e) => ciziErrs.push(String(e).split("\n")[0]));
+  await ciziPage.addInitScript(() => {
+    if (sessionStorage.getItem("tm-zkouska-zaseto")) return;
+    sessionStorage.setItem("tm-zkouska-zaseto", "1");
+    localStorage.setItem("tm_owner_v1", "ffffffffffffffff");
+    localStorage.setItem("tanmay_coll_v1", JSON.stringify({ goals: {}, notebook: [], journal: [{ id: "cizi-zapis", title: "FOREIGN-LOCAL-ENTRY", text: "x" }] }));
+  });
+  await ciziPage.goto(BASE, { waitUntil: "networkidle" });
+  await ciziPage.waitForFunction(owner => localStorage.getItem("tm_owner_v1") === owner, accountA.owner);
+  const mistni = () => ciziPage.evaluate(() => (localStorage.getItem("tanmay_edits_v1") || "") + (localStorage.getItem("tanmay_coll_v1") || ""));
+  await ciziPage.waitForFunction(() => ((localStorage.getItem("tanmay_edits_v1") || "") + (localStorage.getItem("tanmay_coll_v1") || "")).includes("SYNTHETIC-ACCOUNT-A"), null, { timeout: 8000 }).catch(() => {});
+  check("účet s daty na serveru si je na cizím zařízení vezme", (await mistni()).includes("SYNTHETIC-ACCOUNT-A"));
+  check("a nedostane otázku na zápis z jiného zařízení", (await ciziPage.getByText(/Mezitím psalo jiné zařízení|Another device wrote/).count()) === 0);
+  const poCizim = await api("/__peek");
+  check("jeho dokument na serveru zůstal celý", JSON.stringify(poCizim.doc).includes("SYNTHETIC-ACCOUNT-A"));
+  check("cizí zápis je odložený a na server neodešel",
+    !JSON.stringify(poCizim.doc).includes("FOREIGN-LOCAL-ENTRY") && !(await mistni()).includes("FOREIGN-LOCAL-ENTRY") &&
+    await ciziPage.evaluate(() => Object.keys(localStorage).some(k => k.startsWith("tanmay_coll_v1__owner_ffffffffffffffff_") && localStorage.getItem(k).includes("FOREIGN-LOCAL-ENTRY"))));
+  check("převzetí proběhne bez chyby stránky", ciziErrs.length === 0, ciziErrs.slice(0, 2).join(" | "));
+  await cizi.close();
 } catch (e) { check("harness", false, e.message); }
 await browser.close(); srv.close();
 console.log(R.join("\n"));
