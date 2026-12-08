@@ -9,8 +9,8 @@ export function createPracticePage({useT,L,PageTitle,TmIcPraxe,TmPasPrahu,DayVie
     const [prah,setPrah]=useState(tmPrahKlic),[calOpen,setCalOpen]=useState(false),[ovOpen,setOvOpen]=useState(false);
     useGuideAction("praxe",action=>{setOvOpen(false);setPrah(action==="praxe.evening"?"vecer":action==="praxe.habits"?"den":"rano");});
     return <>
-      <PageTitle pageKey="praxe" artKey={practiceArtKey} icon={<span style={{color:t.sand,display:"inline-flex"}}><TmIcPraxe size={42}/></span>} kicker={L("Drž svou praxi","Hold the practice")}>{L("Praxe","Practice")}</PageTitle>
-      <p className="tm-prose" style={pProse(t)}>{L("Ráno záměr. Přes den praxe. Večer ohlédnutí.","Intention in the morning. Practice through the day. Review at night.")}</p>
+      <PageTitle pageKey="praxe" artKey={practiceArtKey} icon={<span style={{color:t.sand,display:"inline-flex"}}><TmIcPraxe size={42}/></span>} kicker={L("Drž svou praxi","Hold the practice")}
+        caption={L("Ráno záměr. Přes den praxe. Večer ohlédnutí.","Intention in the morning. Practice through the day. Review at night.")} captionStyle={pProse(t)}>{L("Praxe","Practice")}</PageTitle>
       <div style={{height:6}}/>
       <div className="tm-practice-day" style={{width:"100%",minWidth:0}}>
         <TmPasPrahu prah={prah} onPrah={setPrah}/>

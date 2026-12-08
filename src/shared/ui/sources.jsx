@@ -40,7 +40,7 @@ export function createSourcesUI(deps) {
     C_TYPES, C_TYPE_LABEL, C_TYPE_COLOR, C_PROGRESS, C_PROG_LABEL, C_PROG_COLOR,
     C_CATS, C_CATS_BY_TYPE, C_CAT_LABEL, tmDocPramene,
     // volitelné · osobní aplikace je má, klientská zatím ne
-    ExportBtn = null, NotesReader = null, RecentEntries = null,
+    ExportBtn = null, NotesReader = null, RecentEntries = null, SourceStudy = null,
   } = deps;
 
   const glyfTypu = typeGlyph || (() => TmIcKniha);
@@ -63,7 +63,7 @@ export function createSourcesUI(deps) {
     );
   }
 
-  function ContentDetail({ id, onClose, onExpand, wide, study = false, onStudy }) {
+  function ContentDetail({ id, onClose, onExpand, wide, study = false, showCovers = true, onStudy }) {
     const { t } = useT();
     const st = useStore();
     const e = sourcesOf(st).find((x) => x.id === id);
@@ -118,17 +118,19 @@ export function createSourcesUI(deps) {
       return { url: "https://www.goodreads.com/search?q=" + q, label: "Goodreads" };
     };
     const attach = async (fileList) => {
-      const added = await filesToAtts(fileList, st.ask);
+      const added = await filesToAtts(fileList, st.ask, { audioChapters: true });
       if (added.length && !odTanmaye) st.updateEntry("content", e.id, current => ({ att: [...(current.att || []).filter(a => !added.some(n => n.id === a.id)), ...added] }));
       if (fileRef.current) fileRef.current.value = "";
     };
-    const sourceAttachments = <AttachmentStrip att={odTanmaye ? (e.attachment ? [e.attachment] : []) : e.att} onRemove={odTanmaye ? undefined : ((aid) => upd({ att: (e.att || []).filter((x) => x.id !== aid) }))} />;
+    const sourceAttachments = <AttachmentStrip sourceMedia att={odTanmaye ? (e.attachment ? [e.attachment] : []) : e.att} onRemove={odTanmaye ? undefined : (aid => st.updateEntry("content", e.id, current => ({ att: (current.att || []).filter(x => x.id !== aid) })))} />;
     const scoreN = e.score === "" || e.score == null ? null : +e.score;
     const noteText = odTanmaye ? (e.note || "") : (e.text || "");
-    const reader = reading && NotesReader ? <NotesReader entry={{id:e.id,title:e.title,text:noteText,rezim:"stranky"}} settings={false} pagingControls onChange={v=>upd(odTanmaye?{note:v}:{text:v})} onZavri={()=>setReading(false)} onPsat={()=>setReading(false)}/> : null;
+    const personalNotes = <RichArea value={noteText} onChange={v=>upd(odTanmaye?{note:v}:{text:v})} placeholder={L("Co si z toho odnáším…","What I take from it…")}/>;
+    const reader = reading && SourceStudy && e.studyId ? <CenterSheet center title={e.title} onClose={()=>setReading(false)}><SourceStudy entry={e} paged notes={personalNotes}/></CenterSheet> : reading && NotesReader ? <NotesReader entry={{id:e.id,title:e.title,text:noteText,rezim:"stranky"}} settings={false} pagingControls onChange={v=>upd(odTanmaye?{note:v}:{text:v})} onZavri={()=>setReading(false)} onPsat={()=>setReading(false)}/> : null;
     const readingActionStyle = {...iconBtn(t),width:"auto",padding:"6px 10px",gap:6,fontFamily:"var(--tm-font-body)",fontSize:12};
-    const readButton = NotesReader && noteText.trim() ? <button type="button" onClick={()=>setReading(true)} style={readingActionStyle}><FamilyIcon id="book" size={15}/>{L("Číst po stránkách", "Read by page")}</button> : null;
-    if (study) return <>{reader}<article style={{maxWidth:720,margin:"0 auto",paddingBottom:80}}><h1 style={{fontFamily:"var(--tm-font-display)",fontWeight:400,fontSize:30,lineHeight:1.2}}>{e.title}</h1><p style={{color:t.textSec,fontFamily:"var(--tm-font-body)",fontSize:13}}>{[e.author,L("Postřehy ke studiu","Study notes")].filter(Boolean).join(" · ")}</p>{sourceAttachments}{readButton}<RichArea value={noteText} onChange={v=>upd(odTanmaye?{note:v}:{text:v})} placeholder={L("Co si z toho odnáším…","What I take from it…")}/></article></>;
+    const readButton = ((NotesReader && noteText.trim()) || (SourceStudy && e.studyId)) ? <button type="button" onClick={()=>setReading(true)} style={readingActionStyle}><FamilyIcon id="book" size={15}/>{L("Číst po stránkách", "Read by page")}</button> : null;
+    const guide = SourceStudy && e.studyId ? <SourceStudy key={e.id} entry={e} /> : null;
+    if (study) return <>{reader}<article style={{maxWidth:720,margin:"0 auto",paddingBottom:80}}><h1 style={{fontFamily:"var(--tm-font-display)",fontWeight:400,fontSize:30,lineHeight:1.2}}>{e.title}</h1><p style={{color:t.textSec,fontFamily:"var(--tm-font-body)",fontSize:13}}>{[e.author,L("Postřehy ke studiu","Study notes")].filter(Boolean).join(" · ")}</p>{sourceAttachments}{readButton}{guide}<RichArea value={noteText} onChange={v=>upd(odTanmaye?{note:v}:{text:v})} placeholder={L("Co si z toho odnáším…","What I take from it…")}/></article></>;
     return (
       <div data-tm-reading="source" style={wide ? { maxWidth: 640 } : undefined}>
         {reader}
@@ -137,7 +139,7 @@ export function createSourcesUI(deps) {
         <div className="tm-source-heading" style={{ display: "grid", gridTemplateColumns: "clamp(72px, 22vw, 92px) minmax(0, 1fr)", gap: 16, alignItems: "start", marginBottom: 12 }}>
         <button title={L("Nahrát obálku", "Upload cover")} disabled={odTanmaye} onClick={() => { if (!odTanmaye && coverRef.current) coverRef.current.click(); }} style={{ background: "transparent", border: "none", cursor: odTanmaye ? "default" : "pointer", padding: 0, display: "block" }}>
           <span style={{ width: "100%", aspectRatio: "92 / 128", borderRadius: 8, border: `1px solid ${t.border}`, display: "block", overflow: "hidden" }}>
-            <SourceCover src={imgSrc(e.icon)} category={e.category} type={e.type} theme={t} glyph={glyfTypu(e.type)} variant="detail" />
+            <SourceCover src={showCovers ? imgSrc(e.icon) : null} category={e.category} type={e.type} theme={t} glyph={glyfTypu(e.type)} variant="detail" />
           </span>
         </button>
         <div style={{ minWidth: 0, paddingTop: 2 }}>
@@ -157,10 +159,10 @@ export function createSourcesUI(deps) {
           {coverMenuOpen && <div role="group" aria-label={L("Možnosti obálky", "Cover options")} style={{position:"absolute",zIndex:5,top:"100%",left:0,minWidth:180,padding:4,border:`1px solid ${t.borderSoft}`,borderRadius:10,background:t.bg,boxShadow:t.shadowSheet||"0 5px 18px #0002",display:"flex",flexDirection:"column"}}>
             <button type="button" onClick={()=>{setCoverMenuOpen(false);coverRef.current?.click();}} style={{background:"transparent",border:0,cursor:"pointer",color:t.text,textAlign:"left",padding:"10px 12px",minHeight:44,fontFamily:"var(--tm-font-body)",fontSize:13}}>{L("Nahrát obálku", "Upload cover")}</button>
             <button type="button" onClick={()=>{setCoverMenuOpen(false);findCover();}} title={L("Otevře Google obrázky s názvem", "Opens Google Images for the title")} style={{background:"transparent",border:0,cursor:"pointer",color:t.text,textAlign:"left",padding:"10px 12px",minHeight:44,fontFamily:"var(--tm-font-body)",fontSize:13}}>{L("Najít obálku", "Find cover")}</button>
-            {e.icon && <button type="button" onClick={()=>{setCoverMenuOpen(false);if(e.icon.r2id)r2Del(e.icon.r2id);upd({icon:null});}} style={{background:"transparent",border:0,cursor:"pointer",color:t.textSec,textAlign:"left",padding:"10px 12px",minHeight:44,fontFamily:"var(--tm-font-body)",fontSize:13}}>{L("Odebrat obálku", "Remove cover")}</button>}
+            {e.icon && <button type="button" onClick={()=>{setCoverMenuOpen(false);st.ask(L("Odebrat obálku tohoto titulu?","Remove the cover of this title?"),()=>{upd({icon:null});if(e.icon.r2id)r2Del(e.icon.r2id);});}} style={{background:"transparent",border:0,cursor:"pointer",color:t.textSec,textAlign:"left",padding:"10px 12px",minHeight:44,fontFamily:"var(--tm-font-body)",fontSize:13}}>{L("Odebrat obálku", "Remove cover")}</button>}
           </div>}
         </div>}
-        <PropRow icon={<FamilyIcon id="progress" size={16} />} label={L("Stav", "Progress")}><button onClick={() => cycle(C_PROGRESS, e.progress, "progress")} style={{ background: "transparent", border: "none", cursor: "pointer", padding: 0 }}><Tag label={C_PROG_LABEL(e.progress, e.type)} color={C_PROG_COLOR[e.progress] || "default"} /></button></PropRow>
+        <PropRow icon={<FamilyIcon id="progress" size={16} />} label={L("Stav", "Progress")}><button onClick={() => cycle(C_PROGRESS, e.progress, "progress")} style={{ background: "transparent", border: "none", cursor: "pointer", padding: 0 }}><Tag status={e.progress} label={C_PROG_LABEL(e.progress, e.type)} color={C_PROG_COLOR[e.progress] || "default"} /></button></PropRow>
         {!odTanmaye && <PropRow icon={<FamilyIcon id="star" size={16} />} label={L("Skóre /10", "Score /10")}>
           <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
             <button onClick={() => upd({ score: String(Math.max(0, (scoreN == null ? 5 : scoreN) - 1)) })} aria-label={L("Ubrat bod", "Remove a point")} style={{ ...iconBtn(t), width: 26, height: 26 }}>−</button>
@@ -188,8 +190,8 @@ export function createSourcesUI(deps) {
           </div>
         )}
         <div style={{ display: "flex", gap: 8, alignItems: "center", padding: "12px 0 6px", flexWrap: "wrap" }}>
-          <input ref={fileRef} type="file" multiple accept=".pdf,.epub,.docx,.txt,.md,.markdown,.html,.htm,.csv,.json,audio/*,.opus,.ogg,.oga,image/*,.doc" onChange={(ev) => attach(ev.target.files)} style={{ display: "none" }} />
-          {!odTanmaye && <button onClick={() => fileRef.current && fileRef.current.click()} style={{ background: "transparent", border: `1px solid transparent`, borderRadius: 8, padding: "8px 12px", minHeight: 38, cursor: "pointer", color: t.inkSand || t.sand, fontFamily: "var(--tm-font-body)", fontSize: 12, display: "inline-flex", alignItems: "center", gap: 7 }}><ClipIcon size={13} />{L("PDF · audio shrnutí · soubor", "PDF · audio summary · file")}</button>}
+          <input ref={fileRef} type="file" multiple onChange={(ev) => attach(ev.target.files)} style={{ display: "none" }} />
+          {!odTanmaye && <button onClick={() => fileRef.current && fileRef.current.click()} style={{ background: "transparent", border: `1px solid transparent`, borderRadius: 8, padding: "8px 12px", minHeight: 38, cursor: "pointer", color: t.inkSand || t.sand, fontFamily: "var(--tm-font-body)", fontSize: 12, display: "inline-flex", alignItems: "center", gap: 7 }}><ClipIcon size={13} />{L("Přidat audio, knihu nebo soubor", "Add audio, book or file")}</button>}
           <PinToggle entry={e} />
           <span style={{ flex: 1 }} />
           {odTanmaye && <button onClick={() => { const nid = st.forkCoachSource(e.id); if (nid) { onClose && onClose(); } }} title={L("Udělá kopii, která je od té chvíle tvoje", "Makes a copy that is yours from then on")} style={{ background: "transparent", border: `1px solid ${t.borderSoft}`, borderRadius: 14, padding: "8px 14px", minHeight: 38, cursor: "pointer", color: t.sand, fontFamily: "var(--tm-font-body)", fontSize: 12 }}>{L("Udělat vlastní kopii", "Make my own copy")}</button>}
@@ -209,6 +211,7 @@ export function createSourcesUI(deps) {
               text: (e.carry ? "> " + e.carry + "\n\n" : "") + (e.text || ""),
             })} />}
           </div>
+          {guide}
           {odTanmaye && <div style={{ fontFamily: "var(--tm-font-body)", fontStyle: "italic", fontSize: 12, color: t.textMuted, margin: "-2px 0 8px", lineHeight: 1.55 }}>{L("Tvoje. Kryštof to nečte.", "Yours. Kryštof does not read this.")}</div>}
           <RichArea value={noteText} onChange={(v) => upd(odTanmaye ? { note: v } : { text: v })} placeholder={L("Co si z toho odnáším…", "What I take from it…")} />
         </div>
@@ -238,7 +241,7 @@ export function createSourcesUI(deps) {
     );
   }
 
-  function ContentRow({ e, cols, last, onOpen, noDrag, selecting, selected, onToggleSel, holdManaged }) {
+  function ContentRow({ e, cols, last, onOpen, noDrag, selecting, selected, onToggleSel, holdManaged, showCovers = true }) {
     const { t } = useT();
     const st = useStore();
     const rootRef = React.useRef(null);
@@ -265,7 +268,7 @@ export function createSourcesUI(deps) {
       >
         {selecting && <span className="tm-selmark" style={{ width: 22, height: 22, flexShrink: 0, borderRadius: 7, border: `1.5px solid ${selected ? t.accent : t.border}`, background: selected ? t.accent : "transparent", color: t.onAccent, fontSize: 12, lineHeight: "19px", textAlign: "center", touchAction: "none" }}>{selected ? <FamilyIcon id="check" size={16} label={L("Hotovo","Done")} style={{ display: "inline-block", verticalAlign: "middle" }} /> : ""}</span>}
         <span style={{ width: 30, height: 40, borderRadius: 5, flexShrink: 0, overflow: "hidden" }}>
-          <SourceCover src={imgSrc(e.icon)} category={e.category} type={e.type} theme={t} glyph={glyfTypu(e.type)} variant="row" />
+          <SourceCover src={showCovers ? imgSrc(e.icon) : null} category={e.category} type={e.type} theme={t} glyph={glyfTypu(e.type)} variant="row" />
         </span>
         <span style={{ flex: 1, minWidth: 0 }}>
           <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
@@ -275,7 +278,7 @@ export function createSourcesUI(deps) {
           </span>
           <span style={{ display: "flex", alignItems: "center", gap: 7, marginTop: 4, flexWrap: "wrap" }} onClick={(ev) => ev.stopPropagation()}>
             <button onClick={() => { const dal = C_PROGRESS[(C_PROGRESS.indexOf(e.progress) + 1) % C_PROGRESS.length]; if (odTanmaye) st.updateSourceNote(e.id, { progress: dal }); else st.updateEntry("content", e.id, { progress: dal }); }} title={L("Klikni a přepínej", "Click to cycle")} aria-label={L("Změnit stav", "Change progress")} style={{ background: "transparent", border: "none", cursor: "pointer", padding: 0, minHeight: 30 }}>
-              <Tag label={C_PROG_LABEL(e.progress, e.type)} color={C_PROG_COLOR[e.progress] || "default"} />
+              <Tag status={e.progress} label={C_PROG_LABEL(e.progress, e.type)} color={C_PROG_COLOR[e.progress] || "default"} />
             </button>
             {e.category ? <Tag label={C_CAT_LABEL(e.category)} color="default" /> : null}
             {e.author ? <span style={{ fontFamily: "var(--tm-font-body)", fontSize: 12, color: t.textMuted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 180 }}>{e.author}</span> : null}
@@ -300,6 +303,7 @@ export function createSourcesUI(deps) {
     // zobrazení a řazení si místnost pamatuje sama · přežije zavření aplikace
     const meta = st.pageMetaOf("prameny");
     // Prameny mají obálky · knihovna se prohlíží očima, ne po řádcích
+    const showCovers = meta.showCovers !== false;
     const vw = meta.view === shelfView.k ? shelfView.k : tmViewOk(meta.view || "gal");
     const setVw = (v) => st.setPageMeta("prameny", { view: v });
     const sortBy = meta.sort || "manual";
@@ -385,7 +389,7 @@ export function createSourcesUI(deps) {
       return (
         <>
           <button onClick={() => {setFull(null);setStudy(false);}} style={{ background: "transparent", border: "none", cursor: "pointer", color: t.textMuted, fontFamily: "var(--tm-font-body)", fontSize: 13, padding: "0 0 16px", display: "inline-flex", alignItems: "center", gap: 6 }}><FamilyIcon id="back" size={12} label={L("Zpět","Back")} style={{ display: "inline-block", verticalAlign: "middle" }} />{L("Prameny", "Sources")}</button>
-          <ContentDetail id={full} wide study={study} onStudy={()=>{setStudy(true);tmToTop();}} onClose={() => setFull(null)} />
+          <ContentDetail showCovers={showCovers} id={full} wide study={study} onStudy={()=>{setStudy(true);tmToTop();}} onClose={() => setFull(null)} />
         </>
       );
     }
@@ -446,19 +450,19 @@ export function createSourcesUI(deps) {
       preview: [e.author, tmPlain(e.origin === SOURCE_ORIGIN.COACH ? (e.note || e.why || "") : e.text).split("\n").map((x) => x.trim()).filter(Boolean).join(" ")].filter(Boolean).join(" · "),
       star: !!e.star,
       meta: <>
-        <Tag label={C_PROG_LABEL(e.progress, e.type)} color={C_PROG_COLOR[e.progress] || "default"} />
+        <Tag status={e.progress} label={C_PROG_LABEL(e.progress, e.type)} color={C_PROG_COLOR[e.progress] || "default"} />
         {e.category ? <Tag label={C_CAT_LABEL(e.category)} color="default" /> : null}
         {e.origin === SOURCE_ORIGIN.COACH ? <OriginBadge s={e} /> : null}
       </>,
       metaGal: <>
         <span style={{display:"inline-flex",color:t.textSec}}>{React.createElement(glyfTypu(e.type),{size:14})}</span>
-        <Tag label={C_PROG_LABEL(e.progress, e.type)} color={C_PROG_COLOR[e.progress] || "default"} />
+        <Tag status={e.progress} label={C_PROG_LABEL(e.progress, e.type)} color={C_PROG_COLOR[e.progress] || "default"} />
         {e.origin === SOURCE_ORIGIN.COACH ? <OriginBadge s={e} /> : null}
         {e.score !== "" && e.score != null && <span style={{marginLeft:"auto",fontFamily:"var(--tm-font-display)",fontSize:15,color:t.textSec}}>{e.score}<small style={{fontSize:10}}> /10</small></span>}
       </>,
       face: {
         noDivider: true,
-        cover: <SourceCover src={imgSrc(e.icon)} category={e.category} type={e.type} theme={t} glyph={glyfTypu(e.type)} />,
+        cover: <SourceCover src={showCovers ? imgSrc(e.icon) : null} category={e.category} type={e.type} theme={t} glyph={glyfTypu(e.type)} />,
       },
     });
 
@@ -488,7 +492,7 @@ export function createSourcesUI(deps) {
             pod ovládáním by nebyly ani jedno */}
         <div style={{ display: "flex", gap: 6, alignItems: "center", margin: "0 0 12px", flexWrap: "wrap" }}>
           {C_PROGRESS.map((p) => (
-            <button key={p} data-cstat={p} onClick={() => setFProg(fProg === p ? "Vše" : p)}
+            <button key={p} data-cstat={p} aria-pressed={fProg === p} onClick={() => setFProg(fProg === p ? "Vše" : p)}
               title={L("Filtr · sem se dá i přetáhnout", "Filter · you can also drag here")}
               style={{ display: "inline-flex", alignItems: "center", gap: 5, background: fProg === p ? hexA(t.accent, 0.14) : "transparent", border: `1px solid ${fProg === p ? t.accent : t.borderSoft}`, cursor: "pointer", padding: "5px 12px", borderRadius: 999, minHeight: 32, fontFamily: "var(--tm-font-tag)", textTransform: "uppercase", letterSpacing: "0.08em", fontSize: 12, color: fProg === p ? t.accent : t.textMuted, flexShrink: 0 }}>
               {C_PROG_LABEL(p)}<span style={{ opacity: 0.6, fontSize: 12 }}>{progCounts[p] || 0}</span>
@@ -507,6 +511,7 @@ export function createSourcesUI(deps) {
             <FiltrPill on={offlineOnly} onClick={() => setOfflineOnly((x) => !x)}><span style={{ width: 6, height: 6, borderRadius: "50%", background: "currentColor", display: "inline-block", marginRight: 5 }} />offline</FiltrPill>
             <FiltrPill on={view === "Archiv"} onClick={() => setView(view === "Archiv" ? "Vše" : "Archiv")}>{LV("Archiv")} {counts["Archiv"] || 0}</FiltrPill>
             <HdrLbl>{L("Nastavení", "Settings")}</HdrLbl>
+            <FiltrPill aria-pressed={showCovers} onClick={()=>st.setPageMeta("prameny",{showCovers: !showCovers})}>{showCovers ? L("Skrýt obálky","Hide covers") : L("Ukázat obálky","Show covers")}</FiltrPill>
             <FiltrPill on={selecting} onClick={() => selecting ? exitSelectC() : setSelecting(true)}>{selecting ? L("Zrušit výběr", "Cancel selection") : L("☑ Vybrat", "☑ Select")}</FiltrPill>
             {RecentEntries && !selecting && <RecentEntries items={live} kind="content" onOpen={setSel} inFilters />}
           </div>
@@ -526,10 +531,10 @@ export function createSourcesUI(deps) {
         <div ref={listRefC} className="tm-scroll tm-dnolist" style={{ marginTop: 6, maxHeight: "min(620px, calc(62 * var(--tm-vh)))", overflowY: "auto", border: `1px solid ${holdingC ? t.accent : t.borderSoft}`, borderRadius: 20, padding: "4px 10px 10px", transition: "border-color .15s ease" }}>
           <div>
             {vw === "rows" && shown.map((e, i) => (
-              <ContentRow key={e.id} e={e} cols={cols} last={i === shown.length - 1} onOpen={setSel} noDrag={noDragC} selecting={selecting} selected={selIds.includes(e.id)} onToggleSel={toggleSelC} holdManaged />
+              <ContentRow showCovers={showCovers} key={e.id} e={e} cols={cols} last={i === shown.length - 1} onOpen={setSel} noDrag={noDragC} selecting={selecting} selected={selIds.includes(e.id)} onToggleSel={toggleSelC} holdManaged />
             ))}
             {vw === shelfView.k && shown.length > 0 && (
-              <SourceShelf entries={shown} selecting={selecting} selectedIds={selIds} onOpen={setSel} onSelect={toggleSelC} />
+              <SourceShelf entries={shown} showCovers={showCovers} selecting={selecting} selectedIds={selIds} onOpen={setSel} onSelect={toggleSelC} />
             )}
             {vw !== "rows" && vw !== shelfView.k && shown.length > 0 && (
               <RoomView view={vw} items={shown.map(cItem)} selecting={selecting} selIds={selIds} onToggleSel={toggleSelC} onOpen={setSel} />
@@ -585,7 +590,7 @@ export function createSourcesUI(deps) {
 
         {sel && (
           <CenterSheet center title={((sourcesOf(st).find((x) => x.id === sel) || {}).title) || L("Titul", "Title")} onClose={() => setSel(null)}>
-            <ContentDetail id={sel} onStudy={()=>{setStudy(true);setFull(sel);setSel(null);}} onClose={() => setSel(null)} onExpand={() => { setFull(sel); setSel(null); }} />
+            <ContentDetail showCovers={showCovers} id={sel} onStudy={()=>{setStudy(true);setFull(sel);setSel(null);}} onClose={() => setSel(null)} onExpand={() => { setFull(sel); setSel(null); }} />
           </CenterSheet>
         )}
       </>

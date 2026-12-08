@@ -74,7 +74,7 @@ function FacetPanel({ t, field, values, onChange }) {
   </div>;
 }
 
-export function ExerciseLibraryFilters({ t, filters, onChange, onClear, extraFilterCount = 0, sort = 'recommended', onSort, count, hiddenCount = 0, muscleOptions = [], levelOptions = [], allowCustomOrder = false, autoFocus = false, view = 'grid', onViewChange, renderBodyMap, renderMovementIllustration }) {
+export function ExerciseLibraryFilters({ t, filters, onChange, onClear, extraFilterCount = 0, sort = 'recommended', onSort, count, hiddenCount = 0, muscleOptions = [], levelOptions = [], allowCustomOrder = false, autoFocus = false, view = 'grid', onViewChange, renderBodyMap, renderMovementIllustration, children }) {
   const [expanded, setExpanded] = useState(null);
   const [more, setMore] = useState(false);
   const [searchOpen, setSearchOpen] = useState(autoFocus || !!filters?.q);
@@ -108,6 +108,7 @@ export function ExerciseLibraryFilters({ t, filters, onChange, onClear, extraFil
         { v: 'recent', label: L('Nedávno vybírané', 'Recently selected') },
         ...(allowCustomOrder ? [{ v: 'custom', label: L('Vlastní pořadí', 'Your own order') }] : []),
       ]} />}
+      {children}
       {onViewChange && <div role="group" aria-label={L('Zobrazení cviků', 'Exercise view')} style={{ display: 'flex', marginLeft: 'auto', gap: 2 }}>
         {[['grid', 'view-cards', L('Karty cviků', 'Exercise cards')], ['list', 'view-rows', L('Cviky v řádcích', 'Exercise list')]].map(([mode, icon, label]) => <button key={mode} type="button" data-tm-surface="control" data-tm-surface-active={view === mode ? "true" : undefined} aria-label={label} title={label} aria-pressed={view === mode} onClick={() => onViewChange(mode)} style={{ ...control(t), width: 44, padding: 0, borderColor: 'transparent', color: view === mode ? t.heading : t.textMuted, background: view === mode ? t.activeNav : 'transparent', display: 'grid', placeItems: 'center' }}><TmIcon id={icon} size={20} /></button>)}
       </div>}

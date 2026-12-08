@@ -40,7 +40,7 @@ export function landscapeDefinition(night = false) {
       : { text: linen, textSec: pale, kicker: pale, icon: pale, muted: pale,
           accent: linen, activeBg: ink, hairline: ink, border: pale },
     frame: { outer: night ? muted : pale, inner: surface, rail: action, highlight: action },
-    themeColor: bg,
+    themeColor: ink,
     chrome: { frameGrammar: night ? "landscape-ash" : "landscape-paper", radius: 8,
       density: "restrained", frameTargets: ["sheet", "panel", "dock"] },
   };

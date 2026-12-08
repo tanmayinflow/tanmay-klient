@@ -399,37 +399,6 @@ export function createCompassUI(deps) {
     </fieldset>;
   }
 
-  function LandscapeLines() {
-    const lines = React.useRef(null);
-    React.useLayoutEffect(() => {
-      const svg = lines.current;
-      const ratings = svg.parentElement;
-      const detail = ratings.closest(".tm-area-detail");
-      if (!detail) return;
-      const sheet = detail.closest(".tm-cs");
-      const surface = sheet || detail;
-      const progress = detail.querySelector(".tm-area-goal-progress");
-      function fit() {
-        const edge = surface.getBoundingClientRect();
-        const row = ratings.getBoundingClientRect();
-        if (!row.height || !edge.width) return;
-        const scale = edge.width / surface.offsetWidth;
-        const inset = (edge.right - row.right) / scale - (surface.offsetWidth - surface.clientWidth - surface.clientLeft);
-        svg.style.right = -inset + "px";
-        svg.style.width = surface.clientWidth * .48 + "px";
-        svg.style.height = ((row.bottom - progress.getBoundingClientRect().bottom) / scale - 30) + "px";
-      }
-      fit();
-      const observer = new ResizeObserver(fit);
-      [surface, detail, ratings, detail.querySelector(".tm-area-heading"), sheet?.firstElementChild]
-        .filter(Boolean).forEach(element => observer.observe(element));
-      return () => observer.disconnect();
-    }, []);
-    return <svg ref={lines} className="tm-area-rating-lines" viewBox="0 0 240 300" preserveAspectRatio="none" fill="none" aria-hidden="true" focusable="false">
-      <image href="/media/landscape/copper-line.png" width="1" height="1" preserveAspectRatio="none" transform="matrix(246 307 -67 42 30 -22)" />
-    </svg>;
-  }
-
   function AreaWeekEditor({ name, value, date }) {
     const { t } = useT();
     const st = useStore();
@@ -453,7 +422,6 @@ export function createCompassUI(deps) {
         <AreaScore label={L("Jak moc mi na této krajině záleží?", "How much does this landscape matter to me?")} hint={L("1 málo · 5 velmi", "1 a little · 5 a lot")} value={draft.dulezitost} onChange={n => change({ dulezitost: n })} color={t.accentInk || t.accent} />
         <AreaScore label={L("Kolik prostoru jsem jí tento týden dal?", "How much room did I give it this week?")} hint={L("1 téměř žádný · 5 tolik, kolik jsem potřeboval", "1 almost none · 5 as much as I needed")} value={draft.zit} onChange={n => change({ zit: n })} color={t.accentInk || t.accent} />
       </div>
-        <LandscapeLines />
       </div>
       {complete && <p style={{ margin: "12px 0", fontFamily: "var(--tm-font-body)", fontSize: 12, lineHeight: 1.6, color: t.textSec }}>{gap > 0 ? L("Záleží ti na tom víc, než kolik prostoru to dostalo. Co můžeš příští týden udělat jinak?", "It matters more than the room it received. What could you do differently next week?") : gap < 0 ? L("Dostal se sem větší díl tvé pozornosti. Chceš ho tu nechat i příští týden?", "This received a larger share of your attention. Do you want to keep that next week?") : L("Důležitost a praxe jsou teď v rovnováze. Co ti pomáhá ji držet?", "Importance and practice are in balance. What helps you keep it that way?")}</p>}
       <label style={{ display: "block", marginTop: 12, fontFamily: "var(--tm-font-body)", fontSize: 12, color: t.textSec }}>{L("Jeden krok na příští týden", "One step for next week")} <span style={{ color: t.textMuted }}>({L("nepovinné", "optional")})</span>
@@ -930,8 +898,8 @@ export function createCompassUI(deps) {
     const todayNames = (st.getDay(todayISO()).tasks || []).map((x) => x.text);
     return (
       <>
-        <PageTitle icon={<span style={{ color: t.sand, display: "inline-flex" }}><TmIcKompas size={40} /></span>} pageKey="kompas" kicker={L("Orientace", "Orientation")}>{L("Kompas", "Compass")}</PageTitle>
-        <p className="tm-prose" style={pProse(t)}>{L("Dnešní krok. Širší směr. Celá krajina.", "Today's step. The wider direction. The whole landscape.")}</p>
+        <PageTitle icon={<span style={{ color: t.sand, display: "inline-flex" }}><TmIcKompas size={40} /></span>} pageKey="kompas" kicker={L("Orientace", "Orientation")}
+          caption={L("Dnešní krok. Širší směr. Celá krajina.", "Today's step. The wider direction. The whole landscape.")} captionStyle={pProse(t)}>{L("Kompas", "Compass")}</PageTitle>
         <Divider className="tm-compass-divider" />
         <Eyebrow><span data-guide="kompas.direction">{L("Dnešní krok", "Today's step")}</span></Eyebrow>
         <div style={twoCol}>
