@@ -1,0 +1,12 @@
+.tm-source-audio { display:grid; gap:.65rem; min-width:0; }
+.tm-source-audio audio { width:100%; min-width:0; height:44px; }
+.tm-source-audio-tools, .wm-page-nav { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; }
+.tm-source-audio button, .tm-source-audio select, .tm-source-audio input, .wm-page-nav button { background:transparent; color:inherit; border:1px solid currentColor; border-color:color-mix(in srgb,currentColor 25%,transparent); border-radius:8px; min-height:40px; padding:.3rem .65rem; font:inherit; }
+.tm-source-audio input { min-width:0; max-width:100%; }
+.tm-source-audio button:not(:disabled), .tm-source-audio summary, .wm-page-nav button:not(:disabled) { cursor:pointer; }
+.tm-source-audio summary { padding:.55rem 0; }
+.tm-source-audio ol { padding-inline-start:1.65rem; }
+.tm-source-audio li button { text-align:start; border:0; }
+.tm-source-audio [aria-current="true"] { font-weight:700; }
+.tm-source-audio :disabled, .wm-page-nav :disabled { opacity:.5; }
+.wm-page-nav { justify-content:space-between; margin-bottom:1rem; }

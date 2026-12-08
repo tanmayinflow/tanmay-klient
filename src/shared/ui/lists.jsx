@@ -154,10 +154,10 @@ export function createListUI(deps) {
     return <span style={{ width: "100%", fontFamily: "var(--tm-font-tag)", textTransform: "uppercase", letterSpacing: "0.14em", fontSize: 12, lineHeight: 1.5, color: t.sage, margin: "2px 0 -2px" }}>{children}</span>;
   }
 
-  function FiltrPill({ on, onClick, children }) {
+  function FiltrPill({ on, onClick, children, "aria-pressed": pressed }) {
     const { t } = useT();
     return (
-      <button data-tm-surface="chip" data-tm-surface-active={on ? "true" : undefined} onClick={onClick} style={{ display: "inline-flex", alignItems: "center", minHeight: 34, background: on ? hexA(t.accent, 0.12) : "transparent", border: `1px solid ${on ? t.accent : t.borderSoft}`, borderRadius: 999, padding: "5px 13px", cursor: "pointer", color: on ? t.accent : t.textMuted, fontFamily: "var(--tm-font-body)", fontSize: 12 }}>{children}</button>
+      <button type="button" aria-pressed={pressed} data-tm-surface="chip" data-tm-surface-active={on ? "true" : undefined} onClick={onClick} style={{ display: "inline-flex", alignItems: "center", minHeight: 34, background: on ? hexA(t.accent, 0.12) : "transparent", border: `1px solid ${on ? t.accent : t.borderSoft}`, borderRadius: 999, padding: "5px 13px", cursor: "pointer", color: on ? t.accent : t.textMuted, fontFamily: "var(--tm-font-body)", fontSize: 12 }}>{children}</button>
     );
   }
 

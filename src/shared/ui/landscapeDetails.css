@@ -42,25 +42,6 @@
   transform: translateY(-5px);
 }
 
-.tm-area-rating-layout {
-  position: relative;
-}
-
-.tm-area-rating-lines {
-  position: absolute;
-  z-index: 3;
-  right: 0;
-  bottom: 22px;
-  width: 55%;
-  height: 100%;
-
-
-  opacity: .27;
-  pointer-events: none;
-}
-
-
-
 [data-tm-calendar-head] [data-glass-tone],
 :is([data-appearance="landscape-day"], [data-appearance="landscape-night"]) [data-glass-tone] {
   --pane: var(--tm-mobile-glass-slate, #648390);
@@ -94,10 +75,5 @@
 
 html[data-appearance="landscape-night"] .tm-area-engraving,
 html[data-theme="dark"] .tm-area-engraving {
-  filter: brightness(0) invert(.83);
-}
-
-html[data-appearance="landscape-night"] .tm-area-rating-lines,
-html[data-theme="dark"] .tm-area-rating-lines {
   filter: brightness(0) invert(.83);
 }

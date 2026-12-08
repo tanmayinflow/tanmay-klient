@@ -12,6 +12,9 @@ import { TmIcon as FamilyIcon } from "./icons.jsx";
 // nemusí projít přes proměnnou zamrzlou v továrně.
 import React, { useState } from "react";
 
+// These rooms use their existing editable kicker as the chapter's only motto.
+const KICKER_MOTTO_ROOMS = new Set(["trenink", "zapisnik", "prameny", "hospodareni", "socsite", "klienti"]);
+
 export function createAtoms(deps) {
   const {
     useT, useStore, L,
@@ -64,18 +67,21 @@ export function createAtoms(deps) {
     );
   }
 
-  function PageTitle({ icon, children, kicker, pageKey, artKey, right, onKicker, guide, titleEditable=true }) {
+  function PageTitle({ icon, children, kicker, caption, captionStyle, pageKey, artKey, right, onKicker, guide, titleEditable=true }) {
     const { t } = useT();
     const st = useStore();
     const meta = pageKey ? st.pageMetaOf(pageKey) : {};
     const title = meta.title || children;
     const kick = meta.kicker || kicker;
+    const room = artKey || pageKey || "other";
+    const captionSource = caption ? "intro" : kick && KICKER_MOTTO_ROOMS.has(room) ? "kicker" : undefined;
     const editable = pageKey && st.editMode;
     const h1Style = { fontFamily: "var(--tm-font-display)", fontWeight: 300, fontSize: "clamp(36px, 11vw, 46px)", lineHeight: 1.1, color: t.heading, margin: 0, display: "flex", alignItems: "center", gap: 14, minWidth: 0 };
     const titleStyle = right ? { ...h1Style, minWidth: 0 } : h1Style;
     const iconNode = icon && <span className="tm-page-icon">{typeof icon === "string" ? <span style={{ fontSize: 48 }}>{icon}</span> : React.isValidElement(icon) && typeof icon.type !== "string" ? React.cloneElement(icon, { size: 48 }) : icon}</span>;
     return (
-      <div className="tm-page-title" data-guide={guide || (pageKey ? `${pageKey}.overview` : undefined)} data-art-room={artKey || pageKey || "other"}>
+      <>
+      <div className="tm-page-title" data-guide={guide || (pageKey ? `${pageKey}.overview` : undefined)} data-art-room={room} data-room-caption={captionSource}>
         <div style={{ marginBottom: 8 }}>
           {editable
             ? <div style={{ marginBottom: 14 }}><BufferedInput value={kick || ""} onCommit={(v) => st.setPageMeta(pageKey, { kicker: v })} placeholder="kicker…" style={{ fontFamily: "var(--tm-font-tag)", textTransform: "uppercase", letterSpacing: "0.22em", fontSize: 12, lineHeight: 1.5, color: t.accentInk || t.accent, borderBottom: `1px solid transparent` }} /></div>
@@ -90,7 +96,10 @@ export function createAtoms(deps) {
             {right && <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 2, flexShrink: 0 }}>{right}</span>}
           </h1>
         </div>
+        {caption && <p className="tm-room-caption" style={{display:"none"}}>{caption}</p>}
       </div>
+      {caption && captionStyle && <p className="tm-prose tm-room-caption-below" style={captionStyle}>{caption}</p>}
+      </>
     );
   }
 
@@ -102,11 +111,11 @@ export function createAtoms(deps) {
   }
 
 
-  function Tag({ label, color = "default", wrap = false }) {
+  function Tag({ label, color = "default", wrap = false, status }) {
     const { tags } = useT();
     const c = tags[color] || tags.default;
     return (
-      <span style={{ fontFamily: "var(--tm-font-tag)", textTransform: "uppercase", letterSpacing: "0.1em", fontSize: 12, fontWeight: 600, padding: "3px 8px", borderRadius: "var(--tm-r-tag)", background: c.bg, color: c.fg, marginRight: 6, whiteSpace: wrap ? "normal" : "nowrap", ...(wrap ? { maxWidth: "calc(100% - 6px)", minWidth: 0, overflowWrap: "anywhere", boxSizing: "border-box" } : {}) }}>
+      <span data-status={status} style={{ fontFamily: "var(--tm-font-tag)", textTransform: "uppercase", letterSpacing: "0.1em", fontSize: 12, fontWeight: 600, padding: "3px 8px", borderRadius: "var(--tm-r-tag)", background: c.bg, color: c.fg, marginRight: 6, whiteSpace: wrap ? "normal" : "nowrap", ...(wrap ? { maxWidth: "calc(100% - 6px)", minWidth: 0, overflowWrap: "anywhere", boxSizing: "border-box" } : {}) }}>
         {label==='Umění'?L('Umění','Art'):label}
       </span>
     );
