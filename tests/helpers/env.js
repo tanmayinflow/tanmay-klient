@@ -52,7 +52,7 @@ export function makeD1() {
           db.exec("COMMIT");
           return out;
         } catch (e) {
-          try { db.exec("ROLLBACK"); } catch (e2) {}
+          try { db.exec("ROLLBACK"); } catch {}
           throw e;
         }
       };
