@@ -1247,7 +1247,7 @@ function EntryForm({ tags, initial, onSave, onCancel }) {
         <button onClick={() => fileRef.current && fileRef.current.click()} disabled={busy} style={{ background: "transparent", border: `1px solid transparent`, borderRadius: 8, padding: "6px 12px", cursor: "pointer", color: t.inkSand, fontFamily: FONT_BODY, fontSize: 13, display: "inline-flex", alignItems: "center", gap: 7 }}>
           <ClipIcon size={13} />{busy ? L("Načítám…", "Loading…") : L("Přiložit soubor / obrázek", "Attach file / image")}
         </button>
-        {att.length > 0 && <span style={{ fontFamily: FONT_BODY, fontSize: 12, color: t.textMuted }}>{att.length} {L("příloh", "attachments")} · {fmtSize(att.reduce((s, a) => s + (a.size || 0), 0))}</span>}
+        {att.length > 0 && <span style={{ fontFamily: FONT_BODY, fontSize: 12, color: t.textMuted }}>{tmPocet(att.length, "příloha", "přílohy", "příloh", "attachment", "attachments")} · {fmtSize(att.reduce((s, a) => s + (a.size || 0), 0))}</span>}
       </div>
       <div style={{ display: "flex", gap: 8, marginTop: att.length ? 10 : 0 }}>
         <button onClick={() => { if (title.trim() || text.trim() || att.length) onSave({ title: title.trim() || L("(bez názvu)", "(untitled)"), tag: selTags[0] || "", tags: selTags, text: text.trim(), att }); }} style={{ background: t.accent, color: t.onAccent, border: "none", borderRadius: 8, padding: "8px 16px", cursor: "pointer", fontFamily: FONT_BODY, fontSize: 13, fontWeight: 500 }}>{L("Uložit", "Save")}</button>
@@ -4784,10 +4784,10 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
       </div>
       {(focused || zen) && stats.w > 0 && (
         <div style={{ marginTop: 6, display: "flex", gap: 10, alignItems: "center", fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.13em", fontSize: 12, color: t.textMuted, opacity: 0.85 }}>
-          <span>{stats.w} {L("slov", "words")}</span>
+          <span>{tmPocet(stats.w, "slovo", "slova", "slov", "word", "words")}</span>
           <span style={{ width: 1, height: 9, background: t.borderSoft }} />
           <span>{L("čtení ~", "read ~")}{stats.min} min</span>
-          {zen && <><span style={{ width: 1, height: 9, background: t.borderSoft }} /><span>{stats.c} {L("znaků", "chars")}</span></>}
+          {zen && <><span style={{ width: 1, height: 9, background: t.borderSoft }} /><span>{tmPocet(stats.c, "znak", "znaky", "znaků", "char", "chars")}</span></>}
         </div>
       )}
       {!zamek && sl && createPortal(
@@ -5511,7 +5511,7 @@ function PageNotebook({ koren, korenNazev }) {
           {sel.length > 0 && <button onClick={kopirujVybrane} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "transparent", border: `1px solid ${t.border}`, borderRadius: 8, minHeight: 32, padding: "6px 12px", cursor: "pointer", color: t.textSec, fontFamily: FONT_BODY, fontSize: 13 }}><span style={{ color: t.sand, display: "inline-flex" }}><TmIcKopie size={14} /></span>{L("Kopie", "Copy")}</button>}
           {sel.length > 0 && <button onClick={() => setTreeOpen("move")} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "transparent", border: `1px solid ${t.border}`, borderRadius: 8, minHeight: 32, padding: "6px 12px", cursor: "pointer", color: t.textSec, fontFamily: FONT_BODY, fontSize: 13 }}><span style={{ color: t.sand, display: "inline-flex" }}><TmIcSlozka size={14} /></span>{L("Do složky", "To folder")}</button>}
           {sel.length > 0 && <Select small value={moveTag} onChange={bulkMove} placeholder={L("Štítek…", "Tag…")} style={{ maxWidth: 140, width: 140 }} options={tags.map(([n]) => ({v:n,label:LV(n)}))} />}
-          {sel.length > 0 && <button onClick={() => st.ask(L(`Přesunout ${sel.length} poznámek do koše?`, `Move ${sel.length} notes to trash?`), bulkTrash)} style={{ background: "transparent", border: `1px solid ${t.border}`, borderRadius: 8, minHeight: 32, padding: "6px 14px", cursor: "pointer", color: t.textMuted, fontFamily: FONT_BODY, fontSize: 13 }}>{L("Do koše", "To trash")}</button>}
+          {sel.length > 0 && <button onClick={() => st.ask(L(`Přesunout ${tmPocet(sel.length, "poznámku", "poznámky", "poznámek", "note", "notes")} do koše?`, `Move ${tmPocet(sel.length, "poznámku", "poznámky", "poznámek", "note", "notes")} to trash?`), bulkTrash)} style={{ background: "transparent", border: `1px solid ${t.border}`, borderRadius: 8, minHeight: 32, padding: "6px 14px", cursor: "pointer", color: t.textMuted, fontFamily: FONT_BODY, fontSize: 13 }}>{L("Do koše", "To trash")}</button>}
           <button onClick={exitSelect} title={L("Zrušit výběr", "Cancel selection")} style={{ background: "transparent", border: "none", cursor: "pointer", color: t.textMuted, fontSize: 15, width: 30, height: 32 }}><FamilyIcon id="close" size={16} style={{ display: "inline-block", verticalAlign: "middle" }} /></button>
         </div>
       )}
@@ -5873,7 +5873,7 @@ function PageJournal() {
                   <span style={{ transition: "transform .18s ease", transform: openM ? "rotate(90deg)" : "none", color: t.sage, display: "inline-flex" }}><TmIcChev size={14} /></span>
                   {monthLabel(ym)}
                   <span style={{ flex: 1, height: 1, background: t.borderSoft }} />
-                  {!openM && <span style={{ fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.1em", fontSize: 12, color: t.textMuted }}>{all.filter((x) => (x.date || "").slice(0, 7) === ym).length} {L("zápisků", "entries")}</span>}
+                  {!openM && <span style={{ fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.1em", fontSize: 12, color: t.textMuted }}>{tmPocet(all.filter((x) => (x.date || "").slice(0, 7) === ym).length, "zápisek", "zápisky", "zápisků", "entry", "entries")}</span>}
                 </button>
               );
             }
@@ -5896,7 +5896,7 @@ function PageJournal() {
           {sel.length > 0 && <ExportBtn label={L("Sdílet", "Share")} pocet={sel.length} jmeno={L("denik-vyber", "journal-selection")} docs={() => all.filter((e) => sel.includes(e.id)).map((e) => tmDocZapisu(e, "journal"))} />}
           {sel.length > 0 && <button onClick={jKopie} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "transparent", border: `1px solid ${t.border}`, borderRadius: 8, minHeight: 32, padding: "6px 12px", cursor: "pointer", color: t.textSec, fontFamily: FONT_BODY, fontSize: 13 }}><span style={{ color: t.sand, display: "inline-flex" }}><TmIcKopie size={14} /></span>{L("Kopie", "Copy")}</button>}
           {sel.length > 0 && <Select small value="" onChange={jBulkTag} placeholder={L("Štítek…", "Tag…")} style={{ maxWidth: 150, width: 150 }} options={tags.map(([n]) => n)} />}
-          {sel.length > 0 && <button onClick={() => st.ask(L(`Přesunout ${sel.length} zápisků do koše?`, `Move ${sel.length} entries to trash?`), jBulkTrash)} style={{ background: "transparent", border: `1px solid ${t.border}`, borderRadius: 8, minHeight: 32, padding: "6px 14px", cursor: "pointer", color: t.textMuted, fontFamily: FONT_BODY, fontSize: 13 }}>{L("Do koše", "To trash")}</button>}
+          {sel.length > 0 && <button onClick={() => st.ask(L(`Přesunout ${tmPocet(sel.length, "zápisek", "zápisky", "zápisků", "entry", "entries")} do koše?`, `Move ${tmPocet(sel.length, "zápisek", "zápisky", "zápisků", "entry", "entries")} to trash?`), jBulkTrash)} style={{ background: "transparent", border: `1px solid ${t.border}`, borderRadius: 8, minHeight: 32, padding: "6px 14px", cursor: "pointer", color: t.textMuted, fontFamily: FONT_BODY, fontSize: 13 }}>{L("Do koše", "To trash")}</button>}
           <button onClick={exitSelect} title={L("Zrušit výběr", "Cancel selection")} style={{ background: "transparent", border: "none", cursor: "pointer", color: t.textMuted, fontSize: 15, width: 30, height: 32 }}><FamilyIcon id="close" size={16} style={{ display: "inline-block", verticalAlign: "middle" }} /></button>
         </div>
       )}
@@ -8968,7 +8968,7 @@ function TmClockSummary({ result, name, onSave, onClose }) {
       <div style={{ fontFamily: FONT_DISPLAY, fontWeight: 300, fontSize: 30, color: t.heading }}>{L("Hotovo", "Done")}</div>
       <div style={{ fontFamily: FONT_DISPLAY, fontSize: 22, color: t.sand }}>{name}</div>
       <div style={{ fontFamily: FONT_DISPLAY, fontVariantNumeric: "tabular-nums", fontSize: 44, color: t.heading }}>{tmFmt(result ? result.elapsed : 0)}</div>
-      {result && result.rounds ? <div style={{ fontFamily: FONT_BODY, fontSize: 14, color: t.textSec }}>{result.rounds} {L("kol", "rounds")}</div> : null}
+      {result && result.rounds ? <div style={{ fontFamily: FONT_BODY, fontSize: 14, color: t.textSec }}>{tmPocet(result.rounds, "kolo", "kola", "kol", "round", "rounds")}</div> : null}
       <TEffort value={eff} onChange={setEff} />
       <InlineText value={note} placeholder={L("poznámka…", "a note…")} onSave={setNote} />
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center" }}>
@@ -11379,7 +11379,7 @@ function KBView() {
             <div style={{ fontFamily: FONT_DISPLAY, fontSize: 20, color: t.heading, lineHeight: 1.25 }}>{L(d.cz, d.en)}</div>
             <div style={{ fontFamily: FONT_DISPLAY, fontStyle: "italic", fontSize: 15, color: t.sand, marginBottom: 8 }}>— {L(d.subcz, d.suben)}</div>
             <div style={{ fontFamily: FONT_BODY, fontSize: 12.5, color: t.textMuted, lineHeight: 1.6 }}>{L(d.desccz, d.descen)}</div>
-            <div style={{ fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.1em", fontSize: 10.5, color: t.sage, marginTop: 11 }}>{d.chapters.length} {L("kapitol", "chapters")} · {d.tag}</div>
+            <div style={{ fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.1em", fontSize: 10.5, color: t.sage, marginTop: 11 }}>{tmPocet(d.chapters.length, "kapitola", "kapitoly", "kapitol", "chapter", "chapters")} · {d.tag}</div>
           </button>
         ))}
         <div style={{ border: `1px solid transparent`, borderRadius: 12, padding: "16px 18px", display: "flex", alignItems: "center", justifyContent: "center", minHeight: 120 }}>
@@ -11412,7 +11412,7 @@ function KBPlanCard({ p, t, klienti, onOpen, onDelete, onSchedule, rec }) {
           <div style={{ flex: 1 }}><ProgressBar value={total ? done / total : 0} /></div>
           <span style={{ fontFamily: FONT_BODY, fontSize: 11.5, color: t.textMuted, whiteSpace: "nowrap" }}>{done}/{total}</span>
         </div>
-        <div style={{ fontFamily: FONT_BODY, fontSize: 11, color: t.textMuted, marginTop: 7 }}>{weeks ? weeks + " " + L("týdnů", "weeks") + " · " : ""}{total} {L("tréninků", "sessions")}{nextS ? <span style={{ color: t.sand }}> · {L("další", "next")} {fmtCZ(nextS.date)}</span> : null}</div>
+        <div style={{ fontFamily: FONT_BODY, fontSize: 11, color: t.textMuted, marginTop: 7 }}>{weeks ? weeks + " " + L("týdnů", "weeks") + " · " : ""}{tmPocet(total, "trénink", "tréninky", "tréninků", "session", "sessions")}{nextS ? <span style={{ color: t.sand }}> · {L("další", "next")} {fmtCZ(nextS.date)}</span> : null}</div>
       </button>
       {total > 0 && onSchedule && (
         <button onClick={() => onSchedule(p.id)} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 7, background: dated ? "transparent" : t.activeNav, border: "none", borderTop: `1px solid ${t.borderSoft}`, cursor: "pointer", color: t.accent, fontFamily: FONT_BODY, fontSize: 12.5, padding: "9px 14px" }}>
@@ -12130,7 +12130,7 @@ function TvClientHistory({ onRun }) {
                 <span style={{ fontFamily: FONT_TAG, fontSize: 10.5, color: t.textMuted }}>{s.date}</span>
               </span>
               <span style={{ display: "block", fontFamily: FONT_TAG, fontSize: 10.5, letterSpacing: "0.08em", color: t.textMuted, marginTop: 3 }}>
-                {c.completed} {L("sérií", "sets")}{s.effort ? " · " + s.effort + " %" : ""}
+                {tmPocet(c.completed, "série", "série", "sérií", "set", "sets")}{s.effort ? " · " + s.effort + " %" : ""}
               </span>
             </button>
           );

@@ -335,3 +335,11 @@ test("nástroje na psaní nejsou v závislostech nasazení", () => {
   }
   assert.match(pkg.scripts["browser:setup"], /--no-save/);
 });
+
+test("za číslem nestojí jeden pevný český tvar", () => {
+  // 1 trénink, 2 tréninky, 5 tréninků. „{n} {L("tréninků", …)}" umí jen ten třetí;
+  // počty proto jdou přes tmPocet. Zlomky jako „3/4 sérií" jsou v pořádku.
+  const slova = "zápisků|poznámek|dnů|dní|příloh|slov|znaků|sérií|týdnů|tréninků|kol|cviků|pozic|ásan|kapitol|plánů|souborů";
+  const nalezeno = app.match(new RegExp('(?<![/\\w])\\{[^{}\\n]{1,110}\\} \\{L\\("(?:' + slova + ')"', "g")) || [];
+  assert.deepEqual(nalezeno, []);
+});
