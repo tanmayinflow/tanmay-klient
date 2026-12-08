@@ -12,6 +12,8 @@ export function tmPlain(s) {
     .replace(/^!gd\([^)]*\)$/gm, "")
     .replace(/^-{3,}$/gm, "")
     .replace(/^#{1,3}\s+/gm, "")
+    .replace(/^>>\s?/gm, "")
+    .replace(/^\?\?\s([^\n]+?)\s::\s[^\n]+$/gm, "$1")
     .replace(/^>\s?/gm, "")
     .replace(/^-\s\[[ xX]\]\s?/gm, "")
     .replace(/^\d{1,3}\.\s/gm, "")
