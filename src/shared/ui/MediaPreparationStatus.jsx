@@ -21,6 +21,6 @@ export function MediaPreparationStatus({ t, lang = 'cs', namespace }) {
     <div>{task.kind === 'audio' ? L('Připravuji zvuk do 15 MB…', 'Preparing audio to fit 15 MB…') : L('Připravuji obrázek do 2 MB…', 'Preparing image to fit 2 MB…')}</div>
     <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: t.textSec }}>{task.name}</div>
     {task.phase === 'encoding' && progress != null ? <progress aria-label={L('Průběh převodu', 'Conversion progress')} max={1} value={progress} style={{ width: '100%', accentColor: t.accent }}/> : <span style={{ color: t.textSec, fontSize: 12 }}>{L('Převod probíhá v tomto zařízení.', 'Conversion runs on this device.')}</span>}
-    {rows.length > 1 && <div>{L(`Zpracovávají se ${rows.length} soubory.`, `${rows.length} files are being prepared.`)}</div>}
+    {rows.length > 1 && <div>{L(rows.length < 5 ? `Zpracovávají se ${rows.length} soubory.` : `Zpracovává se ${rows.length} souborů.`, `${rows.length} files are being prepared.`)}</div>}
   </div>, document.body);
 }

@@ -221,7 +221,8 @@ export function loadEngine() {
   if (engine) return engine;
   const { src } = loadLibrary();
   const parts = ENGINE_DECLS.map((n) => sliceDecl(src, n));
-  const sandbox = { createAccessoryFocus,hasElbowHandAccessoryFocus,console, TextEncoder, JSON, Math, Date, Object, Array, Number, String, Set, Map,
+  // `tvar` je český tvar slova podle počtu; generátor ho bere ze sdíleného jazyka.
+  const sandbox = { tvar: (n, a, b, c) => (n === 1 ? a : n >= 2 && n <= 4 ? b : c), createAccessoryFocus,hasElbowHandAccessoryFocus,console, TextEncoder, JSON, Math, Date, Object, Array, Number, String, Set, Map,
     LANDING_AUDIT_CONTEXT, COMPLEX_TASK_AUDIT_CONTEXT, THROW_AUDIT_CONTEXT, BREATHING_AUDIT_CONTEXT, POSITION_HOLD_AUDIT_CONTEXT, ELBOW_HAND_AUDIT_CONTEXT, SHOULDER_AUDIT_CONTEXT, HIP_AUDIT_CONTEXT, LOWER_LEG_AUDIT_CONTEXT, LOCOMOTION_AUDIT_CONTEXT, TV: { LIBRARY_PARITY_META, landingEquipmentDecision,landingSelectionAllowed,landingPolicyFor, complexTaskEquipmentDecision, complexTaskSelectionAllowed, complexTaskPolicyFor, throwEquipmentDecision, throwSelectionAllowed, throwPolicyFor, breathingEquipmentDecision, breathingSelectionAllowed, breathingPolicyFor, positionHoldEquipmentDecision, positionHoldViewPolicyFor, positionHoldDeliveredViewPolicy, positionHoldPolicyFor, elbowHandEquipmentDecision, elbowHandViewPolicyFor, elbowHandPolicyFor, shoulderEquipmentDecision, hipEquipmentDecision, lowerLegEquipmentDecision, locomotionEquipmentDecision, TRAINING_V2_META, extensionFor } };
   vm.createContext(sandbox);
   // `const` at the top level of a script is lexically scoped, not a property of the

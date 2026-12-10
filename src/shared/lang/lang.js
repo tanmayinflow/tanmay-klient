@@ -24,6 +24,9 @@ export const detectLang = () => {
   } catch (e) { return "cs"; }
 };
 export const L = (cs, en) => (LANG === "cs" ? cs : en);
+// Čeština má u počtů tři tvary: 1 cíl, 2–4 cíle, 5 a víc cílů. Vrací jen slovo,
+// číslo k němu si píše volající. Nezávisí na jazyce rozhraní.
+export const tvar = (n, jeden, dva, pet) => (n === 1 ? jeden : n >= 2 && n <= 4 ? dva : pet);
 // Display-only translation of internal filter tokens (values stay Czech in state/logic)
 export const LV = (x) => ({ "Vše": L("Vše", "All"), "Umění":L("Umění","Art"), Status: L("Stav", "Status"), Area: L("Krajina", "Landscape"), Priority: L("Priorita", "Priority"), Completed: L("Hotové", "Completed"), Archiv: L("Archiv", "Archive") }[x] || x);
 // goal vocabulary · display layer only — stored keys stay English, nothing migrates

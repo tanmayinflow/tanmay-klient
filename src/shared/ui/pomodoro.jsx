@@ -4,6 +4,7 @@ import { TmIcon as FamilyIcon } from "./icons.jsx";
 import { useVrstva } from "./overlay.jsx";
 import { FONT_BODY, FONT_TAG, FONT_DISPLAY_EN as FONT_DISPLAY } from "./type.js";
 import { hexA } from "./color.js";
+import { tvar } from "../lang/lang.js";
 import { TM_SOUNDS, tmPlaySound, tmUnlockSound } from "./pomodoroSound.js";
 import { pomodoroPalette, pomodoroPickerPalette } from "./pomodoroPalette.js";
 import { createScreenWakeController } from "./screenWake.js";
@@ -307,7 +308,7 @@ function PomoOverview() {
           ))}
         </svg>
         <div style={{ flex: 1, minWidth: 180 }}>
-          <div style={{ fontFamily: FONT_DISPLAY, fontSize: 28, color: t.heading, marginBottom: 8 }}>{fmtH(total)}<span style={{ fontFamily: FONT_BODY, fontSize: 12, color: t.textMuted, marginLeft: 8 }}>{inPer.length} {L("bloků", "blocks")}</span></div>
+          <div style={{ fontFamily: FONT_DISPLAY, fontSize: 28, color: t.heading, marginBottom: 8 }}>{fmtH(total)}<span style={{ fontFamily: FONT_BODY, fontSize: 12, color: t.textMuted, marginLeft: 8 }}>{inPer.length} {L(tvar(inPer.length, "blok", "bloky", "bloků"), inPer.length === 1 ? "block" : "blocks")}</span></div>
           {byCat.length === 0 && <Prazdno kind="hotovo" plain compact fakt={L("V tomhle období zatím žádné soustředění.", "No focus in this period yet.")} />}
           {byCat.sort((a, b) => b.min - a.min).map((c) => (
             <div key={c.k} style={{ display: "flex", alignItems: "center", gap: 9, padding: "3px 0" }}>
@@ -381,7 +382,7 @@ function PomoOverview() {
           <div data-tm-surface="card" style={{ background: t.card, border: `1px solid ${t.borderSoft}`, borderRadius: 12, boxShadow: t.shadow, padding: "12px 14px" }}>
             <div style={{ display: "flex", gap: 18, flexWrap: "wrap", marginBottom: byCatAll.length ? 10 : 0 }}>
               <span><span style={{ fontFamily: FONT_DISPLAY, fontSize: 22, color: t.heading }}>{fmtH(allMin)}</span> <span style={{ fontFamily: FONT_BODY, fontSize: 12, color: t.textMuted }}>{L("soustředění", "of focus")}</span></span>
-              <span><span style={{ fontFamily: FONT_DISPLAY, fontSize: 22, color: t.heading }}>{log.length}</span> <span style={{ fontFamily: FONT_BODY, fontSize: 12, color: t.textMuted }}>{L("bloků", "blocks")}</span></span>
+              <span><span style={{ fontFamily: FONT_DISPLAY, fontSize: 22, color: t.heading }}>{log.length}</span> <span style={{ fontFamily: FONT_BODY, fontSize: 12, color: t.textMuted }}>{L(tvar(log.length, "blok", "bloky", "bloků"), log.length === 1 ? "block" : "blocks")}</span></span>
               <span><span style={{ fontFamily: FONT_DISPLAY, fontSize: 22, color: t.heading }}>{days}</span> <span style={{ fontFamily: FONT_BODY, fontSize: 12, color: t.textMuted }}>{L("dní", "days")}</span></span>
             </div>
             {byCatAll.map((c) => (

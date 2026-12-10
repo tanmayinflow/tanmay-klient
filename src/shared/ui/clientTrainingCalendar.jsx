@@ -4,6 +4,7 @@ import {todayISO} from "../product/practice.js";
 import {TmIcon} from "./icons.jsx";
 import {EmptyRoomArt} from "./states.jsx";
 import {FONT_BODY,FONT_TAG} from "./type.js";
+import { tvar } from "../lang/lang.js";
 
 export function ClientTrainingCalendar({t,lang,plans,templates,schedule,sessions,onStart,onRun,onPlan,resetKey=0}) {
   const L=(cs,en)=>lang==="en"?en:cs;
@@ -59,7 +60,7 @@ export function ClientTrainingCalendar({t,lang,plans,templates,schedule,sessions
     <div aria-live="polite" style={{padding:"24px 0 12px"}}>
       <h3 style={{fontFamily:"var(--tm-font-display)",fontWeight:400,fontSize:24,color:t.heading,margin:"0 0 12px"}}>{new Date(`${day}T12:00:00`).toLocaleDateString(lang==="en"?"en-GB":"cs-CZ",{weekday:"long",day:"numeric",month:"long"})}</h3>
       {daily.length?daily.map(row=><div key={row.id} style={{display:"flex",alignItems:"center",gap:14,padding:"14px 0",borderBottom:`1px solid ${t.borderSoft}`}}>
-        <div style={{flex:1,minWidth:0,fontFamily:FONT_BODY,color:t.heading}}>{L(row.record?.cz||row.template?.cz,row.record?.en||row.template?.en)||L("Trénink","Workout")}<span style={{display:"block",fontSize:12,color:t.textMuted,marginTop:4}}>{row.record?.state==="done"?L("Odtrénováno","Completed"):row.record?L("Rozcvičeno, můžeš pokračovat","In progress, ready to resume"):row.template?L(`${row.template.blocks?.length||0} cviků`,`${row.template.blocks?.length||0} exercises`):L("Zadání není dostupné. Obnov plán.","Prescription unavailable. Refresh your plan.")}</span></div>
+        <div style={{flex:1,minWidth:0,fontFamily:FONT_BODY,color:t.heading}}>{L(row.record?.cz||row.template?.cz,row.record?.en||row.template?.en)||L("Trénink","Workout")}<span style={{display:"block",fontSize:12,color:t.textMuted,marginTop:4}}>{row.record?.state==="done"?L("Odtrénováno","Completed"):row.record?L("Rozcvičeno, můžeš pokračovat","In progress, ready to resume"):row.template?L(`${row.template.blocks?.length||0} ${tvar(row.template.blocks?.length||0,"cvik","cviky","cviků")}`,`${row.template.blocks?.length||0} ${(row.template.blocks?.length||0)===1?"exercise":"exercises"}`):L("Zadání není dostupné. Obnov plán.","Prescription unavailable. Refresh your plan.")}</span></div>
         <button disabled={!row.record&&!row.template} style={{...quiet,opacity:!row.record&&!row.template ? .45:1}} onClick={()=>row.record?onRun(row.record.id):onStart(row)}>{row.record?.state==="done"?L("Otevřít","Open"):row.record?L("Pokračovat","Resume"):L("Začít","Begin")}</button>
       </div>):<div style={{textAlign:"center",padding:"12px 0"}}><EmptyRoomArt room="trenink" size={136} color={t.sand}/><p style={{fontFamily:FONT_BODY,color:t.textSec,fontSize:14,lineHeight:1.6}}>{L("Na tento den nemáš naplánovaný trénink. Dny jednotlivých lekcí si vybereš v Mém plánu.","No training is scheduled for this day. Choose dates for your sessions in My plan.")}</p></div>}
       <button onClick={onPlan} style={{...quiet,padding:0,display:"inline-flex",alignItems:"center",gap:6}}>{L("Můj plán","My plan")}<TmIcon id="forward" size={12}/></button>
