@@ -6,8 +6,8 @@ import { WEEKDAYS, weeklyDraft, weeklyPayload, weekSignature, validWeek, replace
 
 const DAYS = { 1: ["Pondělí", "Monday"], 2: ["Úterý", "Tuesday"], 3: ["Středa", "Wednesday"],
   4: ["Čtvrtek", "Thursday"], 5: ["Pátek", "Friday"], 6: ["Sobota", "Saturday"], 0: ["Neděle", "Sunday"] };
-const BODY = 'var(--tm-font-body, var(--ff-body, "DM Sans", sans-serif))';
-const DISPLAY = 'var(--tm-font-display, var(--ff-display, "EB Garamond", Georgia, serif))';
+const BODY = 'var(--tm-font-body, var(--tm-font-body, "DM Sans", sans-serif))';
+const DISPLAY = 'var(--tm-font-display, var(--tm-font-display, "EB Garamond", Georgia, serif))';
 const newKey = () => `weekly-${globalThis.crypto?.randomUUID?.() || Math.random().toString(36).slice(2)}`;
 
 // Mounted only by the coach shell. The existing owner-only availability route

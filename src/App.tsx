@@ -90,7 +90,7 @@ import { TogetherPage, TogetherIcon } from "./shared/ui/together.jsx";
 import { AppGuide } from "./shared/ui/appGuide.jsx";
 import { APP_GUIDE_VERSION } from "./shared/product/appGuide.js";
 import { GuideNavigationProvider, useGuideAction } from "./shared/ui/guideNavigation.jsx";
-import {createSettingsUI} from "./shared/ui/settingsControls.jsx";
+import {createSettingsUI,setButton,setHint} from "./shared/ui/settingsControls.jsx";
 import { NavigationSettings } from "./shared/ui/navigationSettings.jsx";
 import { PersonalSettingsBridge, PersonalSettingsSections } from "./shared/ui/personalSettings.jsx";
 import { trainingSourceMetadata } from "./shared/product/sourceMetadata.js";
@@ -8610,7 +8610,7 @@ const personalCalendar = createGoogleCalendar({role:"client",L,todayISO,BRAND,
   getAccount:()=>pomoAccountScope(clientAccount.getSnapshot(),ownerLoad()),
   canRequest:()=>["ready","checking"].includes(clientAccount.getSnapshot().status),
   verifyAccount:()=>clientAccount.verify()});
-const {SetSection,SetSwitch,SetChoice}=createSettingsUI({useT,L});
+const {SetSection,SetSwitch,SetChoice,SetSub,SetText,SetHint,SetHow,SetAction}=createSettingsUI({useT,L});
 const {CalAuto,CalSettings}=createCalendarUI({useT,useStore,L,getLang:()=>LANG,fmtCZ,engine:personalCalendar,SetSection,SetSwitch,SetChoice,PersonalSettingsSections});
 const PageHabit = createPracticePage({useT,L,PageTitle,practiceArtKey:"praxe-client",TmIcPraxe,TmPasPrahu,DayView,PraxeOverview,CenterSheet,pProse,SourceMorning:()=> <MorningSpells items={ANTI_DOOM_SPELLS} L={L}/>});
 
@@ -13574,7 +13574,6 @@ export default function App() {
      účtu jde do karantény spolu se zbytkem cizího úložiště, takže klient B
      nezdědí motiv klienta A. */
   const [appearance, setAppearance] = useState(() => readAppearance());
-  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [sysDark, setSysDark] = useState(() => systemPrefersDark());
   React.useEffect(() => watchSystemMode(setSysDark), []);
   const mode = appearanceMode(appearance, sysDark);
@@ -13596,7 +13595,7 @@ export default function App() {
   }, []);
   const otevriVzhled = React.useCallback(() => {
     setSetsOpen(true);
-    setAppearanceOpen(true);
+    setSettingsSection("appearance");
     setTimeout(() => {
       try {
         const el = document.getElementById("tm-vzhled");
@@ -13702,7 +13701,7 @@ export default function App() {
   };
   const [personalTarget,setPersonalTarget] = useState({});
   const [settingsSection,setSettingsSection] = useState(() =>
-    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("settings") === "ai" ? "ai" : ""
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("settings") === "ai" ? "account" : ""
   );
   const [setsOpen, setSetsOpen] = useState(() => settingsSection === "ai");
   const [slideDir, setSlideDir] = useState(null);
@@ -16186,7 +16185,7 @@ export default function App() {
               t<span style={{ position: "relative" }}>a<Bindu size={5} style={{ position: "absolute", top: 4, left: 3.5 }} /></span>nmay
             </span>
           </button>
-            <button className="tm-gear" onClick={() => { setMenuOpen(false); setAppearanceOpen(false); setSetsOpen(true); }} title={L("Nastavení", "Settings")} style={{ display: "none", alignItems: "center", justifyContent: "center", width: 36, height: 36, marginTop: -12, background: "transparent", border: "none", borderRadius: 10, color: t.navIcon, cursor: "pointer", flexShrink: 0 }}><TmIcNastaveni size={19} /></button>
+            <button className="tm-gear" onClick={() => { setMenuOpen(false); setSettingsSection(v => v === "appearance" ? "" : v); setSetsOpen(true); }} title={L("Nastavení", "Settings")} style={{ display: "none", alignItems: "center", justifyContent: "center", width: 36, height: 36, marginTop: -12, background: "transparent", border: "none", borderRadius: 10, color: t.navIcon, cursor: "pointer", flexShrink: 0 }}><TmIcNastaveni size={19} /></button>
           </div>
           {/* jedno pole pro celý dům · na počítači ⌘K, na telefonu tenhle řádek */}
           {/* Jeden rámeček, dvoje dveře: vlevo „najdi mi to“, vpravo „udělej
@@ -16238,7 +16237,7 @@ export default function App() {
                 kolečko v hlavičce panelu je schované za mobilním dotazem, takže
                 se na širokém okně nikdy neukázalo. Tady sedí vedle Průvodce,
                 kam patří: obojí je o aplikaci, ne o obsahu. */}
-            <button className="tm-nav-item tm-mhide" onClick={() => { setAppearanceOpen(false); setSetsOpen(true); }} title={L("Nastavení aplikace", "App settings")} style={{ width: "100%", textAlign: "left", display: "flex", alignItems: "center", gap: 10, minHeight: 40, padding: "8px", borderRadius: 9, border: "none", background: "transparent", cursor: "pointer", color: t.navTextSec, fontFamily: FONT_BODY, fontSize: 13 }}>
+            <button className="tm-nav-item tm-mhide" onClick={() => { setSettingsSection(v => v === "appearance" ? "" : v); setSetsOpen(true); }} title={L("Nastavení aplikace", "App settings")} style={{ width: "100%", textAlign: "left", display: "flex", alignItems: "center", gap: 10, minHeight: 40, padding: "8px", borderRadius: 9, border: "none", background: "transparent", cursor: "pointer", color: t.navTextSec, fontFamily: FONT_BODY, fontSize: 13 }}>
               <span style={{ width: 20, display: "inline-flex", justifyContent: "center", color: t.navIcon }}><TmIcNastaveni size={15} /></span>
               {L("Nastavení", "Settings")}
             </button>
@@ -16318,126 +16317,129 @@ export default function App() {
         <PersonalSettingsBridge onOpen={target=>{setPersonalTarget(target);setSettingsSection(({profile:"account",calendar:"calendar",sources:"version"})[target.section]||"account");setSetsOpen(true);}}/>
         {setsOpen && (
           <CenterSheet title={L("Nastavení", "Settings")} onClose={() => setSetsOpen(false)}>
+            {/* NASTAVENÍ · sedm sekcí, ve stejném pořadí a se stejnými slovy jako v osobní
+                aplikaci: Účet · Vzhled a jazyk · Stránky a navigace · Chování · Kalendář ·
+                Data a zálohy · O aplikaci. Každé nastavení je právě jednou. Obal dává
+                písmo domu všemu uvnitř, i tlačítku, které si žádné nenapsalo. */}
+            <div className="tm-settings" style={{ fontFamily: FONT_BODY }}>
+            <style>{`.tm-settings button,.tm-settings summary,.tm-settings input,.tm-settings select,.tm-settings textarea{font-family:inherit}`}</style>
             <button onClick={() => { setSetsOpen(false); go("memento"); }} title="memento mori" style={{ display: "flex", alignItems: "center", width: "100%", minHeight: 30, textAlign: "left", background: "transparent", border: "none", cursor: "pointer", padding: 0, fontFamily: FONT_BODY, fontSize: 13, color: t.textMuted, marginTop: -6, marginBottom: 10 }}>
               {fmtCZ(todayISO())} · ☾ {moonName(moonPhaseOf(todayISO()))}{(() => { const su = sunsetOf(todayISO()); return su ? ` · ${L("západ", "sunset")} ${su}` : ""; })()}
             </button>
             {[
               { ic: editMode ? "✎" : "●", lbl: editMode ? L("Editace zapnuta: klepni pro zamčení", "Editing on: tap to lock") : L("Zamčeno: klepni pro editaci", "Locked: tap to edit"), act: editMode, on: () => setEditMode((e) => !e) },
-              { ic: lang === "cs" ? "CZ" : "EN", lbl: L("Jazyk · čeština / angličtina", "Language · Czech / English"), on: toggleLang },
               { icn: TmIcSdileni, lbl: L("Sdílení s trenérem", "Sharing with your coach"), on: () => setPickerOpen(true) },
-              { ic: "?", lbl: L("Průvodce aplikací", "App guide"), on: () => { setSetsOpen(false); setGuideOpen(true); } },
             ].map((r, i) => (
-              <button key={i} className="tm-nav-item" onClick={r.on} style={{ width: "100%", textAlign: "left", display: "flex", alignItems: "center", gap: 12, background: r.act ? t.activeNav : "transparent", border: `1px solid ${r.act ? t.accent : "transparent"}`, borderRadius: 10, padding: "13px 12px", cursor: "pointer", color: r.act ? t.accent : t.text, fontFamily: FONT_BODY, fontSize: 14.5 }}>
-                <span style={{ width: 26, display: "inline-flex", justifyContent: "center", color: r.act ? t.accent : t.sand, fontFamily: FONT_TAG, fontSize: 13 }}>{r.icn ? React.createElement(r.icn, { size: 15 }) : r.ic}</span>
+              <button key={i} className="tm-nav-item" onClick={r.on} style={{ width: "100%", textAlign: "left", display: "flex", alignItems: "center", gap: 12, background: r.act ? t.activeNav : "transparent", border: `1px solid ${r.act ? t.accent : "transparent"}`, borderRadius: 10, padding: "13px 12px", cursor: "pointer", color: r.act ? t.accent : t.text, fontFamily: FONT_BODY, fontSize: 14 }}>
+                <span aria-hidden="true" style={{ width: 26, display: "inline-flex", justifyContent: "center", color: r.act ? t.accent : t.sand, fontFamily: FONT_TAG, fontSize: 13 }}>{r.icn ? React.createElement(r.icn, { size: 15 }) : r.ic}</span>
                 {r.lbl}
               </button>
             ))}
 
-            <SetSection title={L("Připojení AI", "AI connections")} id="ai" open={settingsSection==="ai"} onOpen={setSettingsSection}>
-              {member === true && ["ready", "checking"].includes(accountStatus) && clientAccount.isCurrent(ownerId) && ownerLoad() === ownerId
-                ? <AiConnectionsSettings key={ownerId} t={t} lang={lang} fetcher={clientFetch}/>
-                : <p role="status" style={{ fontFamily: FONT_BODY, color: t.textSec }}>{L("Pro správu připojení AI se připoj k internetu a přihlas se ke svému účtu.", "To manage AI connections, connect to the internet and sign in to your account.")}</p>}
-            </SetSection>
-            <SetSection title={L("Stránky a navigace","Pages and navigation")} id="rooms" open={settingsSection==="rooms"} onOpen={setSettingsSection}>
-              <NavigationSettings t={t} lang={lang} config={navConfig} icons={NAV_ICONS} keys={CLIENT_ROOMS} defaults={navDefaults} onChange={saveNavigation} enabled={isEnabled} onEnable={enableNavigationRoom} onOpen={k=>{setSetsOpen(false);go(k);}}/>
-            </SetSection>
-            <VzhledSekce
-              open={appearanceOpen} onToggle={() => setAppearanceOpen(v => !v)}
-              preset={appearance.preset}
-              signature={appearance.signature}
-              onPreset={setPreset}
-              onSignature={pouzitSignature}
-            />
-
-
-            <SetSection title={L("Čtení a psaní","Reading and writing")} id="reading" open={settingsSection==="reading"} onOpen={setSettingsSection}>
-              <TypographyChoice value={uiCfg().typography} onChange={typography=>setUiCfg({typography})} t={t} lang={lang}/>
-              <SetChoice label={L("Velikost textu","Text size")} value={String(readScale())} options={[{v:"0.92",label:"A−"},{v:"1",label:L("výchozí","default")},{v:"1.12",label:"A+"},{v:"1.28",label:"A++"}]} onChange={v=>setReadScale(+v)}/>
-              <SetSwitch label={L("Nechat displej svítit při soustředění", "Keep the screen awake during focus")} hint={L("Během časovače může displej zůstat rozsvícený. Úsporný režim nebo prohlížeč to mohou omezit.", "While the timer runs, the screen can stay on. Your browser or battery saver may limit this.")} on={uiCfg().wake !== false} onChange={wake => setUiCfg({ wake })} />
-              <SetSwitch label={L("Nechat displej svítit při čtení", "Keep the screen awake while reading")} hint={L("U otevřené poznámky, pramene a dokumentu. Ruční zamčení má přednost; úsporný režim může svícení omezit.", "For an open note, source or document. Manual locking takes priority; battery-saving mode may limit it.")} on={uiCfg().readingWake !== false} onChange={readingWake => setUiCfg({ readingWake })} />
-              <SetSwitch label={L("Kontrola pravopisu při psaní","Spell check while writing")} on={uiCfg().spell!==false} onChange={v=>setUiCfg({spell:v})}/>
-              <SetChoice label={L("Kam se otevírá dům","Which room opens first")} value={uiCfg().home||"praxe"} options={CLIENT_ROOMS.filter(k=>k!=="kos"&&isEnabled(k)&&!roomPlacement(navConfig,k,navDefaults).hidden).map(k=>({v:k,label:navigationLabel(k,lang)}))} onChange={home=>setUiCfg({home})}/>
-            </SetSection>
-            <SetSection title={L("Pohyb a dotyk","Motion and touch")} id="motion" open={settingsSection==="motion"} onOpen={setSettingsSection}>
-              <SetChoice label={L("Přechody","Transitions")} value={uiCfg().motion||"full"} options={[{v:"full",label:L("plné","full")},{v:"calm",label:L("tlumené","calm")},{v:"off",label:L("žádné","none")}]} onChange={motion=>setUiCfg({motion})}/>
-              <SetSwitch label={L("Přepínání stránek tahem", "Swipe between pages")} hint={L("Delší vodorovný tah. Při psaní, výběru textu nebo podržení se nepřepíná. Tlačítka fungují i po vypnutí.", "A longer horizontal swipe. Disabled while writing, selecting text or holding. Buttons remain available when off.")} on={uiCfg().swipeNavigation !== false} onChange={swipeNavigation => setUiCfg({ swipeNavigation })} />
-              <SetSwitch label={L("Odezva dotykem","Haptic response")} on={uiCfg().haptics!==false} onChange={haptics=>setUiCfg({haptics})}/>
-            </SetSection>
-            <SetSection title={L("Účet","Account")} id="account" open={settingsSection==="account"} onOpen={setSettingsSection}>
+            <SetSection title={L("Účet", "Account")} id="account" open={settingsSection==="account"} onOpen={setSettingsSection}>
               <div style={{ margin: "0 8px 18px", fontFamily: FONT_BODY, fontSize: 13, lineHeight: 1.6 }}>
                 <div style={{ color: t.textSec }}>{["ready", "membership"].includes(accountStatus) ? L("Přihlášený e-mail", "Signed-in email") : L("Poslední ověřený e-mail", "Last verified email")}</div>
                 <div data-testid="client-account-email" style={{ fontSize: 15, color: t.text, overflowWrap: "anywhere", margin: "3px 0 12px" }}>{accountEmail || L("E-mail se zatím nepodařilo ověřit.", "Your email has not been verified yet.")}</div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                  <button type="button" disabled={accountExitBusy} onClick={()=>leaveAccount(false)} style={{ ...tmButton(t), minHeight: 44 }}>{accountExitBusy ? L("Kontroluji uložení…", "Checking saved data…") : L("Odhlásit se", "Sign out")}</button>
-                  <button type="button" disabled={accountExitBusy} onClick={()=>leaveAccount(true)} style={{ ...tmButton(t), minHeight: 44 }}>{L("Přihlásit se jiným účtem", "Sign in with another account")}</button>
+                  <button type="button" disabled={accountExitBusy} onClick={()=>leaveAccount(false)} style={setButton(t)}>{accountExitBusy ? L("Kontroluji uložení…", "Checking saved data…") : L("Odhlásit se", "Sign out")}</button>
+                  <button type="button" disabled={accountExitBusy} onClick={()=>leaveAccount(true)} style={setButton(t)}>{L("Přihlásit se jiným účtem", "Sign in with another account")}</button>
                 </div>
                 <p style={{ color: t.textSec, margin: "10px 0 0" }}>{L("Odhlášení ukončí i ostatní přihlášení Tanmay v tomto prohlížeči. Tvoje uložené zápisy zůstanou zachované.", "Signing out also ends other Tanmay sessions in this browser. Your saved entries are preserved.")}</p>
                 {accountExitMessage && <div role="status" aria-live="polite" style={{ marginTop: 12 }}>
                   <p style={{ margin: "0 0 8px", color: t.accent }}>{accountExitMessage}</p>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <button type="button" onClick={()=>setSettingsSection("sync")} style={{ ...tmButton(t), minHeight: 44 }}>{L("Otevřít synchronizaci", "Open sync")}</button>
-                    <button type="button" onClick={()=>setSettingsSection("data")} style={{ ...tmButton(t), minHeight: 44 }}>{L("Data a zálohy", "Data and backups")}</button>
+                    <button type="button" onClick={()=>setSettingsSection("data")} style={setButton(t)}>{L("Data a zálohy", "Data and backups")}</button>
                   </div>
                 </div>}
               </div>
               <PersonalSettingsSections t={t} lang={lang} section="profile" togetherEnabled={isEnabled("spolu")}/>
-            </SetSection>
-            <CalSettings settingsId="calendar" open={settingsSection==="calendar"} onOpen={setSettingsSection} togetherEnabled={isEnabled("spolu")}/>
-            <SetSection title={L("Synchronizace", "Sync")} id="sync" open={settingsSection==="sync"} onOpen={setSettingsSection}>
-              <p role="status" aria-live="polite" style={{ fontFamily: FONT_BODY, fontSize: 13, color: t.textSec, margin: "2px 8px 12px", lineHeight: 1.6 }}>{syncStatusText}</p>
-              {docBytes > 0 && <p style={{ fontFamily: FONT_BODY, fontSize: 12, color: docBytes > docLimit * 0.85 ? t.danger : t.textSec, margin: "0 8px 12px", lineHeight: 1.5 }}>
+              <SetSub>{L("Synchronizace", "Sync")}</SetSub>
+              <SetText role="status">{syncStatusText}</SetText>
+              {docBytes > 0 && <p style={{ ...setHint(t), color: docBytes > docLimit * 0.85 ? t.danger : t.textMuted }}>
                 {L("Dokument ", "Document ")}{(docBytes / 1000000).toFixed(2)} / {(docLimit / 1000000).toFixed(2)} MB
                 {docBytes > docLimit * 0.85 ? L(". Blíží se limit úložiště.", ". The storage limit is close.") : ""}
               </p>}
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "0 8px 8px" }}>
                 {(accountStatus==="sign-in" || accountStatus==="changed" || syncErr?.druh===SYNC_PRIHLASENI)
-                  ? <button onClick={()=>window.location.reload()} style={{ ...tmButton(t), minHeight: 44 }}>{L("Načíst znovu a přihlásit", "Reload and sign in")}</button>
+                  ? <button onClick={()=>window.location.reload()} style={setButton(t, true)}>{L("Načíst znovu a přihlásit", "Reload and sign in")}</button>
                   : <button disabled={manualSyncBusy || !!conflict || !ownerId || member!==true || (!!syncErr && !syncLzeZkusitZnovu(syncErr.druh))}
-                    onClick={manualSync} style={{ ...tmButton(t), minHeight: 44, opacity: manualSyncBusy || conflict ? 0.55 : 1 }}>
+                    onClick={manualSync} style={{ ...setButton(t), opacity: manualSyncBusy || conflict ? 0.55 : 1 }}>
                     {manualSyncBusy ? L("Odesílám…", "Sending…") : L("Odeslat teď", "Send now")}
                   </button>}
-                {conflict && <button onClick={()=>setSetsOpen(false)} style={{ ...tmButton(t), minHeight: 44 }}>{L("Vybrat verzi", "Choose a version")}</button>}
-                <button disabled={!dataAccess.canExport} onClick={downloadClientBackup} style={{ ...tmButton(t), minHeight: 44, opacity: dataAccess.canExport ? 1 : 0.55 }}>{L("Stáhnout textovou zálohu", "Download text backup")}</button>
+                {conflict && <button onClick={()=>setSetsOpen(false)} style={setButton(t)}>{L("Vybrat verzi", "Choose a version")}</button>}
               </div>
+              <SetSub>{L("Připojení AI", "AI connections")}</SetSub>
+              {member === true && ["ready", "checking"].includes(accountStatus) && clientAccount.isCurrent(ownerId) && ownerLoad() === ownerId
+                ? <AiConnectionsSettings key={ownerId} t={t} lang={lang} fetcher={clientFetch}/>
+                : <p role="status" style={{ fontFamily: FONT_BODY, fontSize: 13, lineHeight: 1.55, color: t.textSec, margin: "2px 8px 8px" }}>{L("Pro správu připojení AI se připoj k internetu a přihlas se ke svému účtu.", "To manage AI connections, connect to the internet and sign in to your account.")}</p>}
             </SetSection>
-            <SetSection title={L("Data", "Data")} id="data" open={settingsSection==="data"} onOpen={setSettingsSection}>
-              {dataAccess.canExport && <StorageOverview localDocument="localstorage" key={ownerId} t={t} lang={lang} namespace={tmFileNamespace()} getContext={()=>{const owner=ownerId,namespace=tmFileNamespace();return {fetcher:clientFetch,getDocument:()=>({coll:_collRef.current,edits:_editsRef.current}),listLocalFiles:()=>idbList(namespace),drafts:tmRecordingStore(),current:()=>clientAccount.isCurrent(owner)&&ownerLoad()===owner&&tmFileNamespace()===namespace};}}/>}
+
+            <SetSection title={L("Vzhled a jazyk", "Appearance and language")} id="appearance" open={settingsSection==="appearance"} onOpen={setSettingsSection}>
+              <VzhledSekce bare preset={appearance.preset} signature={appearance.signature} onPreset={setPreset} onSignature={pouzitSignature} />
+              <div style={{ padding: "0 8px" }}><TypographyChoice value={uiCfg().typography} onChange={typography=>setUiCfg({typography})} t={t} lang={lang}/></div>
+              <SetChoice label={L("Velikost textu","Text size")} value={String(readScale())} options={[{v:"0.92",label:"A−"},{v:"1",label:L("výchozí","default")},{v:"1.12",label:"A+"},{v:"1.28",label:"A++"}]} onChange={v=>setReadScale(+v)}/>
+              <SetHint>{L("Mění měřítko celé aplikace, ne jen textu v poznámce.", "Scales the whole app, not just the text inside a note.")}</SetHint>
+              <SetChoice label={L("Jazyk", "Language")} value={lang} options={[{ v: "cs", label: "Čeština" }, { v: "en", label: "English" }]} onChange={(v) => { if (v !== lang) toggleLang(); }} />
+            </SetSection>
+
+            <SetSection title={L("Stránky a navigace", "Pages and navigation")} id="rooms" open={settingsSection==="rooms"} onOpen={setSettingsSection}>
+              <NavigationSettings t={t} lang={lang} config={navConfig} icons={NAV_ICONS} keys={CLIENT_ROOMS} defaults={navDefaults} onChange={saveNavigation} enabled={isEnabled} onEnable={enableNavigationRoom} onOpen={k=>{setSetsOpen(false);go(k);}}/>
+              <SetChoice label={L("Kam se otevírá dům","Which room opens first")} value={uiCfg().home||"praxe"} options={CLIENT_ROOMS.filter(k=>k!=="kos"&&isEnabled(k)&&!roomPlacement(navConfig,k,navDefaults).hidden).map(k=>({v:k,label:navigationLabel(k,lang)}))} onChange={home=>setUiCfg({home})}/>
+              <SetSwitch label={L("Přepínání stránek tahem", "Swipe between pages")} hint={L("Delší vodorovný tah. Při psaní, výběru textu nebo podržení se nepřepíná. Tlačítka fungují i po vypnutí.", "A longer horizontal swipe. Disabled while writing, selecting text or holding. Buttons remain available when off.")} on={uiCfg().swipeNavigation !== false} onChange={swipeNavigation => setUiCfg({ swipeNavigation })} />
+            </SetSection>
+
+            <SetSection title={L("Chování", "Behaviour")} id="behaviour" open={settingsSection==="behaviour"} onOpen={setSettingsSection}>
+              <SetChoice label={L("Přechody","Transitions")} value={uiCfg().motion||"full"} options={[{v:"full",label:L("plné","full")},{v:"calm",label:L("tlumené","calm")},{v:"off",label:L("žádné","none")}]} onChange={motion=>setUiCfg({motion})}/>
+              <SetHint>{L("Když má systém zapnuté omezení pohybu, appka ho poslechne bez ohledu na tohle.", "If the system asks for reduced motion, the app obeys it regardless of this.")}</SetHint>
+              <SetSwitch label={L("Odezva dotykem", "Haptic response")} hint={L("Krátké cuknutí, když se zvedne poznámka nebo se něco potvrdí.", "A short tick when a note is picked up or something is confirmed.")} on={uiCfg().haptics !== false} onChange={(v) => setUiCfg({ haptics: v })} />
+              <SetSwitch label={L("Nechat displej svítit při čtení", "Keep the screen awake while reading")} hint={L("U otevřené poznámky, pramene a dokumentu. Ruční zamčení má přednost; úsporný režim může svícení omezit.", "For an open note, source or document. Manual locking takes priority; battery-saving mode may limit it.")} on={uiCfg().readingWake !== false} onChange={readingWake => setUiCfg({ readingWake })} />
+              <SetSwitch label={L("Nechat displej svítit při soustředění", "Keep the screen awake during focus")} hint={L("Během časovače může displej zůstat rozsvícený. Úsporný režim nebo prohlížeč to mohou omezit.", "While the timer runs, the screen can stay on. Your browser or battery saver may limit this.")} on={uiCfg().wake !== false} onChange={wake => setUiCfg({ wake })} />
+              <SetSwitch label={L("Kontrola pravopisu při psaní", "Spell check while writing")} hint={L("Podtrhává v klidném psaní. Vypni, když ti červené vlnovky ruší.", "Underlines in quiet writing. Turn off if the red squiggles disturb you.")} on={uiCfg().spell !== false} onChange={(v) => setUiCfg({ spell: v })} />
+            </SetSection>
+
+            <SetSection title={L("Kalendář", "Calendar")} id="calendar" open={settingsSection==="calendar"} onOpen={setSettingsSection}>
+              <CalSettings bare togetherEnabled={isEnabled("spolu")}/>
+            </SetSection>
+
+            <SetSection title={L("Data a zálohy", "Data and backups")} id="data" open={settingsSection==="data"} onOpen={setSettingsSection}>
+              <SetSub>{L("Záloha", "Backup")}</SetSub>
               <BackupControl key={ownerId} t={t} lang={lang} disabled={!dataAccess.canExport} filename={"tanmay-klient-uplna-zaloha-"+todayISO()+".zip"} textBackup={downloadClientBackup}
                 prepare={options=>{const owner=ownerId,namespace=tmFileNamespace();return buildCompleteBackup({coll:_collRef.current,edits:_editsRef.current,textFiles:buildClientBackup(_collRef.current,_editsRef.current,{date:todayISO(),lang,safeName:tmSafeName,bodyOut:tmBodyOut}),role:"client",fetcher:clientFetch,getLocalFile:id=>idbGet(id,namespace),listLocalFiles:()=>idbList(namespace),drafts:tmRecordingStore(),extraLocal:{storageOptions:readStoragePreferences(namespace),practiceRecovery:readPracticeRecovery(window.localStorage,owner),preferences:Object.fromEntries(APPEARANCE_KEYS.map(key=>[key,window.localStorage.getItem(key)]))},current:()=>clientAccount.isCurrent(owner)&&ownerLoad()===owner,...options});}}/>
+              <SetHow label={L("Úložiště a limity", "Storage and limits")}>
+                {dataAccess.canExport && <StorageOverview localDocument="localstorage" key={ownerId} t={t} lang={lang} namespace={tmFileNamespace()} getContext={()=>{const owner=ownerId,namespace=tmFileNamespace();return {fetcher:clientFetch,getDocument:()=>({coll:_collRef.current,edits:_editsRef.current}),listLocalFiles:()=>idbList(namespace),drafts:tmRecordingStore(),current:()=>clientAccount.isCurrent(owner)&&ownerLoad()===owner&&tmFileNamespace()===namespace};}}/>}
+              </SetHow>
               {dataAccess.canExport && <RecordingRecovery store={tmRecordingStore()} onDownload={tmDownloadRecording} t={t} lang={lang}/>}
               {dataAccess.canExport && <LocalStorageStatus t={t} L={L} getDocument={() => ({ coll: _collRef.current, edits: _editsRef.current })} writer={TM_LOCAL_WRITER} />}
-              <button className="tm-nav-item" disabled={!dataAccess.canReset || manualSyncBusy} onClick={()=>confirmPracticeReset()}
-                style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", padding: "12px 8px", minHeight: 48, background: "transparent", border: "none", borderRadius: 10, color: t.text, cursor: dataAccess.canReset ? "pointer" : "default", opacity: dataAccess.canReset ? 1 : 0.55, fontFamily: FONT_BODY, fontSize: 13 }}>
-                <FamilyIcon id="undo" size={18}/><span>{L("Vynulovat praxi", "Reset practice")}</span>
-              </button>
-              {hasPracticeRecovery && <button disabled={!dataAccess.canReset || manualSyncBusy} onClick={()=>confirmPracticeReset(true)} style={{ ...tmButton(t), minHeight: 44, margin: "4px 8px 8px", opacity: dataAccess.canReset ? 1 : 0.55 }}>{L("Obnovit historii praxe", "Restore practice history")}</button>}
-              <p style={{ fontFamily: FONT_BODY, fontSize: 12, color: t.textSec, margin: "4px 8px 12px", lineHeight: 1.55 }}>{!dataAccess.canReset
-                ? L("Vynulování a obnova jsou dostupné po úspěšné synchronizaci tohoto účtu.", "Reset and recovery are available after this account has synchronized successfully.")
-                : L("Historie před vynulováním zůstane pro obnovu jen v tomto zařízení. Je také součástí stažené zálohy.", "History saved before a reset stays on this device for recovery. It is also included in the downloaded backup.")}</p>
+              <SetSub>{L("Začít znovu", "Start over")}</SetSub>
+              <SetAction danger mark="↺" label={L("Vynulovat praxi", "Reset the practice")} hint={L("Smaže návyky, rozvrhy a ohlédnutí · začne se od dneška", "Clears habits, schedules and reviews · starts again from today")} disabled={!dataAccess.canReset || manualSyncBusy} onClick={()=>confirmPracticeReset()} />
+              {hasPracticeRecovery && <button disabled={!dataAccess.canReset || manualSyncBusy} onClick={()=>confirmPracticeReset(true)} style={{ ...setButton(t), margin: "4px 8px 8px", opacity: dataAccess.canReset ? 1 : 0.55 }}>{L("Obnovit historii praxe", "Restore practice history")}</button>}
+              <p style={setHint(t)}>{!dataAccess.canReset
+              ? L("Vynulování a obnova jsou dostupné po úspěšné synchronizaci tohoto účtu.", "Reset and recovery are available after this account has synchronized successfully.")
+              : L("Historie před vynulováním zůstane pro obnovu jen v tomto zařízení. Je také součástí stažené zálohy.", "History saved before a reset stays on this device for recovery. It is also included in the downloaded backup.")}</p>
             </SetSection>
-            {dataMessage && (settingsSection==="data" || settingsSection==="sync") && <p role="status" style={{ fontFamily: FONT_BODY, fontSize: 13, color: t.textSec, margin: "8px", lineHeight: 1.55 }}>{dataMessage}</p>}
-            {/* VERZE A SOUKROMÍ · co v telefonu opravdu běží a kam se data
-                ukládají. Bez tohohle se ladí naslepo a slib o soukromí visí
-                jen na textu průvodce. */}
-            <SetSection title={L("Verze","Version")} id="version" open={settingsSection==="version"} onOpen={setSettingsSection}>
+            {dataMessage && (settingsSection==="data" || settingsSection==="account") && <p role="status" style={{ fontFamily: FONT_BODY, fontSize: 13, color: t.textSec, margin: "8px", lineHeight: 1.55 }}>{dataMessage}</p>}
+
+            <SetSection title={L("O aplikaci", "About")} id="version" open={settingsSection==="version"} onOpen={setSettingsSection}>
+              <SetAction label={L("Průvodce aplikací", "App guide")} onClick={() => { setSetsOpen(false); setGuideOpen(true); }} />
               <PersonalSettingsSections t={t} lang={lang} section="sources" topic={personalTarget.topic} reveal={personalTarget.section==="sources"} trainingSources={APP_METHOD_SOURCES}/>
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontFamily: FONT_BODY, fontSize: 13, color: t.textSec, padding: "3px 0" }}>
-                <span>{L("Sdílené produktové jádro", "Shared product core")}</span>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontFamily: FONT_BODY, fontSize: 13, color: t.textSec, padding: "3px 8px" }}>
+                <span>{L("Verze", "Version")}</span>
                 <span style={{ fontFamily: FONT_TAG, letterSpacing: "0.08em", color: t.textMuted }}>{SHARED_CORE_VERSION}</span>
               </div>
-              {TM_BEZICI_BUNDLE?.match(/\/index-([A-Za-z0-9_-]+)\.js$/)?.[1] && <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontFamily: FONT_BODY, fontSize: 13, color: t.textSec, padding: "3px 0" }}>
-                <span>{L("Sestavení aplikace", "App build")}</span>
-                <span style={{ fontFamily: FONT_TAG, letterSpacing: "0.08em", color: t.textMuted }}>{TM_BEZICI_BUNDLE.match(/\/index-([A-Za-z0-9_-]+)\.js$/)[1]}</span>
+              {TM_BEZICI_BUNDLE?.match(/\/index-([A-Za-z0-9_-]+)\.js$/)?.[1] && <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontFamily: FONT_BODY, fontSize: 13, color: t.textSec, padding: "3px 8px" }}>
+              <span>{L("Sestavení aplikace", "App build")}</span>
+              <span style={{ fontFamily: FONT_TAG, letterSpacing: "0.08em", color: t.textMuted }}>{TM_BEZICI_BUNDLE.match(/\/index-([A-Za-z0-9_-]+)\.js$/)[1]}</span>
               </div>}
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontFamily: FONT_BODY, fontSize: 13, color: t.textSec, padding: "3px 0" }}>
-                <span>{L("Průvodce", "Guide")}</span>
-                <span style={{ fontFamily: FONT_TAG, letterSpacing: "0.08em", color: t.textMuted }}>v{TM_GUIDE_VERZE}</span>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontFamily: FONT_BODY, fontSize: 13, color: t.textSec, padding: "3px 8px" }}>
+              <span>{L("Průvodce", "Guide")}</span>
+              <span style={{ fontFamily: FONT_TAG, letterSpacing: "0.08em", color: t.textMuted }}>v{TM_GUIDE_VERZE}</span>
               </div>
-              <div style={{ fontFamily: FONT_BODY, fontStyle: "italic", fontSize: 12, color: t.textMuted, lineHeight: 1.55, marginTop: 10 }}>
+              <p style={{ ...setHint(t), marginTop: 10 }}>
                 {L("Tvoje data leží ve tvém vlastním prostoru. Kryštof vidí jen to, co si zapneš ve Sdílení. Deník, Zápisník ani Ohlédnutí mezi to nepatří a nikdy patřit nebudou.",
                    "Your data lives in your own space. Kryštof sees only what you switch on in Sharing. Journal, Notebook and the evening review are not part of it and never will be.")}
-              </div>
+              </p>
             </SetSection>
+            </div>
           </CenterSheet>
         )}
 

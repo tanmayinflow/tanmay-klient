@@ -72,7 +72,7 @@ export function createAppearanceUI(useT, L) {
     </div>;
   }
 
-  function VzhledSekce({ preset, onPreset, open = false, onToggle }) {
+  function VzhledSekce({ preset, onPreset, open = false, onToggle, bare = false }) {
     const { t } = useT();
     const [surface, setSurface] = useState(() => readSurfaceStyle());
     const surfaceRefs = useRef([]);
@@ -97,17 +97,19 @@ export function createAppearanceUI(useT, L) {
     const isDefault = preset === DEFAULT_PRESET;
     const label = (extra) => ({
       fontFamily: "var(--tm-font-tag)", textTransform: "uppercase", letterSpacing: "0.2em",
-      fontSize: 10.5, color: t.sage, marginBottom: 8, marginTop: extra ? 18 : 0,
+      fontSize: 11, color: t.sage, marginBottom: 8, marginTop: extra ? 18 : 0,
     });
+    // `bare`: jen obsah. Nadpis a rozbalování pak dává sekce Nastavení, do které
+    // se vzhled skládá spolu s písmem a jazykem.
     return (
-      <div id="tm-vzhled" style={{ marginTop: 18, paddingTop: 14, borderTop: `1px solid ${t.borderSoft}` }}>
-        <button type="button" aria-expanded={open} aria-controls="tm-vzhled-content" onClick={onToggle}
+      <div id="tm-vzhled" style={bare ? { padding: "0 8px" } : { marginTop: 18, paddingTop: 14, borderTop: `1px solid ${t.borderSoft}` }}>
+        {!bare && <button type="button" aria-expanded={open} aria-controls="tm-vzhled-content" onClick={onToggle}
           style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", minHeight: 50, padding: "13px 8px", border: 0, background: "transparent", textAlign: "left", cursor: "pointer", color: t.text }}>
           <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" style={{ transform: open ? "rotate(90deg)" : "none", flexShrink: 0 }}><path d="M4 2 8 6 4 10" fill="none" stroke="currentColor" strokeWidth="1.2" /></svg>
           <span style={{ ...label(false), marginBottom: 0 }}>{L("Vzhled", "Appearance")}</span>
-        </button>
-        {open && <div id="tm-vzhled-content" style={{paddingBottom:24}}>
-        <div style={{ fontFamily: "var(--tm-font-body)", fontSize: 13, color: t.textSec, lineHeight: 1.55, marginBottom: 12 }}>
+        </button>}
+        {(bare || open) && <div id="tm-vzhled-content" style={{paddingBottom:bare?8:24}}>
+        <div style={{ fontFamily: "var(--tm-font-body)", fontStyle: "italic", fontSize: 12, color: t.textMuted, lineHeight: 1.5, marginBottom: 12 }}>
           {L("Vzhled je jen to, jak tahle aplikace vypadá na tomhle zařízení. Nemění, co je vidět, co se sdílí ani co znamenají stavy.",
              "An appearance is only how this app looks on this device. It changes nothing about what is visible, what is shared, or what a status means.")}
         </div>
@@ -116,9 +118,8 @@ export function createAppearanceUI(useT, L) {
           value={preset} onPick={onPreset} />
 
         <button type="button" onClick={() => onPreset(DEFAULT_PRESET)} disabled={isDefault}
-          className="tm-cta"
           style={{
-            marginTop: 14, minHeight: 44, padding: "8px 16px",
+            marginTop: 14, minHeight: 44, padding: "9px 16px", borderRadius: 8,
             background: "transparent", border: `1px solid ${t.border}`,
             color: isDefault ? t.textDisabled || t.textMuted : t.textSec,
             cursor: isDefault ? "default" : "pointer",

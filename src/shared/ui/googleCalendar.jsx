@@ -65,7 +65,7 @@ function CalAuto() {
   },[]);
   return null;
 }
-function CalSettings({ open, onOpen, settingsId="kal", togetherEnabled=true }) {
+function CalSettings({ open, onOpen, settingsId="kal", togetherEnabled=true, bare=false, title=null, children=null }) {
   const { t } = useT();
   const st = useStore();
   const cfg = engine.config(st.calCfg());
@@ -168,10 +168,14 @@ function CalSettings({ open, onOpen, settingsId="kal", togetherEnabled=true }) {
     return L("Automaticky propojeno · naposledy ", "Automatically connected · last sync ") + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
   };
   const stavBarva = stav === "jde" ? t.sand : (!pripojeno ? t.textMuted : cfg.lastErr || !settingsReady ? t.accent : t.sage);
-  const radek = { fontFamily: FONT_BODY, fontSize: 12, lineHeight: 1.6, color: t.textMuted, margin: "0 8px 8px" };
+  const radek = { fontFamily: FONT_BODY, fontStyle: "italic", fontSize: 12, lineHeight: 1.5, color: t.textMuted, margin: "0 8px 8px" };
+  const clanek = { fontFamily: FONT_BODY, fontSize: 13, lineHeight: 1.55, color: t.textSec, margin: "0 8px 8px" };
+  // `bare`: jen obsah, bez vlastní sekce. Skládá se pak do sekce „Kalendář a připomínky".
+  const Obal = bare ? React.Fragment : SetSection;
+  const obal = bare ? {} : { title: title || L("Kalendář", "Calendar"), id: settingsId, open, onOpen };
 
   return (
-    <div data-calendar-controls=""><SetSection title={L("Kalendář", "Calendar")} id={settingsId} open={open} onOpen={onOpen}>
+    <div data-calendar-controls=""><Obal {...obal}>
       <PersonalSettingsSections t={t} lang={getLang()} section="calendar" togetherEnabled={togetherEnabled}/>
       <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap", padding: "2px 8px 10px" }}>
         <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: "50%", flexShrink: 0, background: stavBarva, animation: stav === "jde" ? "tmPulse 1.1s ease-in-out infinite" : "none" }} />
@@ -184,7 +188,7 @@ function CalSettings({ open, onOpen, settingsId="kal", togetherEnabled=true }) {
       </p>
       <div style={{padding:'0 8px 10px'}}>
         <button onClick={() => sync(!settingsReady)} disabled={stav==='jde' || prepared!=='ready' || !cfg.clientId}
-          style={{background:t.accent,color:t.onAccent,border:'none',borderRadius:999,padding:'10px 18px',minHeight:44,fontFamily:FONT_BODY,fontSize:14,cursor:stav==='jde'||prepared!=='ready'?'default':'pointer',opacity:stav==='jde'||prepared!=='ready'?0.6:1}}>
+          style={{background:t.accent,color:t.onAccent,border:`1px solid ${t.accent}`,borderRadius:8,padding:'9px 16px',minHeight:44,fontFamily:FONT_BODY,fontSize:13,fontWeight:500,cursor:stav==='jde'||prepared!=='ready'?'default':'pointer',opacity:stav==='jde'||prepared!=='ready'?0.6:1}}>
           {stav==='jde'?L('Synchronizuji…','Syncing…'):pripojeno?settingsReady?L('Synchronizovat','Sync'):L('Obnovit propojení','Renew connection'):L('Připojit Google kalendář','Connect Google Calendar')}
         </button>
         {prepared==='loading' && <p role="status" style={{...radek,margin:'8px 0 0'}}>{L('Připravuji propojení…','Preparing connection…')}</p>}
@@ -197,7 +201,7 @@ function CalSettings({ open, onOpen, settingsId="kal", togetherEnabled=true }) {
           <button disabled={stav==='jde'} onClick={() => st.ask(L('Založit nový kalendář v připojeném Google účtu a přenášet do něj aktuální rozvrh a tréninky podle nastavení? Starý kalendář se nesmaže. Jeho dříve propojené události se automaticky nepřesunou.','Create a new calendar in the connected Google account and export the current schedule and training according to your settings? The old calendar will not be deleted. Previously linked events will not be moved automatically.'), () => {
             connecting.current=true;setStav('jde');setZprava('');
             engine.tmCalReplaceUnavailable(st).then(() => {setStav('');setZprava(L('Nový kalendář je připravený. Automatická synchronizace naváže při používání aplikace.','The new calendar is ready. Automatic synchronization will continue while you use the app.'));}, () => {setStav('chyba');setZprava(L('Nový kalendář se nepodařilo připojit. Původní záznamy zůstaly zachované.','Could not connect the new calendar. Original records have been preserved.'));}).finally(() => {connecting.current=false;});
-          }, {yes:L('Založit nový kalendář','Create new calendar')})} style={{background:'transparent',border:`1px solid ${t.border}`,borderRadius:999,padding:'10px 18px',minHeight:44,color:t.text,fontFamily:FONT_BODY,fontSize:14,cursor:'pointer'}}>{L('Založit nový kalendář','Create new calendar')}</button>
+          }, {yes:L('Založit nový kalendář','Create new calendar')})} style={{background:'transparent',border:`1px solid ${t.border}`,borderRadius:8,padding:'9px 16px',minHeight:44,color:t.text,fontFamily:FONT_BODY,fontSize:13,cursor:'pointer'}}>{L('Založit nový kalendář','Create new calendar')}</button>
         </div>
       )}
       {/* Failed renewal or a new scope waits for an explicit connection. */}
@@ -208,23 +212,29 @@ function CalSettings({ open, onOpen, settingsId="kal", togetherEnabled=true }) {
           </span>
         </div>
       )}
-      <p style={radek}>{durable ? L('Po prvním propojení se přístup obnovuje automaticky. Změny se přenesou během používání aplikace a při návratu do ní. Pokud přístup v Googlu odebereš, aplikace si vyžádá nové potvrzení.','After connecting, access renews automatically. Changes sync while you use the app and when you return. If you revoke access in Google, the app will ask you to connect again.') : L('Přihlášení přes Google samo nepovoluje kalendář. Při propojení jednou potvrdíš přístup. Změny se potom přenášejí během používání aplikace a při návratu do ní.','Signing in with Google does not grant calendar access. Confirm access when connecting. Changes then sync while you use the app and when you return to it.')}</p>
+      {/* Dlouhé vysvětlení je schované pod jeden řádek. Nahoře zůstává jen stav a tlačítko. */}
+      <details data-settings-how="" style={{ margin: "0 8px 6px" }}>
+        <summary style={{ cursor: "pointer", minHeight: 44, alignContent: "center", fontFamily: FONT_BODY, fontSize: 13, color: t.textSec }}>{L("Jak propojení funguje", "How the connection works")}</summary>
+        <div style={{ margin: "4px -8px 0" }}>
+      <p style={clanek}>{durable ? L('Po prvním propojení se přístup obnovuje automaticky. Změny se přenesou během používání aplikace a při návratu do ní. Pokud přístup v Googlu odebereš, aplikace si vyžádá nové potvrzení.','After connecting, access renews automatically. Changes sync while you use the app and when you return. If you revoke access in Google, the app will ask you to connect again.') : L('Přihlášení přes Google samo nepovoluje kalendář. Při propojení jednou potvrdíš přístup. Změny se potom přenášejí během používání aplikace a při návratu do ní.','Signing in with Google does not grant calendar access. Confirm access when connecting. Changes then sync while you use the app and when you return to it.')}</p>
 
       {!pripojeno && (
         <>
-          <p style={radek}>
+          <p style={clanek}>
             {L("Aplikace si v tvém Googlu založí ", "The app will create a calendar in your Google account called ")}
             <span style={{ color: t.inkSand || t.sand }}>{L("vlastní kalendář „", "“")}{cfg.calName || "tanmay"}{L("“", "”")}</span>
             {L(" pro tvůj plán dne. Po potvrzení čtení se v plánu zobrazí i události z tvého hlavního Google kalendáře.",
                " for your day plan. When you approve reading access, events from your primary Google calendar also appear in the plan.")}
           </p>
-          <p style={radek}>
+          <p style={clanek}>
             {client ? L("Samostatné celodenní události a vlastní bloky rozvrhu se propojují oběma směry. V Googlu můžeš přesunout také datum budoucího, ještě nezačatého tréninku. Jeho obsah a výsledky zůstávají v aplikaci. Změny se načtou při návratu a během používání přibližně každou minutu, dokud platí přístup ke Googlu.", "Standalone all-day events and your schedule blocks sync both ways. You can also move the date of a future training session that has not started. Its content and results stay in the app. Changes are read when you return and approximately every minute while the app is in use and Google authorization is valid.") : L("Samostatné celodenní události a vlastní bloky rozvrhu se propojují oběma směry. Souhrny tréninků, motiv dne a klientská sezení upravuj v aplikaci. Změny z Googlu se načtou při návratu do aplikace a během používání přibližně každou minutu, dokud platí přihlášení ke Googlu.",
                "Standalone all-day events and your schedule blocks sync both ways. Edit training summaries, the daily motif and client sessions in the app. Google changes are read when you return and approximately every minute while the app is in use and Google authorization is valid.")}
           </p>
-          <p style={radek}>{L("Zpátky to jde kdykoli: v Googlu stačí odškrtnout ten jeden kalendář a všechno zmizí z pohledu. Odpojením se zastaví přenos změn, události v Googlu zůstanou.", "Undo any time: unticking that one calendar in Google hides all of it. Disconnecting stops synchronization and keeps your Google events.")}</p>
+          <p style={clanek}>{L("Zpátky to jde kdykoli: v Googlu stačí odškrtnout ten jeden kalendář a všechno zmizí z pohledu. Odpojením se zastaví přenos změn, události v Googlu zůstanou.", "Undo any time: unticking that one calendar in Google hides all of it. Disconnecting stops synchronization and keeps your Google events.")}</p>
         </>
       )}
+        </div>
+      </details>
 
       <button onClick={() => setNahled((x) => !x)} className="tm-nav-item" style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", textAlign: "left", background: "transparent", border: "none", borderRadius: 10, padding: "9px 8px", minHeight: 44, cursor: "pointer", color: t.textSec, fontFamily: FONT_BODY, fontSize: 13 }}>
         <span style={{ transition: "transform .18s ease", transform: nahled ? "rotate(90deg)" : "none", color: t.sage, display: "inline-flex" }}><FamilyIcon id="forward" size={12} label={L("Dále","Next")} style={{ display: "inline-block", verticalAlign: "middle" }} /></span>
@@ -322,7 +332,8 @@ function CalSettings({ open, onOpen, settingsId="kal", togetherEnabled=true }) {
         <span style={{ color: t.sage }}><FamilyIcon id="download" size={16} label={L("Dolů","Down")} style={{ display: "inline-block", verticalAlign: "middle" }} /></span>{L("Stáhnout jako .ics", "Download as .ics")}
       </button>
       <p style={{ ...radek, marginTop: -2 }}>{L("Bez Googlu a bez přihlašování. Soubor otevřeš v jiném kalendáři. Obsahuje aktuální plán, po změně je potřeba stáhnout ho znovu.", "No Google, no sign-in. Open the file in another calendar. It contains the current plan, so download it again after making changes.")}</p>
-    </SetSection></div>
+      {children}
+    </Obal></div>
   );
 }
 /* UKÁZKA · skutečné události z nejbližších dnů, vysázené tak, jak budou

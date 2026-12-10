@@ -343,3 +343,17 @@ test("za číslem nestojí jeden pevný český tvar", () => {
   const nalezeno = app.match(new RegExp('(?<![/\\w])\\{[^{}\\n]{1,110}\\} \\{L\\("(?:' + slova + ')"', "g")) || [];
   assert.deepEqual(nalezeno, []);
 });
+
+test("Nastavení má sedm sekcí v dohodnutém pořadí a každé nastavení jednou", () => {
+  // Stejné uspořádání v osobní i klientské aplikaci (2026-12-10). Dřív jedenáct
+  // sekcí v různém pořadí a dvě tlačítka pro tutéž textovou zálohu.
+  const start = app.lastIndexOf('<CenterSheet title={L("Nastavení", "Settings")}');
+  const sheet = app.slice(start, app.indexOf("</CenterSheet>", start));
+  const titles = [...sheet.matchAll(/<SetSection title=\{L\("([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(titles, ["Účet", "Vzhled a jazyk", "Stránky a navigace", "Chování", "Kalendář", "Data a zálohy", "O aplikaci"]);
+  for (const label of ["Velikost textu", "Kam se otevírá dům", "Přepínání stránek tahem", "Odezva dotykem", "Nechat displej svítit při čtení", "Nechat displej svítit při soustředění", "Kontrola pravopisu při psaní", "Vynulovat praxi", "Průvodce aplikací"]) {
+    assert.equal(sheet.split('L("' + label + '"').length - 1, 1, label + " je v Nastavení právě jednou");
+  }
+  assert.ok(!sheet.includes("Stáhnout textovou zálohu"), "textová záloha má jedno tlačítko, v bloku zálohy");
+  assert.match(sheet, /className="tm-settings" style=\{\{ fontFamily: FONT_BODY \}\}/, "obal dává písmo domu všemu uvnitř");
+});

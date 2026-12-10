@@ -52,7 +52,8 @@ async function openSettings(page) {
   await page.locator(".tm-page-title").first().waitFor();
   await page.getByRole("button", { name: /Nabídka Vše/ }).click();
   await page.getByRole("button", { name: "Nastavení", exact: true }).click();
-  const section = page.getByRole("button", { name: "Připojení AI", exact: true });
+  // Připojení AI je od 2026-12-10 součástí sekce Účet: říká, kdo má k účtu přístup.
+  const section = page.getByRole("button", { name: "Účet", exact: true });
   if (await section.getAttribute("aria-expanded") !== "true") await section.tap();
   return page.getByTestId("ai-settings");
 }
