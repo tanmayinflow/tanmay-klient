@@ -1,6 +1,6 @@
 .tm-ai-settings {
   color: var(--ai-text, inherit);
-  font: 400 15px/1.5 var(--tm-font-body, sans-serif);
+  font: 400 13px/1.55 var(--tm-font-body, sans-serif);
   overflow-wrap: anywhere;
   min-width: 0;
   padding: 2px 0 12px;

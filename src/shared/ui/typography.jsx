@@ -15,7 +15,7 @@ export function TypographyChoice({value,onChange,t,lang='cs'}){
     event.preventDefault();onChange(TYPOGRAPHY_PRESETS[next].id);refs.current[next]?.focus();
   }
   return <div className="tm-typography-choice" style={{padding:'8px 8px 22px'}}>
-    <h3 style={{fontFamily:'var(--tm-font-body)',fontSize:16,fontWeight:500,margin:'0 0 7px',color:t.text}}>{L('Písmo','Typography')}</h3>
+    <h3 style={{fontFamily:'var(--tm-font-tag)',fontSize:11,fontWeight:400,letterSpacing:'0.16em',textTransform:'uppercase',margin:'0 0 7px',color:t.sage}}>{L('Písmo','Typography')}</h3>
     <p style={{fontFamily:'var(--tm-font-body)',fontSize:13,lineHeight:1.55,margin:'0 0 16px',color:t.textSec}}>{L('Vyber sestavu pro nadpisy, ovládání a poznámky. Ukládá se k tvému účtu.','Choose a set for headings, controls and notes. It is saved with your account.')}</p>
     <div role="radiogroup" aria-label={L('Sestava písma','Typography set')} onKeyDown={move} style={{display:'grid',gap:12}}>
       {TYPOGRAPHY_PRESETS.map((item,index)=>{

@@ -52,7 +52,7 @@ export function ServerStorageLimits({ t, lang = 'cs', namespace, getContext, act
   const edit = props => <LimitEditor {...props} busy={busy || !data?.ready} control={control} L={L}/>;
   const meter = (label, value, limit) => <progress aria-label={label} max={limit || 1} value={Math.min(value, limit || 1)} style={{ width: '100%', accentColor: t.accent }}/>;
   return <section data-testid="server-storage-limits" aria-label={L('Serverové limity', 'Server limits')} style={{ padding: '16px 0', margin: '20px 0', borderTop: `1px solid ${t.border}`, borderBottom: `1px solid ${t.border}` }}>
-    <h4 style={{ margin: '0 0 8px', fontSize: 16 }}>{L('Serverové limity', 'Server limits')}</h4>
+    <h4 style={{ fontFamily: 'var(--tm-font-tag)', fontSize: 11, fontWeight: 400, letterSpacing: '0.16em', textTransform: 'uppercase', color: t.sage, margin: '0 0 8px' }}>{L('Serverové limity', 'Server limits')}</h4>
     <p>{L('Při dosažení limitu server zastaví další nahrávání. Uložené soubory zůstanou zachované. Limit můžeš snížit i pod aktuální obsazení, nic se tím nesmaže.', 'The server stops further uploads when a limit is reached. Saved files remain available. Lowering a limit below current usage does not delete anything.')}</p>
     <button type="button" onClick={() => run()} disabled={busy} style={control}>{busy ? L('Načítám…', 'Loading…') : L('Obnovit serverové limity', 'Refresh server limits')}</button>
     {error && <p role="alert">{error}</p>}

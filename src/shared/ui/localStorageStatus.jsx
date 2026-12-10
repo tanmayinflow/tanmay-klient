@@ -21,10 +21,10 @@ export function LocalStorageStatus({ t, L, getDocument, writer, documentStorage 
     } catch (error) { setResult({ error: error?.name || "Error" }); }
   };
   const chars = n => Number(n).toLocaleString(L("cs-CZ", "en-GB"));
-  return <details style={{ padding: "10px 8px", fontSize: 12, lineHeight: 1.6, color: t.textSec }}>
-    <summary style={{ cursor: "pointer" }}>{L("Kontrola místního uložení", "Check local saving")}</summary>
-    <p>{L("Kontrola pouze čte uložená data v tomto zařízení. Zobrazuje jejich velikost a počty, bez obsahu zápisků.", "This check only reads saved data on this device. It shows sizes and counts without the contents of your writing.")}</p>
-    <button type="button" onClick={inspect} style={{ color: t.text, background: "transparent", border: `1px solid ${t.border}`, borderRadius: 8, padding: "8px 12px", cursor: "pointer" }}>{L("Zkontrolovat uložení", "Check saving")}</button>
+  return <details style={{ padding: "4px 8px 10px", fontFamily: "var(--tm-font-body, \"DM Sans\", sans-serif)", fontSize: 13, lineHeight: 1.55, color: t.textSec }}>
+    <summary style={{ cursor: "pointer", minHeight: 44, alignContent: "center", fontSize: 14, color: t.text }}>{L("Kontrola místního uložení", "Check local saving")}</summary>
+    <p style={{ margin: "0 0 10px", fontStyle: "italic", fontSize: 12, color: t.textMuted }}>{L("Kontrola pouze čte uložená data v tomto zařízení. Zobrazuje jejich velikost a počty, bez obsahu zápisků.", "This check only reads saved data on this device. It shows sizes and counts without the contents of your writing.")}</p>
+    <button type="button" onClick={inspect} style={{ color: t.text, background: "transparent", border: `1px solid ${t.border}`, borderRadius: 8, padding: "9px 16px", minHeight: 44, cursor: "pointer", fontFamily: "inherit", fontSize: 13 }}>{L("Zkontrolovat uložení", "Check saving")}</button>
     {result && <div role="status" aria-live="polite" style={{ marginTop: 8, overflowWrap: "anywhere" }}>
       {result.error ? result.error : <>
         <div>{result.matches ? L("Místní dokument odpovídá aktuálním změnám.", "The local document matches the current changes.") : L("Místní dokument se liší od aktuálního stavu. Zkus uložení znovu nebo stáhni zálohu.", "The local document differs from the current state. Try saving again or download a backup.")}</div>

@@ -32,7 +32,7 @@ try {
       assert.notEqual(before.art,'none');
       if(width<=820) await page.getByRole('button',{name:/Nabídka Vše/}).click();
       await page.getByRole('button',{name:'Nastavení',exact:true}).click();
-      await page.getByRole('button',{name:'Vzhled',exact:true}).click();
+      await page.getByRole('button',{name:'Vzhled a jazyk',exact:true}).click();
       // list Vzhled nese i druhou skupinu voleb (povrch panelů) · počítají se jen motivy
       assert.equal(await page.getByRole('radiogroup',{name:/Motiv aplikace|App theme/}).getByRole('radio').count(),APPEARANCE_PRESETS.length);
       const sheet=await page.locator('.tm-cs').boundingBox();assert.ok(sheet.x>=-1 && sheet.x+sheet.width<=width+1);

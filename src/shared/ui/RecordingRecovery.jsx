@@ -18,7 +18,7 @@ export function RecordingRecovery({ store, entryId, onRecover, onDownload, t, la
   };
   if (!items.length && !error) return null;
   const button = { minHeight: 44, padding: '8px 12px', border: `1px solid ${t.border}`, borderRadius: 8, color: t.text, background: 'transparent', font: 'inherit', cursor: 'pointer' };
-  return <div data-testid="recording-recovery" style={{ fontFamily: 'var(--ff-body,sans-serif)', fontSize: 14, lineHeight: 1.5, marginBlock: 12, color: t.text }}>
+  return <div data-testid="recording-recovery" style={{ fontFamily: 'var(--tm-font-body, "DM Sans", sans-serif)', fontSize: 14, lineHeight: 1.5, marginBlock: 12, color: t.text }}>
     {!!items.length && <p style={{ margin: '0 0 8px' }}>{L('Zachované nahrávky', 'Recovered recordings')}</p>}
     {items.map(item => <div key={item.id} style={{ paddingBlock: 8, borderBottom: `1px solid ${t.border}`, overflowWrap: 'anywhere' }}>
       <div>{new Date(item.createdAt).toLocaleString(lang === 'en' ? 'en-GB' : 'cs-CZ')} · {item.bytes < 1048576 ? Math.max(1, Math.ceil(item.bytes / 1024)) + ' kB' : (item.bytes / 1048576).toFixed(1) + ' MB'}</div>

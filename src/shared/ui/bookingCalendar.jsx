@@ -11,8 +11,8 @@ import { ACTIVE_CALENDAR_STATUSES, COACH_CALENDAR_ZONE as ZONE, calendarTime, pa
   calendarWallRange, calendarWeekRange, calendarWeekLanes, calendarSlotCells, calendarWorkingCells } from "../../booking/calendar.js";
 
 const PX = 1.5;
-const BODY_FONT = 'var(--tm-font-body, var(--ff-body, "DM Sans", sans-serif))';
-const DISPLAY_FONT = 'var(--tm-font-display, var(--ff-display, "EB Garamond", Georgia, serif))';
+const BODY_FONT = 'var(--tm-font-body, var(--tm-font-body, "DM Sans", sans-serif))';
+const DISPLAY_FONT = 'var(--tm-font-display, var(--tm-font-display, "EB Garamond", Georgia, serif))';
 const genericWeekly = (r, wd) => Number(r.weekday) === wd && !r.service_id && !r.location_id && !r.valid_from && !r.valid_until;
 
 export function writeTimeOff(fetchBooking, block, changes) {

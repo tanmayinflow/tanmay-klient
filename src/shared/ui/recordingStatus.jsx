@@ -5,7 +5,7 @@ export function RecordingStatus({state,onStart,onStop,onCancel,onRetry,onDownloa
   if(!state)return null;
   const L=(cs,en)=>lang==='en'?en:cs, recording=state.phase==='recording', seconds=Math.max(0,Math.floor((tick-state.startedAt)/1000));
   const button={background:'transparent',border:`1px solid ${t.border}`,color:t.text,borderRadius:6,minHeight:44,padding:'7px 10px',font:'inherit',cursor:'pointer'};
-  return <div className="tm-recording-status" style={{background:t.card,color:t.text,border:`1px solid ${t.accent}`,borderRadius:12,padding:'10px 12px',fontFamily:'var(--ff-body,sans-serif)',fontSize:13,boxShadow:t.shadowLift}}>
+  return <div className="tm-recording-status" style={{background:t.card,color:t.text,border:`1px solid ${t.accent}`,borderRadius:12,padding:'10px 12px',fontFamily:'var(--tm-font-body, "DM Sans", sans-serif)',fontSize:13,boxShadow:t.shadowLift}}>
     <style>{`@keyframes tm-recording-breathe{50%{opacity:.35}}.tm-recording-dot{animation:tm-recording-breathe 1.2s ease-in-out infinite}@media(prefers-reduced-motion:reduce){.tm-recording-dot{animation:none}}`}</style>
     <div style={{display:'flex',alignItems:'center',gap:9,marginBottom:recording?8:0}}>
       <span aria-hidden="true" className={recording?'tm-recording-dot':undefined} style={{width:10,height:10,borderRadius:'50%',background:t.accent,flexShrink:0}}/>
