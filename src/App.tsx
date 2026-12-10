@@ -132,7 +132,7 @@ import {
 } from "./shared/ui/appearance.js";
 import { createAppearanceUI } from "./shared/ui/appearance.jsx";
 import { hexA } from "./shared/ui/color.js";
-import { detectLang, setLang as tmSetLang, getLang, L, LV, GS, PL } from "./shared/lang/lang.js";
+import { detectLang, setLang as tmSetLang, getLang, L, LV, GS, PL, tvar } from "./shared/lang/lang.js";
 import { navGroupsFor, dockTabsFor, ROOM_COPY } from "./shared/product/rooms.js";
 import {
   ROLES, deriveCapabilities, roomVisible,
@@ -1341,7 +1341,7 @@ function AreaInlineEditor() {
   const [newIconId, setNewIconId] = useState(null);
   const remove = (a) => {
     const gs = all.filter((g) => g.area === a.name || (g.areas || []).includes(a.name));
-    const msg = gs.length ? L(`Přesunout „${a.name}" do koše? ${gs.length} cílů v této oblasti tam zůstane, jen ztratí přiřazení.`, `Move "${a.name}" to trash? ${gs.length} goals in this area will stay, they just lose the assignment.`) : L(`Přesunout „${a.name}" do koše?`, `Move "${a.name}" to trash?`);
+    const msg = gs.length ? L(`Přesunout „${a.name}" do koše? ${gs.length} ${tvar(gs.length, "cíl", "cíle", "cílů")} v této oblasti tam ${gs.length >= 2 && gs.length <= 4 ? "zůstanou" : "zůstane"}, jen ztratí přiřazení.`, `Move "${a.name}" to trash? ${gs.length} goals in this area will stay, they just lose the assignment.`) : L(`Přesunout „${a.name}" do koše?`, `Move "${a.name}" to trash?`);
     st.ask(msg, () => st.removeArea(a.name));
   };
   const add = () => { const v = newName.trim(); if (!v) return; st.addArea({ name: v, icon: "▦", iconId: newIconId || undefined }); setNewName(""); setNewIconId(null); setAdding(false); };
@@ -10043,7 +10043,7 @@ function tpGenerate(p, exs, sore, obs = {}) {
       "Příprava → dovednost → síla → objem → doplněk → zklidnění. Dovednost je nervová úloha: unavený nervový systém se ji nenaučí, jen se naučí horší verzi. Proto je vpředu a nikdy do selhání.",
       "Prep → skill → strength → volume → accessory → cool-down. Skill is a nervous-system task: a tired nervous system does not learn a position, it learns a worse one. So it goes first, and never to failure."],
     vol: [
-      `${weekly} sérií na vzor za týden (rozpětí pro úroveň ${level}: ${volLo}–${volHi}), rozdělených do ${days} dnů → ${perSession} sérií na relaci. Objem má strop a klesající výnosy; není to ctnost, je to náklad.`,
+      `${weekly} ${tvar(weekly, "série", "série", "sérií")} na vzor za týden (rozpětí pro úroveň ${level}: ${volLo}–${volHi}), rozdělených do ${days} dnů → ${perSession} ${tvar(perSession, "série", "série", "sérií")} na relaci. Objem má strop a klesající výnosy; není to ctnost, je to náklad.`,
       `${weekly} sets per pattern per week (the range for level ${level} is ${volLo}–${volHi}), split across ${days} days → ${perSession} sets per session. Volume has a ceiling and diminishing returns; it is not a virtue, it is a cost.`],
     int: [
       `${goal.reps[0]}–${goal.reps[1]} opakování, dvě v rezervě na první sérii. Netrénujeme do selhání: selhání daní nervový systém a u kalisteniky se forma rozpadá dřív než u činky — a forma JE výkon.`,
@@ -10085,14 +10085,14 @@ function tpGenerate(p, exs, sore, obs = {}) {
     const partsCz = [];
     const partsEn = [];
     if (trimmedTotal.cool) { partsCz.push(`zklidnění je kratší o ${trimmedTotal.cool}`); partsEn.push(`the cool-down is ${trimmedTotal.cool} shorter`); }
-    if (trimmedTotal.sets) { partsCz.push(`ze silové práce ustoupilo ${trimmedTotal.sets} sérií`); partsEn.push(`${trimmedTotal.sets} sets stepped off the strength work`); }
+    if (trimmedTotal.sets) { partsCz.push(`ze silové práce ${tvar(trimmedTotal.sets, "ustoupila", "ustoupily", "ustoupilo")} ${trimmedTotal.sets} ${tvar(trimmedTotal.sets, "série", "série", "sérií")}`); partsEn.push(`${trimmedTotal.sets} sets stepped off the strength work`); }
     why.time = [
       `Máš ${minutes} minut, tak jsem to do nich vešel: ${partsCz.join(" a ")}. Napřed ustupuje tiché — vzory a příčky zůstaly celé. Pod dvě série na cvik nejdu nikdy.`,
       `You have ${minutes} minutes, so it was made to fit: ${partsEn.join(" and ")}. The quiet things yield first — the patterns and the rungs stayed whole. Never below two sets on an exercise.`];
   }
   if (phase.k === "vraci") {
     why.phase = [
-      `Poslední trénink byl před ${phase.gap} dny. Fáze je návrat, ne stavění — objem začíná dole (${weekly} sérií na vzor) a pokles výkonu je teď normální, ne problém.`,
+      `Poslední trénink byl před ${phase.gap} dny. Fáze je návrat, ne stavění — objem začíná dole (${weekly} ${tvar(weekly, "série", "série", "sérií")} na vzor) a pokles výkonu je teď normální, ne problém.`,
       `The last session was ${phase.gap} days ago. The phase is a return, not a build — the volume starts low (${weekly} sets per pattern) and a drop in performance right now is normal, not a problem.`];
   }
   if (obs.consistency != null && obs.consistency < 0.6) {
@@ -10132,7 +10132,7 @@ function tpGenerate(p, exs, sore, obs = {}) {
       `Zapsané omezení (${injuries.map((i) => i.cz).join(", ")}) mění dávku a výběr. Není to diagnóza a tenhle plán žádnou nestanovuje.
 
 ` +
-      `Z plánu jsem vynechal ${nHeld} cviků, u kterých je zatížení toho místa vysoké a mírnější verze neexistuje. Zůstávají v knihovně a můžeš si je kdykoli vybrat sám. Dalších ${nModified} cviků jsem nechal, jen jim ubral: méně sérií, delší pauzy, dál od selhání a zatím žádné zvyšování.
+      `Z plánu jsem vynechal ${nHeld} ${tvar(nHeld, "cvik", "cviky", "cviků")}, ${tvar(nHeld, "u kterého", "u kterých", "u kterých")} je zatížení toho místa vysoké a mírnější verze neexistuje. Zůstávají v knihovně a můžeš si je kdykoli vybrat sám. ${tvar(nModified, "Další", "Další", "Dalších")} ${nModified} ${tvar(nModified, "cvik", "cviky", "cviků")} jsem nechal, jen ${tvar(nModified, "mu", "jim", "jim")} ubral: méně sérií, delší pauzy, dál od selhání a zatím žádné zvyšování.
 
 ` +
       `Co tenhle plán neumí: posoudit, co se stalo, ani sestavit léčbu. Když bolest trvá, zhoršuje se, ubírá sílu nebo přidává brnění, patří to k člověku, který to může vyšetřit — a plán počká.`,

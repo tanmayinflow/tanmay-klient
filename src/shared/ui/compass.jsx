@@ -1,4 +1,5 @@
 import "./landscapeDetails.css";
+import { tvar } from "../lang/lang.js";
 import businessIllustration from "../../artwork/compass-bee.png";
 import { DateField } from './DateField.jsx';
 import {useGuideAction} from "./guideNavigation.jsx";
@@ -763,7 +764,7 @@ export function createCompassUI(deps) {
         <div style={{ marginTop: 18, paddingTop: 14, borderTop: `1px solid ${t.borderSoft}` }}>
           {st.editMode && (
             <button
-              onClick={() => { const msg = gs.length ? L(`Přesunout „${a.name}" do koše? ${gs.length} cílů v této krajině tam zůstane, jen ztratí přiřazení.`, `Move "${a.name}" to trash? ${gs.length} goals in this landscape will stay, they just lose the assignment.`) : L(`Přesunout „${a.name}" do koše?`, `Move "${a.name}" to trash?`); st.ask(msg, () => { st.removeArea(a.name); onClose && onClose(); }); }}
+              onClick={() => { const msg = gs.length ? L(`Přesunout „${a.name}" do koše? ${gs.length} ${tvar(gs.length, "cíl", "cíle", "cílů")} v této krajině tam ${gs.length >= 2 && gs.length <= 4 ? "zůstanou" : "zůstane"}, jen ztratí přiřazení.`, `Move "${a.name}" to trash? ${gs.length} ${gs.length === 1 ? "goal" : "goals"} in this landscape will stay, only the assignment is lost.`) : L(`Přesunout „${a.name}" do koše?`, `Move "${a.name}" to trash?`); st.ask(msg, () => { st.removeArea(a.name); onClose && onClose(); }); }}
               style={{ background: "transparent", border: `1px solid ${t.border}`, borderRadius: "var(--tm-r-pill)", padding: "6px 14px", minHeight: 38, cursor: "pointer", color: t.textMuted, fontFamily: "var(--tm-font-body)", fontSize: 12 }}
             >{L("Přesunout krajinu do koše", "Move landscape to trash")}</button>
           )}
@@ -1044,7 +1045,7 @@ export function createCompassUI(deps) {
       <>
         {go && <button onClick={() => go("kompas")} className="tm-nav-item" style={{ background: "transparent", border: "none", cursor: "pointer", color: t.textMuted, fontFamily: "var(--tm-font-body)", fontSize: 13, padding: "0 8px 14px 0", display: "inline-flex", alignItems: "center", gap: 6, borderRadius: 8 }}><FamilyIcon id="back" size={12} label={L("Zpět","Back")} style={{ display: "inline-block", verticalAlign: "middle" }} />{L("Kompas", "Compass")}</button>}
         <PageTitle icon={<span style={{ color: t.sand, display: "inline-flex" }}><TmIcCile size={34} /></span>} pageKey="cile" kicker={L("Kompas", "Compass")}>{L("Cíle", "Goals")}</PageTitle>
-        <p className="tm-prose" style={pProse(t)}>{live.length} {L("cílů", "goals")} · {nProg} {L("rozpracovaných", "in progress")} · {nDone} {L("hotových.", "done.")}{st.editMode && <span style={{ color: t.textMuted }}>{L(" Klikni na kartu a otevři detail.", " Click a card to open its detail.")}</span>}</p>
+        <p className="tm-prose" style={pProse(t)}>{live.length} {L(tvar(live.length, "cíl", "cíle", "cílů"), live.length === 1 ? "goal" : "goals")} · {nProg} {L(tvar(nProg, "rozpracovaný", "rozpracované", "rozpracovaných"), "in progress")} · {nDone} {L(tvar(nDone, "hotový.", "hotové.", "hotových."), "done.")}{st.editMode && <span style={{ color: t.textMuted }}>{L(" Klikni na kartu a otevři detail.", " Click a card to open its detail.")}</span>}</p>
         <GoalWorkspace />
       </>
     );
