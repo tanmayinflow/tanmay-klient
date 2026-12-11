@@ -60,8 +60,15 @@ export function createVoiceRecorder({ mediaDevices, Recorder, onState, onSave, o
         if (disposed) return;
         pending = true; emit({ phase: 'saving' });
         const blob = new Blob(session.chunks, { type: rec.mimeType || 'audio/webm' });
+        // A recorder that captured nothing used to end silently: no file, no
+        // word. Say so, and leave no empty journal row behind.
+        if (!blob.size) {
+          if (draft) await drafts.remove(draft.id).catch(() => {});
+          failed = null; pending = false; emit(null); onError('empty');
+          return;
+        }
         try {
-          if (blob.size) await onSave(blob, draft);
+          await onSave(blob, draft);
           if (draft && !retainDraft) await drafts.remove(draft.id);
         failed = null; emit(session.limitReached ? {phase:'limit',bytes:blob.size} : null);
         } catch { failed = { blob, draft }; emit({ phase: 'failed' }); onError('save'); }

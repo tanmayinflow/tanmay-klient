@@ -400,6 +400,79 @@ function tmRecordingFile(blob, draft) {
   return file;
 }
 function tmDownloadRecording(blob, draft) { const file = tmRecordingFile(blob, draft); return tmDlBlob(file, file.name); }
+/* NAHRÁVKA JE ULOŽENÁ, AŽ KDYŽ O NÍ VÍ DOKUMENT V TOMHLE ZAŘÍZENÍ.
+   Příloha se do zápisu připisuje přes React: `updateEntry` změnu jen zařadí
+   a na disk ji pošle až další vykreslení. Dřívější kontrola počkala jediný
+   tik (`setTimeout 0`) a pak se zeptala úložiště. Kde vykreslení přišlo až
+   po tom tiku (Safari na iPhonu, pomalejší telefon), úložiště o příloze
+   ještě nevědělo a hotová nahrávka skončila hláškou „čeká na uložení",
+   i když v zápisu mezitím byla. Tady se nečeká na pořadí úloh, ale na
+   výsledek: dokud dokument uložený v zařízení nezná id přílohy, počká se
+   a zkusí se to znovu. Teprve potom smí zmizet záchranná kopie. */
+async function tmPotvrdPrilohu(id, limitMs = 12000) {
+  const hledane = '"id":' + JSON.stringify(id);
+  const ulozena = () => { try { return (window.localStorage.getItem(LS_COLL) || "").includes(hledane); } catch { return false; } };
+  const konec = Date.now() + limitMs;
+  for (;;) {
+    await TM_LOCAL_WRITER.settled();
+    if (ulozena()) return true;
+    const chyba = TM_LOCAL_WRITER.currentFailure();
+    // „pending" je jen fronta · skutečné selhání (plné úložiště, odepřený přístup) se nahlásí hned
+    if (chyba && chyba.kind !== "pending") throw new Error("recording-document-pending");
+    if (Date.now() >= konec) throw new Error("recording-reference-pending");
+    await new Promise(resolve => setTimeout(resolve, 60));
+  }
+}
+function tmNahravkaHlaska(reason) {
+  return reason === "save" ? L("Nahrávka čeká na uložení. Zkus uložení znovu nebo ji stáhni.", "The recording is waiting to be saved. Retry or download it.")
+    : reason === "checkpoint" ? L("Záchrannou kopii nahrávky nelze zapsat. Zkontroluj volné místo. Hotový zvuk můžeš stáhnout.", "The recording recovery copy could not be saved. Check available space. You can download the captured audio.")
+    : reason === "unsupported" ? L("Tento prohlížeč neumí nahrávat zvuk.", "This browser cannot record audio.")
+    : reason === "empty" ? L("Mikrofon nic nenahrál. Zkontroluj, jestli není ztlumený, a zkus to znovu.", "The microphone recorded nothing. Check that it is not muted and try again.")
+    : L("Nahrávání se nepodařilo. Zkontroluj povolení mikrofonu a zkus to znovu.", "Recording failed. Check microphone permission and try again.");
+}
+/* NAHRÁVKA HLASU · jedna cesta pro každé psací místo.
+   Dřív ji uměla jen otevřená karta zápisu na telefonu. Dnešní zápis v Deníku,
+   rozepsaná poznámka, psaní na celou stránku, postřehy u pramene ani lišta na
+   počítači ji nenabízely, takže „přidat nahrávku" na většině míst nešlo vůbec.
+   Háček dostane jen to, co se liší: komu nahrávka patří a jak se k němu
+   připojí soubor. Nahrává se do téže přílohy jako zvukový soubor, takže
+   přehrávání, sdílení i mazání už existují. Rekordér vzniká až s prvním
+   nahráváním — karet v seznamu jsou stovky a každý drží posluchače okna. */
+function useNahravka({ entryId, kind, attach, locked = false }) {
+  const { t } = useT();
+  const st = useStore();
+  const stRef = React.useRef(st); stRef.current = st;
+  const [recording, setRecording] = useState(null);
+  const recorderRef = React.useRef(null);
+  const attachRef = React.useRef(attach); attachRef.current = attach;
+  const lockedRef = React.useRef(locked); lockedRef.current = locked;
+  // úložiště záchranných kopií patří účtu (jedno na účet) · když není k mání, nahrávka se nenabídne
+  let recordingStore = null;
+  try { recordingStore = tmRecordingStore(); } catch { recordingStore = null; }
+  const save = React.useCallback(async (blob, draft) => {
+    const pripoj = attachRef.current;
+    if (!pripoj || lockedRef.current) throw new Error("recording-not-saved");
+    const added = await pripoj([tmRecordingFile(blob, draft)]);
+    if (!added?.length) throw new Error("recording-not-saved");
+    await tmPotvrdPrilohu(added[0].id);
+  }, []);
+  const metaRef = React.useRef(null); metaRef.current = { entryId, kind, recordingStore };
+  const rekorder = React.useCallback(() => {
+    if (!recorderRef.current) {
+      const m = metaRef.current;
+      recorderRef.current = createVoiceRecorder({ mediaDevices: navigator.mediaDevices, Recorder: globalThis.MediaRecorder, onState: setRecording,
+        drafts: m.recordingStore, metadata: { entryId: m.entryId, kind: m.kind }, audioBitsPerSecond: () => readStoragePreferences(tmFileNamespace()).audioKbps * 1000,
+        onSave: save, onError: reason => stRef.current.ask(tmNahravkaHlaska(reason), null) });
+    }
+    return recorderRef.current;
+  }, [save]);
+  // jiný zápis = jiný rekordér · rozběhnutá nahrávka se zastaví a zůstane v záchranné kopii
+  React.useEffect(() => () => { const r = recorderRef.current; recorderRef.current = null; if (r) { r.dispose(); setRecording(null); } }, [entryId, recordingStore]);
+  const lze = !!attach && !locked && !!recordingStore;
+  const status = recording ? <RecordingStatus state={recording} t={t} lang={LANG} onStart={() => rekorder().start()} onStop={() => rekorder().stop()} onCancel={() => rekorder().cancel()} onRetry={() => rekorder().retry()} onDownload={() => { const blob = rekorder().failedBlob(); if (blob) tmDownloadRecording(blob); }} /> : null;
+  const recovery = recordingStore ? <RecordingRecovery store={recordingStore} entryId={entryId} onRecover={lze ? save : undefined} onDownload={tmDownloadRecording} t={t} lang={LANG} refresh={recording?.phase} /> : null;
+  return { start: lze ? () => { rekorder().start(); } : undefined, status, recovery };
+}
 // ---- R2 file store (cloud, cross-device) ----
 // Media (images, files, audio, covers, icons) live in R2, referenced by id.
 // The IndexedDB helpers above are kept as the substrate for a future per-page
@@ -2042,6 +2115,23 @@ function NahledPoznamky({ entry, kind = "notebook", tags = [], onZavri, onPsat, 
   const [editing, setEditing] = useState(!pagingControls);
   const stranky = !editing && entry.rezim === "stranky";
   const saveText = onChange || (value => st.updateEntry(kind, entry.id, {text:value}));
+  /* PŘÍLOHY A HLAS I NA CELÉ STRÁNCE. Vlastní zápis si soubor připíše sám.
+     Cizí text (postřehy u pramene přes `onChange`) přílohy nemá kam dát,
+     tam zůstává jen obrázek do textu. */
+  const vlastni = !onChange;
+  const pripoj = vlastni ? async (files) => {
+    if (entry.zamek || !files?.length) return [];
+    const added = await filesToAtts(files, st.ask);
+    if (added.length) st.updateEntry(kind, entry.id, current => current.zamek ? {} : ({ att: [...(current.att || []).filter(a => !added.some(n => n.id === a.id)), ...added] }));
+    return added;
+  } : null;
+  const hlas = useNahravka({ entryId: entry.id, kind, attach: pripoj, locked: !!entry.zamek });
+  const prilohy = entry.att;
+  /* SPODEK. Plynulý text sahá až k hraně displeje a roluje celá plocha:
+     dřív končil 64 px + bezpečná zóna nad hranou (na iPhonu 98 px) a v tom
+     pruhu se nedalo ani číst, ani začít rolovat. Jen stránky potřebují
+     pevnou výšku sloupce a pod ní řádek s číslem stránky. */
+  const spodek = stranky ? (pagingControls ? "calc(64px + env(safe-area-inset-bottom))" : "calc(44px + env(safe-area-inset-bottom))") : 0;
   React.useEffect(() => { tmZamkniStranku(); tmListovaniStuj(); return () => { tmOdemkniStranku(); tmListovaniJdi(); }; }, []);
   React.useEffect(() => tmEscVrstva(() => onZavri()), [onZavri]);
   const teloRef = React.useRef(null);
@@ -2065,11 +2155,14 @@ function NahledPoznamky({ entry, kind = "notebook", tags = [], onZavri, onPsat, 
       {/* Čtení sahá k malému zápatí a bezpečné hraně, bez rezervy na skrytý dok.
           Klepnutí do textu vrací zpátky k psaní. */}
       <div ref={teloRef} onClick={e=>e.stopPropagation()} className={"tm-scroll tm-nahled-telo" + (stranky ? " tm-stranky" : "")}
-        style={{ position: "absolute", left: 0, right: 0, top: "calc(64px + env(safe-area-inset-top))", bottom: "calc(64px + env(safe-area-inset-bottom))", overflowY: stranky ? "hidden" : "auto", overflowX: "hidden", overscrollBehavior: "contain", padding: "0 18px", cursor: editing ? "text" : "auto" }}>
+        style={{ position: "absolute", left: 0, right: 0, top: "calc(64px + env(safe-area-inset-top))", bottom: spodek, overflowY: stranky ? "hidden" : "auto", overflowX: "hidden", overscrollBehavior: "contain", WebkitOverflowScrolling: "touch", padding: stranky ? "0 18px" : "0 18px calc(28px + env(safe-area-inset-bottom))", cursor: editing ? "text" : "auto" }}>
         <div className={!editing && stranky ? "tm-strcol" : undefined} style={!editing && stranky ? undefined : { maxWidth: 640, margin: "0 auto" }}>
-          {!!entry.att?.length && <AttachmentStrip att={entry.att} />}
-          {editing ? <RichArea value={entry.text||""} onChange={saveText} zamek={!!entry.zamek} zen={false}/>
+          {!!prilohy?.length && <AttachmentStrip att={prilohy} onRemove={editing && vlastni && !entry.zamek ? ((id) => st.updateEntry(kind, entry.id, current => current.zamek ? {} : ({ att: (current.att || []).filter((x) => x.id !== id) }))) : undefined} />}
+          {editing ? <RichArea value={entry.text||""} onChange={saveText} zamek={!!entry.zamek} zen={false} onPasteFiles={pripoj || undefined} naPrilohu={hlas.start} recordingStatus={hlas.status}/>
             : <div className="tm-rich" dangerouslySetInnerHTML={{ __html: html }} />}
+          {editing && hlas.recovery}
+          {/* Rada stojí za textem, ne nad ním: pevný pruh u hrany displeje ubíral čtení místo. */}
+          {!editing && !stranky && <p className="tm-nahled-rada" style={{ margin: "28px 0 0", textAlign: "center", fontFamily: FONT_BODY, fontStyle: "italic", fontSize: 12, lineHeight: 1.5, color: hexA(t.textMuted, 0.75) }}>{L("Text můžeš upravit tlačítkem Psát", "Use Write to edit this text")}</p>}
         </div>
       </div>
       {/* Nápověda i počet stránek mají společné malé zápatí. Text může
@@ -2078,10 +2171,10 @@ function NahledPoznamky({ entry, kind = "notebook", tags = [], onZavri, onPsat, 
         <button type="button" aria-label={L("Předchozí stránka","Previous page")} disabled={str.strana<=1} onClick={()=>str.jdi(str.strana-2)} style={{...iconBtn(t),width:44,height:44,flexShrink:0}}><FamilyIcon id="back" size={16}/></button>
         <span style={{flex:1,minWidth:0,textAlign:"center"}}><span role="status" aria-live="polite" aria-atomic="true" aria-label={L("Stránka "+str.strana+" z "+str.pocet,"Page "+str.strana+" of "+str.pocet)} style={{fontVariantNumeric:"tabular-nums"}}>{str.strana} / {str.pocet}</span><span style={{display:"block",fontStyle:"italic"}}>{L("Text můžeš upravit tlačítkem Psát","Use Write to edit this text")}</span></span>
         <button type="button" aria-label={L("Další stránka","Next page")} disabled={str.strana>=str.pocet} onClick={()=>str.jdi(str.strana)} style={{...iconBtn(t),width:44,height:44,flexShrink:0}}><FamilyIcon id="forward" size={16}/></button>
-      </div> : <div style={{ position: "absolute", left: 18, right: 18, bottom: "calc(16px + env(safe-area-inset-bottom))", display: "flex", alignItems: "center", gap: 12, fontFamily: FONT_BODY, fontStyle: "italic", fontSize: 12, lineHeight: 1.5, color: hexA(t.textMuted, 0.75), pointerEvents: "none" }}>
+      </div> : stranky ? <div style={{ position: "absolute", left: 18, right: 18, bottom: "calc(10px + env(safe-area-inset-bottom))", display: "flex", alignItems: "center", gap: 12, fontFamily: FONT_BODY, fontStyle: "italic", fontSize: 12, lineHeight: 1.5, color: hexA(t.textMuted, 0.75), pointerEvents: "none" }}>
         <span style={{ flex: 1, minWidth: 0, textAlign: "center" }}>{L("Text můžeš upravit tlačítkem Psát", "Use Write to edit this text")}</span>
-        {stranky && <CisloStranky strana={str.strana} pocet={str.pocet} t={t} style={{ position: "static", flexShrink: 0, fontStyle: "normal", whiteSpace: "nowrap" }} />}
-      </div>
+        <CisloStranky strana={str.strana} pocet={str.pocet} t={t} style={{ position: "static", flexShrink: 0, fontStyle: "normal", whiteSpace: "nowrap" }} />
+      </div> : null
       }
       {settings && nastaveni && <NastaveniPoznamky entry={entry} kind={kind} tags={tags} onClose={() => setNastaveni(false)} onPryc={() => { setNastaveni(false); onZavri(); }} />}
     </div>,
@@ -2529,6 +2622,46 @@ function tmPocatekListy() {
   } catch { return 0; }
 }
 // první rolující předek · v listu s poznámkou neroluje stránka, ale list
+/* KDE PRÁVĚ STOJÍ KURZOR.
+   Sbalený rozsah nemá ve WebKitu (Safari, iPhone) často žádný obdélník.
+   Dřív se pak vzal obdélník celého odstavce. U dlouhého odstavce to znamenalo
+   „spodek je pod lištou", list odjel o celou výšku odstavce a řádek, do
+   kterého se psalo, zmizel nahoře z displeje. Proto se měří znak vedle
+   kurzoru; když nejde změřit ani ten, vrací se null a neroluje se vůbec. */
+const TM_KURZOR_RADEK = 96;   // vyšší blok už neříká, kde v něm kurzor je
+const TM_DOTEK_MS = 2500;     // dotek bez pohybu a bez zvednutí · po téhle době se nepočítá
+function tmKurzorRect(s) {
+  try {
+    if (!s || !s.rangeCount) return null;
+    const plny = (r) => (r && (r.height > 0 || r.top > 0 || r.bottom > 0) ? r : null);
+    const rozsah = s.getRangeAt(0);
+    const rs = rozsah.getClientRects();
+    let r = plny(rs && rs.length ? rs[rs.length - 1] : rozsah.getBoundingClientRect());
+    if (r) return r;
+    const uzel = s.focusNode, pos = s.focusOffset;
+    if (!uzel) return null;
+    const mer = document.createRange();
+    if (uzel.nodeType === 3) {
+      if (pos < uzel.length) { mer.setStart(uzel, pos); mer.setEnd(uzel, pos + 1); const q = mer.getClientRects(); r = plny(q.length ? q[0] : mer.getBoundingClientRect()); if (r) return r; }
+      if (pos > 0) { mer.setStart(uzel, pos - 1); mer.setEnd(uzel, pos); const q = mer.getClientRects(); r = plny(q.length ? q[q.length - 1] : mer.getBoundingClientRect()); if (r) return r; }
+    } else if (uzel.nodeType === 1) {
+      // kurzor stojí mezi dětmi prvku · před `pred`, nebo (na konci) za posledním
+      const pred = uzel.childNodes[pos], dite = pred || uzel.childNodes[pos - 1];
+      if (dite) {
+        if (dite.nodeType === 1) { r = plny(dite.getBoundingClientRect()); if (r && r.height <= TM_KURZOR_RADEK) return r; }
+        // vysoký blok · první řádek, když kurzor stojí před ním, poslední, když za ním
+        mer.selectNodeContents(dite);
+        const q = mer.getClientRects();
+        r = plny(q.length ? q[pred ? 0 : q.length - 1] : null);
+        if (r && r.height <= TM_KURZOR_RADEK) return r;
+      }
+    }
+    // prázdný řádek · krátký blok stačí; dlouhý odstavec polohu kurzoru neprozradí
+    const blok = uzel.nodeType === 1 ? uzel : uzel.parentElement;
+    r = blok ? plny(blok.getBoundingClientRect()) : null;
+    return r && r.height <= TM_KURZOR_RADEK ? r : null;
+  } catch { return null; }
+}
 function tmRolujiciPredek(el) {
   for (let n = el; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
     try {
@@ -2672,19 +2805,23 @@ function PsaciLista({ exec, onImage, imageInputId, attachmentInputId, onZen, zen
      překryv, ne stránka — posouvá se tedy nejbližší rolující předek. */
   React.useEffect(() => {
     if (!kl.otevrena && !zen && !focused) return;
-    let t2 = 0;
+    let t2 = 0, prst = 0;   // čas posledního doteku · 0 = prst na displeji není
     const hlidej = () => {
       window.clearTimeout(t2);
       t2 = window.setTimeout(() => {
         try {
+          // Prst na displeji = člověk roluje nebo táhne kurzor · do toho se nesahá.
+          // Zvednutí prstu se ale může ztratit: tlačítko pod prstem zmizí a událost
+          // už k dokumentu nedojde. Dotek bez pohybu proto po chvíli přestává platit,
+          // jinak by hlídání zůstalo vypnuté až do dalšího klepnutí.
+          if (prst && Date.now() - prst < TM_DOTEK_MS) return;
           const s = window.getSelection();
-          if (!s || !s.rangeCount) return;
-          let r = s.getRangeAt(0).getBoundingClientRect();
+          // jen blikající kurzor v psacím poli · vybraný text a obyčejná pole si hlídá systém
+          if (!s || !s.rangeCount || !s.isCollapsed) return;
           const uzel = s.anchorNode && (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement);
-          if (!r || (!r.height && !r.top)) {
-            if (!uzel) return;
-            r = uzel.getBoundingClientRect();
-          }
+          if (!uzel || !uzel.isContentEditable) return;
+          const r = tmKurzorRect(s);
+          if (!r) return;
           // spodek viditelného výřezu v souřadnicích rozvržení · iOS výřez při psaní posouvá (offsetTop)
           const vv = window.visualViewport;
           const strop = (vv ? (vv.offsetTop || 0) + vv.height : window.innerHeight) - TM_LISTA_V - 22;
@@ -2696,10 +2833,21 @@ function PsaciLista({ exec, onImage, imageInputId, attachmentInputId, onZen, zen
         } catch {}
       }, 120);
     };
+    const dolu = () => { prst = Date.now(); };
+    const nahoru = (e) => { prst = e.touches && e.touches.length ? Date.now() : 0; };
     document.addEventListener("selectionchange", hlidej);
     document.addEventListener("input", hlidej, true);
+    document.addEventListener("touchstart", dolu, { passive: true, capture: true });
+    document.addEventListener("touchmove", dolu, { passive: true, capture: true });
+    document.addEventListener("touchend", nahoru, { passive: true, capture: true });
+    document.addEventListener("touchcancel", nahoru, { passive: true, capture: true });
     hlidej();
-    return () => { window.clearTimeout(t2); document.removeEventListener("selectionchange", hlidej); document.removeEventListener("input", hlidej, true); };
+    return () => {
+      window.clearTimeout(t2);
+      document.removeEventListener("selectionchange", hlidej); document.removeEventListener("input", hlidej, true);
+      document.removeEventListener("touchstart", dolu, true); document.removeEventListener("touchmove", dolu, true);
+      document.removeEventListener("touchend", nahoru, true); document.removeEventListener("touchcancel", nahoru, true);
+    };
   }, [kl.otevrena, zen, focused]);
 
   const stav = (c) => { try { return document.queryCommandState(c); } catch { return false; } };
@@ -3694,7 +3842,7 @@ function tmHilite(name, theme) {
     if (!mark) { tmToggleWrap("mark", "tm-hl"); mark = tmMarkAncestor(["MARK"]); }
     if (mark) { mark.setAttribute("data-highlight", name); mark.style.background = editorHighlight(name, theme); }
   }
-function MdToolbar({ exec, onImage, imageInputId, onZen, zen, blockOf, setBlock, insertHr, sazec, zeSouboru, zarovnej, undo, redo, canUndo, canRedo }) {
+function MdToolbar({ exec, onImage, imageInputId, attachmentInputId, naPrilohu, onZen, zen, blockOf, setBlock, insertHr, sazec, zeSouboru, zarovnej, undo, redo, canUndo, canRedo }) {
   const { t } = useT();
   const [, force] = useState(0);
   const [palOpen, setPalOpen] = useState(false);
@@ -3841,6 +3989,9 @@ function MdToolbar({ exec, onImage, imageInputId, onZen, zen, blockOf, setBlock,
         style={{ ...btn(false), padding: "2px 7px", cursor: canUndo ? "pointer" : "default", opacity: canUndo ? 1 : 0.3 }}><TmIcHistorie size={14} /></button></>}
       {onImage && <>{sep}
       <FilePickerLabel inputId={imageInputId} title={L("Vložit obrázek", "Insert image")} onClick={onImage} style={{ ...btn(false), padding: "2px 7px" }}><FamilyIcon id="image" size={14} /></FilePickerLabel></>}
+      {/* Soubor a nahrávka · na počítači dřív chyběly úplně, šlo je přidat jen z telefonu. */}
+      {attachmentInputId && <FilePickerLabel inputId={attachmentInputId} title={L("Soubor v příloze", "File as an attachment")} aria-label={L("Soubor v příloze", "File as an attachment")} style={{ ...btn(false), padding: "2px 7px" }}><ClipIcon size={14} /></FilePickerLabel>}
+      {naPrilohu && <button type="button" title={L("Zvuková nahrávka", "Voice recording")} aria-label={L("Zvuková nahrávka", "Voice recording")} onPointerDown={(e) => e.preventDefault()} onClick={() => naPrilohu("nahravka")} style={{ ...btn(false), padding: "2px 7px" }}><FamilyIcon id="mic" size={14} /></button>}
       {onZen && <>{sep}
       <button type="button" title={zen ? L("Zpět do stránky", "Back to the page") : L("Klidné psaní · jen text", "Quiet writing · text only")} onPointerDown={(e) => { e.preventDefault(); onZen(); }} style={{ ...btn(zen), padding: "2px 7px" }}><FamilyIcon id={zen ? "shrink" : "fullscreen"} size={14} /></button></>}
     </div>
@@ -4626,7 +4777,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
           neuteče a klávesnice nic nezakrývá. */}
       {siroko && recordingStatus}
       {!zamek && (focused || zen || recordingStatus) && (siroko
-        ? <MdToolbar exec={exec} imageInputId={imageInputId} onImage={openImage} onZen={zenAllowed ? () => setZen((z) => !z) : null} zen={zen} blockOf={blockOf} setBlock={setBlock} insertHr={insertHr} sazec={sazec} zeSouboru={souborInputId} zarovnej={zarovnej} undo={stx && stx.undo} redo={stx && stx.redo} canUndo={!!(stx && stx.canUndo)} canRedo={!!(stx && stx.canRedo)} />
+        ? <MdToolbar exec={exec} imageInputId={imageInputId} attachmentInputId={onPasteFiles ? attachmentInputId : undefined} naPrilohu={naPrilohu} onImage={openImage} onZen={zenAllowed ? () => setZen((z) => !z) : null} zen={zen} blockOf={blockOf} setBlock={setBlock} insertHr={insertHr} sazec={sazec} zeSouboru={souborInputId} zarovnej={zarovnej} undo={stx && stx.undo} redo={stx && stx.redo} canUndo={!!(stx && stx.canUndo)} canRedo={!!(stx && stx.canRedo)} />
         : <PsaciLista recordingStatus={recordingStatus} exec={exec} imageInputId={imageInputId} attachmentInputId={onPasteFiles ? attachmentInputId : undefined} onImage={openImage} naPrilohu={naPrilohu} onZmensit={onZmensit} onZen={zenAllowed ? () => setZen((z) => !z) : null} zen={zen} focused={focused} blockOf={blockOf} setBlock={setBlock} insertHr={insertHr} sazec={sazec} zeSouboru={souborInputId} undo={stx && stx.undo} redo={stx && stx.redo} canUndo={!!(stx && stx.canUndo)} canRedo={!!(stx && stx.canRedo)} />)}
       {posloucham && (
         <div style={{ display: "flex", alignItems: "center", gap: 9, background: t.callout, border: `1px solid ${hexA(t.accent, 0.35)}`, borderRadius: 8, padding: "6px 12px", margin: "6px 0" }}>
@@ -4883,28 +5034,9 @@ function NotebookCard({ entry, tags, selecting, selected, onToggleSel, onDragSel
      existují a nic se kvůli tomu nezdvojuje. Nahrávání drží jediný proud
      ze zařízení — po zastavení se poctivě zavře, jinak by na telefonu
      zůstala svítit tečka u mikrofonu. */
-  const [recording,setRecording] = useState(null);
-  const recorderRef = React.useRef(null);
-  const attachRef = React.useRef(attachFiles); attachRef.current=attachFiles;
-  const recordingStore = React.useMemo(() => tmRecordingStore(), [entry.id]);
-  const saveVoice = async (blob, draft) => {
-    const added = await attachRef.current([tmRecordingFile(blob,draft)]);
-    if (!added?.length) throw new Error("recording-not-saved");
-    await new Promise(resolve => setTimeout(resolve,0));
-    await TM_LOCAL_WRITER.settled();
-    if (TM_LOCAL_WRITER.currentFailure()) throw new Error("recording-document-pending");
-    const saved = JSON.parse(window.localStorage.getItem(LS_COLL) || "{}");
-    if (!(saved[kind] || []).find(row=>row.id===entry.id)?.att?.some(att=>att.id===added[0].id)) throw new Error("recording-reference-pending");
-  };
-  const saveVoiceRef = React.useRef(saveVoice); saveVoiceRef.current = saveVoice;
-  React.useEffect(()=>{
-    const controller=createVoiceRecorder({mediaDevices:navigator.mediaDevices,Recorder:globalThis.MediaRecorder,onState:setRecording,
-      drafts:recordingStore,metadata:{entryId:entry.id,kind},audioBitsPerSecond:()=>readStoragePreferences(tmFileNamespace()).audioKbps*1000,onSave:(blob,draft)=>saveVoiceRef.current(blob,draft),
-      onError:reason=>stRef.current.ask(reason==="save"?L("Nahrávka čeká na uložení. Zkus uložení znovu nebo ji stáhni.","The recording is waiting to be saved. Retry or download it."):reason==="checkpoint"?L("Záchrannou kopii nahrávky nelze zapsat. Zkontroluj volné místo. Hotový zvuk můžeš stáhnout.","The recording recovery copy could not be saved. Check available space. You can download the captured audio."):reason==="unsupported"?L("Tento prohlížeč neumí nahrávat zvuk.","This browser cannot record audio."):L("Nahrávání se nepodařilo. Zkontroluj povolení mikrofonu a zkus to znovu.","Recording failed. Check microphone permission and try again."),null)});
-    recorderRef.current=controller;return()=>controller.dispose();
-  },[entry.id,recordingStore]);
-  const recordingStatus=recording?<RecordingStatus state={recording} t={t} lang={LANG} onStart={()=>recorderRef.current.start()} onStop={()=>recorderRef.current.stop()} onCancel={()=>recorderRef.current.cancel()} onRetry={()=>recorderRef.current.retry()} onDownload={()=>{const blob=recorderRef.current.failedBlob();if(blob)tmDownloadRecording(blob);}}/>:null;
-  const naPrilohu = () => recorderRef.current.start();
+  const hlas = useNahravka({ entryId: entry.id, kind, attach: attachFiles, locked: !!entry.zamek });
+  const recordingStatus = hlas.status;
+  const naPrilohu = hlas.start;
 
   const colorOf = (name) => ((tags.find((x) => x[0] === name)) || [])[1] || "default";
   const selTags = entryTags(entry);
@@ -5001,8 +5133,8 @@ function NotebookCard({ entry, tags, selecting, selected, onToggleSel, onDragSel
             </div>
           )}
           <AttachmentStrip att={entry.att} onRemove={(st.editMode || full) && !entry.zamek ? ((id) => st.updateEntry(kind, entry.id, { att: (entry.att || []).filter((x) => x.id !== id) })) : undefined} />
-          <RichArea recordingStatus={full ? recordingStatus : null} value={entry.text || ""} onChange={(v) => st.updateEntry(kind, entry.id, { text: v })} zamek={!!entry.zamek} onPasteFiles={attachFiles} naPrilohu={full ? naPrilohu : undefined} onZmensit={full ? onZmensit : undefined} stranky={full && entry.rezim === "stranky"} />
-          <RecordingRecovery store={recordingStore} entryId={entry.id} onRecover={saveVoice} onDownload={tmDownloadRecording} t={t} lang={LANG} refresh={recording?.phase}/>
+          <RichArea recordingStatus={full ? recordingStatus : null} value={entry.text || ""} onChange={(v) => st.updateEntry(kind, entry.id, { text: v })} zamek={!!entry.zamek} onPasteFiles={attachFiles} naPrilohu={naPrilohu} onZmensit={full ? onZmensit : undefined} stranky={full && entry.rezim === "stranky"} />
+          {hlas.recovery}
           {full && <Backlinks title={entry.title} selfId={entry.id} />}
         </div>
       )}
@@ -5161,6 +5293,7 @@ function PageNotebook({ koren, korenNazev }) {
     if (added.length) st.persistColl(coll => updateWritingDraft(coll, "notebook", noteSeed, !draft, current => ({ att: [...(current.att || []), ...added] })));
     return added;
   };
+  const hlasKoncept = useNahravka({ entryId: noteSeed.id, kind: "notebook", attach: koren ? null : attachToDraft });
   const writeDraft = (text) => {
     const firstLine = tmPlain(text).trim().split("\n")[0];
     const title = firstLine.length > 46 ? firstLine.slice(0, 44).trimEnd() + "…" : firstLine;
@@ -5373,7 +5506,8 @@ function PageNotebook({ koren, korenNazev }) {
             </>}
           </div>
           {draft?.att?.length > 0 && <AttachmentStrip att={draft.att} />}
-          <RichArea key={noteFolder} value={draft?.text || ""} onChange={writeDraft} onPasteFiles={attachToDraft} placeholder={L("Piš…", "Write…")} />
+          <RichArea key={noteFolder} value={draft?.text || ""} onChange={writeDraft} onPasteFiles={attachToDraft} naPrilohu={hlasKoncept.start} recordingStatus={hlasKoncept.status} placeholder={L("Piš…", "Write…")} />
+          {hlasKoncept.recovery}
         </div>
       )}
       {/* jeden řádek, dvě cesty · pero je rychlá poznámka, zbytek řádku
@@ -5584,6 +5718,7 @@ function PageJournal() {
     if (added.length) st.persistColl(coll => updateWritingDraft(coll, "journal", journalSeed, !todayEntry, current => ({ att: [...(current.att || []), ...added] })));
     return added;
   };
+  const hlasDnes = useNahravka({ entryId: journalSeed.id, kind: "journal", attach: attachToday, locked: !!todayEntry?.zamek });
 
   // ---- Na tento den · návrat na stejné místo v jiném roce ----
   const md = today.slice(5);
@@ -5775,7 +5910,8 @@ function PageJournal() {
               ne do deníku, a hlavně: kdo podnět odklidí, chce ticho, ne jinou
               otázku na jeho místě. */}
           {todayEntry && <AttachmentStrip att={todayEntry.att} onRemove={st.editMode ? ((id) => st.updateEntry("journal", todayEntry.id, { att: (todayEntry.att || []).filter((x) => x.id !== id) })) : undefined} />}
-          <RichArea key={today} value={todayEntry ? todayEntry.text || "" : ""} onChange={writeToday} onPasteFiles={attachToday} placeholder={L("Piš…", "Write…")} />
+          <RichArea key={today} value={todayEntry ? todayEntry.text || "" : ""} onChange={writeToday} onPasteFiles={attachToday} naPrilohu={hlasDnes.start} recordingStatus={hlasDnes.status} placeholder={L("Piš…", "Write…")} />
+          {hlasDnes.recovery}
           {/* „ZAPSAT DEN BEZ PSANÍ" ZRUŠENO. Zakládalo to zápisek s textem
               „— beze slov", aby den nevypadal jako vynechaný. Jenže tím do
               deníku přibyl záznam, který nic neříká a v archivu pak navždycky
@@ -8652,7 +8788,7 @@ const { OriginBadge, ContentDetail, ContentRow, PageContent } = createSourcesUI(
   useT, useStore, L, LV, hexA, uid, getLang,
   Tag, Select, PropRow,
   PageTitle, Prazdno, CenterSheet, RichArea, AttachmentStrip, filesToAtts,
-  NotesReader: NahledPoznamky,
+  NotesReader: NahledPoznamky, useVoiceNote: useNahravka,
   ViewCycle, HdrIcon, HdrSearch, HdrLbl, FiltrPill, UndoBar, useHoldSelect, RoomView, TmIcFiltr, tmViewOk,
   useHoldReorder, PinDot, PinToggle, isEntryPinned, entryFileIds, imgSrc, r2Put, r2Del, resizeImageToBlob,
   TmIcPrameny, TmIcLupa, TmIcKniha, ClipIcon, TmArtKapka,
@@ -15918,7 +16054,10 @@ export default function App() {
           .tm-rich [data-chk="1"] { color: ${t.textMuted}; }
           /* seznamy · značka stojí mimo text, aby se do ní nedalo psát ani ji smazat po znacích */
           .tm-rich [data-ol], .tm-rich [data-ul] { position: relative; padding-left: calc(24px * var(--tm-read, 1)); margin-bottom: calc(6px * var(--tm-read, 1)); }
-          .tm-rich .tm-mk { position: absolute; left: 0; top: 0; width: calc(16px * var(--tm-read, 1)); text-align: right; color: ${t.textMuted}; user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
+          /* Značka se kotví pravým okrajem a neláme se: „10." se do šestnácti
+             pixelů nevešlo a rozpadlo se na „1" a „0." pod sebou. Delší číslo
+             teď přesahuje doleva do okraje, text položky zůstává na místě. */
+          .tm-rich .tm-mk { position: absolute; left: auto; right: calc(100% - 16px * var(--tm-read, 1)); top: 0; min-width: calc(16px * var(--tm-read, 1)); white-space: nowrap; overflow-wrap: normal; word-break: normal; text-align: right; color: ${t.textMuted}; user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
           .tm-rich [data-ul] .tm-mk { font-size: 0; }
           .tm-rich [data-ul] .tm-mk:after { content: ""; display: inline-block; width: calc(5px * var(--tm-read, 1)); height: calc(5px * var(--tm-read, 1)); border-radius: 50%; border: 1px solid ${t.textMuted}; vertical-align: middle; margin-top: calc(10px * var(--tm-read, 1)); }
           .tm-rich [data-qt] { border-left: 1px solid ${hexA(t.sage, 0.55)}; padding-left: calc(18px * var(--tm-read, 1)); margin: calc(20px * var(--tm-read, 1)) 0; line-height: ${tmTypeScale().qt.lh}; font-style: italic; color: ${t.text || t.textSec}; }

@@ -357,3 +357,62 @@ test("Nastavení má sedm sekcí v dohodnutém pořadí a každé nastavení jed
   assert.ok(!sheet.includes("Stáhnout textovou zálohu"), "textová záloha má jedno tlačítko, v bloku zálohy");
   assert.match(sheet, /className="tm-settings" style=\{\{ fontFamily: FONT_BODY \}\}/, "obal dává písmo domu všemu uvnitř");
 });
+
+test("uložení nahrávky nečeká na pořadí úloh, ale na dokument v zařízení", () => {
+  // Kontrola počkala jeden tik (`setTimeout 0`) a zeptala se úložiště dřív, než
+  // React přílohu do zápisu připsal. Na iPhonu tak hotová nahrávka pokaždé
+  // skončila hláškou „Nahrávka čeká na uložení", i když v zápisu mezitím byla.
+  const i = app.indexOf("async function tmPotvrdPrilohu(");
+  assert.ok(i > 0, "potvrzení uložení má jedno místo");
+  const blok = app.slice(i, app.indexOf("function tmNahravkaHlaska(", i));
+  assert.match(blok, /for \(;;\)/, "čeká se na výsledek, ne na jeden tik");
+  assert.match(blok, /await TM_LOCAL_WRITER\.settled\(\)/);
+  assert.match(blok, /chyba\.kind !== "pending"/, "fronta zápisů není selhání");
+  assert.equal([...app.matchAll(/recording-reference-pending/g)].length, 1, "kontrola reference žije jen v tmPotvrdPrilohu");
+  assert.doesNotMatch(app, /const saveVoice\b/, "stará kontrola v kartě zápisu se nevrátila");
+  assert.equal([...app.matchAll(/createVoiceRecorder\(/g)].length, 1, "rekordér zakládá jen háček useNahravka");
+});
+
+test("zvukovou nahrávku nabízí každé psací místo", () => {
+  // Uměla ji jen otevřená karta zápisu na telefonu. Dnešní zápis v Deníku,
+  // rozepsaná poznámka, psaní na celou stránku, postřehy u pramene ani lišta
+  // na počítači ji nenabízely.
+  for (const misto of ["attach: attachFiles", "attach: attachToday", "attachToDraft })", "attach: pripoj"]) {
+    assert.ok(new RegExp("useNahravka\\(\\{[^\\n]*" + misto.replace(/[()]/g, "\\$&")).test(app), "háček chybí u: " + misto);
+  }
+  assert.match(app, /useVoiceNote: useNahravka/, "Prameny dostanou háček předaný, jádro ho nezná");
+  const i = app.indexOf("function MdToolbar("), md = app.slice(i, app.indexOf("\nfunction ", i + 20));
+  assert.match(md, /\{naPrilohu && <button type="button" title=\{L\("Zvuková nahrávka"/, "lišta na počítači má nahrávku");
+  assert.match(md, /\{attachmentInputId && <FilePickerLabel inputId=\{attachmentInputId\}/, "lišta na počítači má soubor v příloze");
+  assert.match(app, /<MdToolbar exec=\{exec\} imageInputId=\{imageInputId\} attachmentInputId=\{onPasteFiles \? attachmentInputId : undefined\} naPrilohu=\{naPrilohu\}/);
+});
+
+test("poznámka na celou stránku nemá u spodní hrany mrtvý pruh", () => {
+  // Text končil 64 px + bezpečná zóna nad hranou displeje (na iPhonu 98 px).
+  // V tom pruhu se nedalo číst ani začít rolovat.
+  const i = app.indexOf("function NahledPoznamky("), blok = app.slice(i, app.indexOf("function NastaveniPoznamky(", i));
+  assert.match(blok, /const spodek = stranky \? /, "pevný spodek mají jen stránky");
+  assert.match(blok, /bottom: spodek, overflowY: stranky \? "hidden" : "auto"/);
+  assert.doesNotMatch(blok, /bottom: "calc\(64px \+ env\(safe-area-inset-bottom\)\)", overflowY/, "plynulý text nekončí 64 px nad hranou");
+  assert.match(blok, /className="tm-nahled-rada"/, "rada stojí za textem, ne v pevném pruhu");
+});
+
+test("hlídač kurzoru neměří celý odstavec", () => {
+  // WebKit sbalenému rozsahu často nedá obdélník. Hlídač pak bral spodek celého
+  // odstavce a list s dlouhým odstavcem odjel tak, že řádek s kurzorem zmizel.
+  const i = app.indexOf("function PsaciLista("), lista = app.slice(i, i + 5000);
+  assert.match(lista, /const r = tmKurzorRect\(s\);\s*if \(!r\) return;/, "bez změřeného kurzoru se neroluje");
+  assert.doesNotMatch(lista, /r = uzel\.getBoundingClientRect\(\)/, "obdélník celého bloku není poloha kurzoru");
+  assert.match(lista, /!s\.isCollapsed\) return/, "vybraný text si hlídá systém");
+  // Zvednutí prstu se může ztratit (tlačítko pod prstem zmizí). Stav „prst je dole"
+  // proto musí sám vypršet, jinak by hlídání zůstalo vypnuté do dalšího klepnutí.
+  assert.match(lista, /if \(prst && Date\.now\(\) - prst < TM_DOTEK_MS\) return;/, "dotek bez konce po chvíli neplatí");
+  assert.doesNotMatch(lista, /addEventListener\("touchend", hlidej|nahoru = [^;]*hlidej\(/, "po zvednutí prstu se nedoroluje · člověk si mohl text odrolovat sám");
+  assert.match(app, /function tmKurzorRect\(s\)[\s\S]{0,2600}r\.height <= TM_KURZOR_RADEK \? r : null/);
+});
+
+test("číslo položky seznamu se neláme", () => {
+  // „10." se do šestnácti pixelů nevešlo a rozpadlo se na „1" a „0." pod sebou.
+  assert.match(app, /\.tm-rich \.tm-mk \{[^}]*white-space: nowrap;[^}]*\}/);
+  assert.doesNotMatch(app, /\.tm-rich \.tm-mk \{[^}]*(?<![-\w])width: calc\(16px/, "pevná šířka značku lámala");
+});

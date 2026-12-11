@@ -36,6 +36,22 @@ test('permission rejection and save failure report recovery and clear busy state
   const denied=fixture({mediaDevices:{getUserMedia:async()=>{throw Error('denied');}}});await denied.controller.start();assert.deepEqual(denied.errors,['permission']);assert.equal(denied.states.at(-1),null);
   const failed=fixture({onSave:async()=>{throw Error('storage');}});await failed.controller.start();failed.controller.stop();await new Promise(r=>setImmediate(r));assert.deepEqual(failed.errors,['save']);assert.equal(failed.states.at(-1).phase,'failed');assert.equal(await failed.controller.failedBlob().text(),'voice');
 });
+test('a recorder that captured nothing says so instead of ending silently',async()=>{
+  class Silent{
+    static isTypeSupported(){return true;}
+    constructor(){this.state='inactive';this.mimeType='audio/mp4';}
+    start(){this.state='recording';}
+    stop(){this.state='inactive';return this.onstop();}
+  }
+  const removed=[];
+  const drafts={create:async metadata=>({...metadata}),append:async()=>{},remove:async id=>{removed.push(id);}};
+  const f=fixture({Recorder:Silent,drafts,id:()=>'rec-empty'});
+  await f.controller.start();f.controller.stop();await new Promise(r=>setImmediate(r));
+  assert.deepEqual(f.saved,[]);assert.deepEqual(f.errors,['empty']);assert.equal(f.states.at(-1),null);
+  assert.deepEqual(removed,['rec-empty']);assert.equal(f.controller.failedBlob(),null);
+  // The controller is free again: the next attempt can start.
+  await f.controller.start();assert.equal(f.states.at(-1).phase,'recording');f.controller.cancel();
+});
 
 function journal() {
   const rows=new Map();return {rows,create:async row=>{rows.set(row.id,{...row,chunks:[]});return row;},append:async(id,index,blob)=>{assert.equal(rows.get(id).chunks.length,index);rows.get(id).chunks.push(blob);},remove:async id=>rows.delete(id)};
