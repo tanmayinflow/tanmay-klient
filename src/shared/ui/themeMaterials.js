@@ -3,14 +3,14 @@
 // Palette anchors stay unchanged; three measured tint adjustments protect
 // small text against the actual darkest/brightest pixels of the photographs.
 import { hexA } from "./color.js";
+import { luminance } from "./contrast.js";
 
 export const MATERIAL_RECIPES = Object.freeze({
   "landscape-day": { field: "linen", fieldVeil: 0, navVeil: 0, header: "#754437", headerInk: "#F4F0EB", headerVeil: .65, art: "#1C1C1A", active: "#D69E87" },
-  "landscape-night": { field: "ashes", fieldVeil: 0, navVeil: 0, header: "#754437", headerInk: "#F4F0EB", headerVeil: .65, art: "#E5D8C4", active: "#743627" },
+  "landscape-night": { field: "ashes", fieldVeil: 0, navVeil: .62, header: "#754437", headerInk: "#F4F0EB", headerVeil: .65, art: "#E5D8C4", active: "#D69E87" },
   "monument-clay": { field: "linen", fieldVeil: .36, navVeil: .32, header: "#26303B", headerInk: "#EBEBDD", headerVeil: .65, art: "#26303B" },
   "sand-burnt-earth": { field: "linen", fieldVeil: .32, navVeil: .34, header: "#754437", headerInk: "#D3C7AD", headerTint: "#643A2F", headerVeil: .85, art: "#28374A" },
   "garnet-slate": { field: "linen", fieldTint: "#F8E1C7", fieldVeil: .4, navVeil: .34, header: "#6E2C29", headerInk: "#F7DEC1", headerVeil: .65, art: "#6E2C29" },
-  "nagtang-black": { field: "ashes", fieldVeil: .14, navVeil: .52, header: "#141311", headerMaterial: "ashes", headerInk: "#D4A54A", headerVeil: .3, art: "#D4A54A", active: "#141311" },
   "mineral-pigments": { field: "linen", fieldVeil: .4, navVeil: .36, header: "#1E3F73", headerInk: "#FBF7EE", headerVeil: .65, art: "#1E3F73" },
   "signature-day": { field: "linen", fieldTint: "#F9F7F4", fieldVeil: .64, cardVeil: .64, navVeil: .32, header: "#2E3D35", headerInk: "#F4F0EB", headerVeil: .65, art: "#2E3D35" },
 });
@@ -22,7 +22,8 @@ export function materialLayer(color, material, veil) {
 
 export function themeMaterialVars(id, p) {
   const r = MATERIAL_RECIPES[id] || MATERIAL_RECIPES['landscape-day'];
-  const lightNav = p.polarity === 'dark';
+  // A light dock takes the linen photograph, a dark one the ashes.
+  const lightNav = luminance(p.navigation) > .4;
   const nav = materialLayer(p.navigation, lightNav ? 'linen' : 'ashes', r.navVeil);
   const header = materialLayer(r.headerTint || r.header, r.headerMaterial || 'earth', r.headerVeil);
   return {

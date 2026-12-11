@@ -9,7 +9,7 @@ import { MATERIAL_RECIPES, themeMaterialVars } from '../src/shared/ui/themeMater
 import { contrast } from '../src/shared/ui/contrast.js';
 import { landscapeCss } from '../src/shared/ui/landscapeCss.js';
 
-const allowed = ['landscape-day','landscape-night','monument-clay','sand-burnt-earth','garnet-slate','nagtang-black','mineral-pigments','signature-day'];
+const allowed = ['landscape-day','landscape-night','monument-clay','sand-burnt-earth','garnet-slate','mineral-pigments','signature-day'];
 const removed = ['signature-auto','signature-night','slate-clay-pantone','shikon-fossil','volcanic-grey','americano-chai','quiet-ledger-night','martang-red','sertang-gold','black-sand','deep-water'];
 const store = (values = {}) => ({ getItem:k=>values[k] ?? null, setItem:(k,v)=>{values[k]=v;} });
 const boot = readFileSync(new URL('../index.html', import.meta.url),'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
@@ -22,16 +22,18 @@ function paint(values, hostname='example.com', search='') {
   return attrs;
 }
 
-test('exactly eight complete themes, Landscape Day default and shared construction',()=>{
+test('exactly seven complete themes, Landscape Day default and shared construction',()=>{
   assert.deepEqual(APPEARANCE_PRESET_IDS,allowed);
   assert.equal(DEFAULT_PRESET,'landscape-day');
-  assert.equal(returnToSignature({preset:'nagtang-black'}).preset,DEFAULT_PRESET);
+  assert.equal(returnToSignature({preset:'mineral-pigments'}).preset,DEFAULT_PRESET);
   assert.deepEqual(Object.keys(MATERIAL_RECIPES),allowed);
   for (const p of APPEARANCE_PRESETS) {
     assert.equal(p.chrome.frameGrammar,'landscape');
     assert.ok(p.labelCs && p.labelEn);
     assert.equal(resolveTheme(p.id,false),resolveTheme(p.id,true));
-    assert.ok(contrast(p.palette.navigation,p.palette.background,p.palette.background)>=7,p.id+' dock/canvas');
+    // The owner's night has no light navigation (11 December 2026): its dock is one shade below the page.
+    if (p.id==='landscape-night') assert.ok(contrast(p.palette.navText,p.palette.navigation,p.palette.navigation)>=7,p.id+' dock text');
+    else assert.ok(contrast(p.palette.navigation,p.palette.background,p.palette.background)>=7,p.id+' dock/canvas');
     assert.ok(contrast(p.palette.heading,p.palette.background,p.palette.background)>=4.5,p.id+' heading');
     const m=themeMaterialVars(p.id,p.palette), r=MATERIAL_RECIPES[p.id];
     assert.ok(contrast(r.headerInk,r.header,r.header)>=4.5,p.id+' header');
@@ -72,7 +74,7 @@ test('first paint matches React for all generations and does not overwrite saved
 
 test('preview override is restricted to loopback and valid themes',()=>{
   for(const hostname of ['example.com','127.0.0.1.evil.test']) {
-    const search='?previewAppearance=nagtang-black';
+    const search='?previewAppearance=landscape-night';
     assert.equal(localPreviewAppearance({location:{hostname,search}}),null);
     assert.equal(paint({},hostname,search)['data-appearance'],DEFAULT_PRESET);
   }

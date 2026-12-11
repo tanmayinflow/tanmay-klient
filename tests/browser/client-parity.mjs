@@ -157,9 +157,9 @@ try {
     jeDum(theme, kt);
     check(`${theme} · starý klíč tm-theme vede na vzhled ${preset}`, kt.appearance === preset, String(kt.appearance));
     check(`${theme} · pole klienta je pole tohoto vzhledu`, kt.bg === pole(preset), `${kt.bg} místo ${pole(preset)}`);
-    check(`${theme} · tělo píše DM Sans`, /^'?DM Sans/.test(kt.roles.body) && kt.used.includes("DM Sans"), kt.roles.body + " · na stránce " + kt.used.join(", "));
-    check(`${theme} · nadpisy píše Garamond`, /Garamond/.test(kt.roles.display) && kt.used.some((f) => /Garamond/.test(f)), kt.roles.display);
-    check(`${theme} · popisky píše Barlow Condensed`, /^'?Barlow Condensed/.test(kt.roles.tag) && kt.used.includes("Barlow Condensed"), kt.roles.tag);
+    check(`${theme} · tělo píše Alegreya Sans`, /^'?Alegreya Sans'?,/.test(kt.roles.body) && kt.used.includes("Alegreya Sans"), kt.roles.body + " · na stránce " + kt.used.join(", "));
+    check(`${theme} · nadpisy píše Alegreya`, /^'?Alegreya'?,/.test(kt.roles.display) && kt.used.includes("Alegreya"), kt.roles.display);
+    check(`${theme} · popisky píše Alegreya Sans Meta`, /^'?Alegreya Sans Meta'?,/.test(kt.roles.tag) && kt.used.includes("Alegreya Sans Meta"), kt.roles.tag);
     check(`${theme} · žádné viditelné slovo není v náhradním písmu prohlížeče`, kt.cizi.length === 0, kt.cizi.join(" | "));
     check(`${theme} · bez chyby stránky`, c.errs.length === 0, c.errs.join(" | "));
 
@@ -181,9 +181,10 @@ try {
   }
 
   // --------------------------------------------------------------
-  // 2 · JAZYK · čeština nese EB Garamond, angličtina Cormorant
+  // 2 · JAZYK · výchozí sestava písma je webová: Alegreya v obou jazycích.
+  //     (Sestava „Původní" dál nese EB Garamond česky a Cormorant anglicky.)
   // --------------------------------------------------------------
-  for (const [lang, face] of [["cs", "EB Garamond"], ["en", "Cormorant Garamond"]]) {
+  for (const [lang, face] of [["cs", "Alegreya"], ["en", "Alegreya"]]) {
     const c = await openApp(BASE, { lang });
     const html = await c.page.evaluate(() => document.documentElement.lang);
     check(`${lang} · dokument má jazyk pro odečítač obrazovky`, html === lang, html);
@@ -192,9 +193,9 @@ try {
     const fonts = await c.page.evaluate(() => {
       const root = document.querySelector(".tm-page") || document.body;
       return [...root.querySelectorAll("div,span,h1,h2,h3")]
-        .map((e) => getComputedStyle(e).fontFamily).filter((f) => /Garamond/.test(f));
+        .map((e) => getComputedStyle(e).fontFamily).filter((f) => /Garamond|Alegreya/.test(f));
     });
-    check(`${lang} · displejové písmo je ${face}`, fonts.some((f) => f.indexOf("\"" + face + "\"") === 0 || f.indexOf("'" + face + "'") === 0), fonts.slice(0, 2).join(" | "));
+    check(`${lang} · displejové písmo je ${face}`, fonts.some((f) => f.indexOf("\"" + face + "\"") === 0 || f.indexOf("'" + face + "'") === 0 || f.indexOf(face + ",") === 0), fonts.slice(0, 2).join(" | "));
     await c.ctx.close();
   }
 

@@ -35,7 +35,7 @@ function withGlobals(values, run) {
 
 test('new and existing users without a surface preference receive shadow without a migration write', () => {
   assert.equal(DEFAULT_SURFACE_STYLE, 'shadow');
-  for (const saved of [{}, { 'tm-appearance-v3': JSON.stringify({ version: 4, preset: 'nagtang-black' }), coll: 'private content' }]) {
+  for (const saved of [{}, { 'tm-appearance-v3': JSON.stringify({ version: 4, preset: 'landscape-night' }), coll: 'private content' }]) {
     const s = memory(saved), before = [...s.data];
     assert.equal(readSurfaceStyle(s), 'shadow');
     assert.deepEqual([...s.data], before);
@@ -54,7 +54,7 @@ test('only four literal surface IDs are accepted', () => {
 
 test('each choice, including Original, survives a fresh module load and changes only its own key', async () => {
   for (const id of SURFACE_STYLE_IDS) {
-    const s = memory({ coll: 'private content', 'tm-appearance-v3': JSON.stringify({ version: 4, preset: 'nagtang-black' }), 'tm-lang': 'en' });
+    const s = memory({ coll: 'private content', 'tm-appearance-v3': JSON.stringify({ version: 4, preset: 'landscape-night' }), 'tm-lang': 'en' });
     const before = [...s.data], theme = readAppearance(s);
     assert.equal(writeSurfaceStyle(id, s), id);
     assert.equal(s.getItem(SURFACE_STYLE_KEY), id);
@@ -82,9 +82,9 @@ test('quota failure keeps the live choice through theme changes and does not del
     assert.equal(writeSurfaceStyle('clear'), 'clear');
     assert.equal(doc.attrs['data-surface-style'], 'clear');
     assert.equal(readSurfaceStyle(), 'clear');
-    applyDocumentTheme('nagtang-black', false, doc);
+    applyDocumentTheme('landscape-night', false, doc);
     assert.equal(doc.attrs['data-surface-style'], 'clear');
-    assert.equal(doc.attrs['data-appearance'], 'nagtang-black');
+    assert.equal(doc.attrs['data-appearance'], 'landscape-night');
     assert.equal(s.getItem(SURFACE_STYLE_KEY), 'original');
     assert.equal(s.getItem('coll'), 'private content');
     s.removeItem(SURFACE_STYLE_KEY);

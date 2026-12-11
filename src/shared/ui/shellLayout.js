@@ -57,6 +57,14 @@ html[data-frame-grammar] body .tm-topbar::before {
 }
 html[data-frame-grammar] body .tm-topbar :is(button,span,div,[role="button"]) { color: #1c1c1a !important; }
 html[data-frame-grammar] body .tm-topbar button { border-color: rgba(28,28,26,.14) !important; }
+/* Night keeps the whole frame dark: the top bar takes the dusk of the sidebar and the dock. */
+html[data-appearance="landscape-night"] body .tm-topbar {
+  background-color: rgba(17,17,16,.8) !important;
+  border-bottom: 1px solid rgba(244,240,235,.09) !important;
+  color: #f4f0eb;
+}
+html[data-appearance="landscape-night"] body .tm-topbar :is(button,span,div,[role="button"]) { color: #e5d8c4 !important; }
+html[data-appearance="landscape-night"] body .tm-topbar button { border-color: rgba(244,240,235,.2) !important; }
 :root body .tm-sidebar, :root body .tm-sidebar.open, :root body .tm-tabbar {
   box-shadow: none !important; filter: ${GUIDE_MATERIAL_SHADOW};
 }

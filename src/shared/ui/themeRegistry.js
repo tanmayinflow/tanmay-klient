@@ -3,7 +3,7 @@
 // Change it there, then run `npm run shared:sync` in the outer workspace.
 // `npm run shared:check` fails the build when a mirror drifts from its hash.
 
-// Eight owner-selected themes share the Landscape Day construction.
+// Seven owner-selected themes share the Landscape Day construction.
 // 24 September 2026 supersedes the old independent frame grammars and Signature freeze.
 // Palette roles remain semantic; status meaning and local-only persistence are unchanged.
 
@@ -24,7 +24,7 @@ export const UTILITY = Object.freeze({ ink: BRAND.forest, linen: BRAND.linen });
 
 export const APPEARANCE_PRESET_IDS = Object.freeze([
   "landscape-day", "landscape-night", "monument-clay", "sand-burnt-earth",
-  "garnet-slate", "nagtang-black", "mineral-pigments", "signature-day",
+  "garnet-slate", "mineral-pigments", "signature-day",
 ]);
 export const SIGNATURE_PRESET_IDS = Object.freeze(["signature-day"]);
 export const OPTIONAL_PRESET_IDS = Object.freeze(APPEARANCE_PRESET_IDS.filter(id => id !== "signature-day"));
@@ -825,43 +825,6 @@ const DEF_GARNET = {
    ostatních osm. Každá má vlastní rám: gold-keyline, thangka-mount,
    brocade-band, pigment-rails. */
 
-/* ---- Nagtang · černá thangka ------------------------------------------
-   Sazové pole, zlatá linka jako jediná akce, rumělka jen jako kolejnice. */
-const NG_SOOT = "#141311", NG_PANEL = "#1C1A17", NG_RAISED = "#25221D", NG_LINE = "#2E2A24",
-  NG_SILK = "#EDE3CC", NG_AGED = "#C9BBA0", NG_GOLD = "#D4A54A", NG_CINN = "#B6402A",
-  NG_LAPIS = "#4F7FC4", NG_MALA = "#3E8B6A";
-const DEF_NAGTANG = {
-  id: "nagtang-black",
-  labelCs: "Nagtang · černá thangka", labelEn: "Nagtang · Black Thangka",
-  polarity: "dark", statusMode: "dark",
-  anchors: { Soot: NG_SOOT, Panel: NG_PANEL, Raised: NG_RAISED, Line: NG_LINE, Silk: NG_SILK, "Aged silk": NG_AGED,
-    "Gold leaf": NG_GOLD, Cinnabar: NG_CINN, Lapis: NG_LAPIS, Malachite: NG_MALA },
-  background: NG_SOOT, navigation: NG_PANEL, surface: NG_PANEL, card: NG_PANEL,
-  documentSurface: NG_SOOT, elevatedSurface: NG_RAISED,
-  text: NG_SILK, textSecondary: NG_AGED, heading: NG_GOLD,
-  textMuted: A(NG_AGED, 0.85), textDisabled: A(NG_AGED, 0.6), placeholder: A(NG_AGED, 0.9),
-  border: NG_LINE, borderStrong: NG_AGED, borderSoft: A(NG_LINE, 0.6),
-  interactive: NG_GOLD, interactiveText: NG_SOOT, focus: NG_GOLD, link: NG_GOLD,
-  selectionSurface: A(NG_GOLD, 0.24), selectionText: NG_SILK,
-  quietInk: NG_AGED,
-  cardHover: A(NG_SILK, 0.04), sheetHover: A(NG_SILK, 0.03),
-  callout: NG_PANEL, tableHead: NG_PANEL,
-  activeNav: A(NG_GOLD, 0.18),
-  hero: NG_PANEL, heroInk: NG_SILK,
-  overlay: A(NG_SOOT, 0.7),
-  chart: [NG_GOLD, NG_LAPIS, NG_CINN, NG_MALA, NG_SILK, NG_AGED],
-  chartSurface: NG_PANEL, grid: A(NG_SILK, 0.1), axis: NG_AGED,
-  atlasBorder: NG_LINE, shadowInk: NG_SOOT, dockBg: NG_PANEL,
-  nav: {
-    text: NG_SILK, textSec: NG_AGED, kicker: NG_AGED,
-    icon: NG_AGED, muted: NG_AGED, accent: NG_GOLD,
-    activeBg: A(NG_GOLD, 0.18), hairline: NG_LINE, border: NG_LINE,
-  },
-  frame: { outer: NG_RAISED, inner: NG_LINE, rail: NG_CINN, highlight: NG_GOLD },
-  themeColor: NG_SOOT,
-  chrome: { frameGrammar: "gold-keyline", radius: 8, density: "restrained", frameTargets: ["document", "sheet", "selected"] },
-};
-
 /* ---- Minerály · plátno, lapis, malachit, rumělka, auripigment -----------
    Nebělené plátno, lapisová navigace nad světlým polem (jako Monument),
    malachit kolejnice, rumělka zvýraznění, auripigment jen v grafu. */
@@ -903,10 +866,6 @@ const OPTIONAL_DEFS = Object.freeze({
   "monument-clay": DEF_MONUMENT,
   "sand-burnt-earth": DEF_SAND_EARTH,
   "garnet-slate": DEF_GARNET,
-  "nagtang-black": { ...DEF_NAGTANG, labelCs: "Nagtang", labelEn: "Nagtang",
-    navigation: NG_SILK, dockBg: NG_SILK, documentSurface: NG_RAISED,
-    nav: { text: NG_SOOT, textSec: NG_SOOT, kicker: NG_SOOT, icon: NG_SOOT,
-      muted: NG_SOOT, accent: NG_SOOT, activeBg: NG_SILK, hairline: NG_AGED, border: NG_SOOT } },
   "mineral-pigments": { ...DEF_MINERALY, labelCs: "Minerály", labelEn: "Minerals" },
   "landscape-day": landscapeDefinition(false),
   "landscape-night": landscapeDefinition(true),
@@ -922,7 +881,7 @@ const FIXED = (() => {
     navIcon: linen, navMuted: linen, navAccent: linen, navAccentInk: linen,
     navActiveBg: ink, navHairline: hexA(linen,.2), navBorder: hexA(linen,.3) });
   out["signature-day"] = makeFixed("signature-day", {
-    labelCs: "Krajina · Den", labelEn: "Landscape · Day", polarity: "light",
+    labelCs: "Len a měď", labelEn: "Linen and Copper", polarity: "light",
     anchors: { Linen: linen, Ink: ink, Copper: BRAND.copper }, chrome: LANDSCAPE_CHROME,
   }, dayPal, "signature");
   for (const id of OPTIONAL_PRESET_IDS) {
