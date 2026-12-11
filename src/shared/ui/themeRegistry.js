@@ -3,7 +3,7 @@
 // Change it there, then run `npm run shared:sync` in the outer workspace.
 // `npm run shared:check` fails the build when a mirror drifts from its hash.
 
-// Seven owner-selected themes share the Landscape Day construction.
+// Six owner-selected themes share the Landscape Day construction.
 // 24 September 2026 supersedes the old independent frame grammars and Signature freeze.
 // Palette roles remain semantic; status meaning and local-only persistence are unchanged.
 
@@ -22,9 +22,20 @@ export const BRAND = Object.freeze({ copper: "#B87333", linen: "#F4F0EB", forest
  */
 export const UTILITY = Object.freeze({ ink: BRAND.forest, linen: BRAND.linen });
 
+/**
+ * Barva písma loga na dané ploše. Logo nikdy nebere barvu vzhledu:
+ * na tmavé ploše je Linen, na světlé Forest Night. Bindu je vždy Copper.
+ */
+export function brandInkOn(ground) {
+  if (ground === "dark") return BRAND.linen;
+  if (ground === "light") return BRAND.forest;
+  try { return contrast(BRAND.linen, ground) >= contrast(BRAND.forest, ground) ? BRAND.linen : BRAND.forest; }
+  catch { return BRAND.forest; }
+}
+
 export const APPEARANCE_PRESET_IDS = Object.freeze([
   "landscape-day", "landscape-night", "monument-clay", "sand-burnt-earth",
-  "garnet-slate", "mineral-pigments", "signature-day",
+  "garnet-slate", "signature-day",
 ]);
 export const SIGNATURE_PRESET_IDS = Object.freeze(["signature-day"]);
 export const OPTIONAL_PRESET_IDS = Object.freeze(APPEARANCE_PRESET_IDS.filter(id => id !== "signature-day"));
@@ -811,62 +822,13 @@ const DEF_GARNET = {
   chrome: { frameGrammar: "corner-brackets", radius: 4, density: "restrained", frameTargets: ["document", "sheet", "selected"] },
 };
 
-/* ======================================================================
-   THANGKA · čtyři vzhledy z minerálních pigmentů vadžrajánového malířství
-   ----------------------------------------------------------------------
-   Barvy jsou barvy thangky: saze lampy (nagtang, černá thangka se zlatou
-   linkou), rumělka (martang, červená thangka), plátkové zlato (sertang,
-   zlatá thangka) a plátno s lapisem, malachitem, rumělkou a auripigmentem
-   (pět pigmentů, pět buddhovských rodin). Žádný odvozený odstín: každá role
-   je doslovná kotva, nebo její průhlednost. Rám je „thangka-mount" —
-   hedvábná paspartа se zlatou paspulkou: vlásečnice zvýraznění, pás
-   brokátu, druhá vlásečnice. Kotvy nejsou z jedné dodané reference, ale
-   z pigmentové tradice; volené tak, aby prošly stejnou přísností jako
-   ostatních osm. Každá má vlastní rám: gold-keyline, thangka-mount,
-   brocade-band, pigment-rails. */
-
-/* ---- Minerály · plátno, lapis, malachit, rumělka, auripigment -----------
-   Nebělené plátno, lapisová navigace nad světlým polem (jako Monument),
-   malachit kolejnice, rumělka zvýraznění, auripigment jen v grafu. */
-const MN_CANVAS = "#F1EADB", MN_SURF = "#EAE1CD", MN_CARD = "#F8F3E8", MN_PAPER = "#FBF7EE", MN_RAISED = "#FFFDF7",
-  MN_INK = "#1F1A16", MN_UMBER = "#4B4238", MN_LAPIS = "#1E3F73", MN_MALA = "#2F7A5C", MN_CINN = "#B8402B", MN_OCHRE = "#9A7420";
-const DEF_MINERALY = {
-  id: "mineral-pigments",
-  labelCs: "Minerály · lapis a malachit", labelEn: "Minerals · Lapis and Malachite",
-  polarity: "light", statusMode: "light",
-  anchors: { Canvas: MN_CANVAS, Surface: MN_SURF, Card: MN_CARD, Paper: MN_PAPER, Raised: MN_RAISED,
-    Ink: MN_INK, Umber: MN_UMBER, Lapis: MN_LAPIS, Malachite: MN_MALA, Cinnabar: MN_CINN, Orpiment: MN_OCHRE },
-  background: MN_CANVAS, navigation: MN_LAPIS, surface: MN_SURF, card: MN_CARD,
-  documentSurface: MN_PAPER, elevatedSurface: MN_RAISED,
-  text: MN_INK, textSecondary: MN_UMBER, heading: MN_LAPIS,
-  textMuted: A(MN_UMBER, 0.88), textDisabled: A(MN_UMBER, 0.68), placeholder: A(MN_UMBER, 0.9),
-  border: A(MN_INK, 0.26), borderStrong: MN_UMBER, borderSoft: A(MN_INK, 0.11),
-  interactive: MN_LAPIS, interactiveText: MN_CANVAS, focus: MN_CINN, link: MN_LAPIS,
-  selectionSurface: A(MN_LAPIS, 0.18),
-  quietInk: MN_UMBER,
-  cardHover: A(MN_INK, 0.04), sheetHover: A(MN_INK, 0.03),
-  callout: MN_SURF, tableHead: MN_SURF,
-  activeNav: A(MN_MALA, 0.18),
-  hero: MN_LAPIS, heroInk: MN_CANVAS,
-  overlay: A(MN_INK, 0.45),
-  chart: [MN_LAPIS, MN_MALA, MN_CINN, MN_OCHRE, MN_INK, MN_UMBER],
-  chartSurface: MN_CARD, grid: A(MN_INK, 0.14), axis: MN_UMBER,
-  atlasBorder: MN_INK, shadowInk: MN_INK, dockBg: MN_LAPIS,
-  nav: {
-    text: MN_CANVAS, textSec: A(MN_CANVAS, 0.86), kicker: A(MN_CANVAS, 0.72),
-    icon: A(MN_CANVAS, 0.8), muted: A(MN_CANVAS, 0.74), accent: MN_CANVAS,
-    activeBg: A(MN_MALA, 0.4), hairline: A(MN_CANVAS, 0.18), border: A(MN_CANVAS, 0.26),
-  },
-  frame: { outer: MN_LAPIS, inner: MN_CARD, rail: MN_MALA, highlight: MN_CINN },
-  themeColor: MN_CANVAS,
-  chrome: { frameGrammar: "pigment-rails", radius: 8, density: "restrained", frameTargets: ["document", "sheet", "selected"] },
-};
+/* The thangka looks are retired: Nagtang and Minerály left the house on
+   2026-12-11. A saved choice of either resolves to the default look. */
 
 const OPTIONAL_DEFS = Object.freeze({
   "monument-clay": DEF_MONUMENT,
   "sand-burnt-earth": DEF_SAND_EARTH,
   "garnet-slate": DEF_GARNET,
-  "mineral-pigments": { ...DEF_MINERALY, labelCs: "Minerály", labelEn: "Minerals" },
   "landscape-day": landscapeDefinition(false),
   "landscape-night": landscapeDefinition(true),
 });
@@ -898,7 +860,7 @@ export const APPEARANCE_PRESETS = Object.freeze(APPEARANCE_PRESET_IDS.map((id) =
 /** Jen pevné vzhledy, v pořadí. */
 export const FIXED_PRESETS = Object.freeze(FIXED_PRESET_IDS.map((id) => REGISTRY[id]));
 
-/** Jen sedm volitelných palet, v pořadí. */
+/** Jen volitelné palety, v pořadí. */
 export const OPTIONAL_PRESETS = Object.freeze(OPTIONAL_PRESET_IDS.map((id) => REGISTRY[id]));
 
 /** Bezpečné id. Neznámé id nikdy nespadne — vrací výchozí. */

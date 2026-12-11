@@ -11,6 +11,8 @@ import { TmIcon as FamilyIcon } from "./icons.jsx";
 // Písmo se bere z CSS proměnných (--tm-font-*), takže přepnutí jazyka
 // nemusí projít přes proměnnou zamrzlou v továrně.
 import React, { useState } from "react";
+import { BRAND, brandInkOn } from "./themeRegistry.js";
+import { FONT_LOGO } from "./type.js";
 
 // These rooms use their existing editable kicker as the chapter's only motto.
 const KICKER_MOTTO_ROOMS = new Set(["trenink", "zapisnik", "prameny", "hospodareni", "socsite", "klienti"]);
@@ -64,6 +66,17 @@ export function createAtoms(deps) {
     const { t } = useT();
     return (
       <span style={{ display: "inline-block", width: size, height: size, borderRadius: "50%", background: t.accent, ...style }} />
+    );
+  }
+
+  // LOGO · jedno místo pro oba domy. Barvy jsou jen oficiální barvy značky:
+  // písmo Linen na tmavé ploše a Forest Night na světlé, bindu vždy Copper.
+  // Vzhled aplikace je nikdy nepřebarví. `ground` je barva plochy pod logem.
+  function Wordmark({ size = 28, ground = "dark", dot = { top: 4, left: 3.5 }, block = false }) {
+    return (
+      <span data-tm-wordmark="" style={{ display: block ? "block" : "inline", fontFamily: FONT_LOGO, fontWeight: 300, fontSize: size, color: brandInkOn(ground), letterSpacing: "0.04em" }}>
+        t<span style={{ position: "relative" }}>a<span data-tm-wordmark-bindu="" style={{ display: "inline-block", width: 5, height: 5, borderRadius: "50%", background: BRAND.copper, position: "absolute", top: dot.top, left: dot.left }} /></span>nmay
+      </span>
     );
   }
 
@@ -207,6 +220,6 @@ export function createAtoms(deps) {
 
   return {
     Tag, Select, ProgressBar, MetaSection, PropRow, TChip,
-    Eyebrow, Divider, LinkPill, Callout, Bindu, PageTitle, BufferedInput,
+    Eyebrow, Divider, LinkPill, Callout, Bindu, Wordmark, PageTitle, BufferedInput,
   };
 }

@@ -122,7 +122,7 @@ import {
 // Klientská aplikace tím přestává být ruční kopií osobní: motiv, typografie,
 // jazyk, mapa domu i capability jsou týž soubor. Ruční zásah do src/shared/
 // shodí `npm run shared:check`, a s ním build.
-import { FONT_DISPLAY_EN, FONT_DISPLAY_CS, FONT_LOGO, FONT_BODY, FONT_TAG } from "./shared/ui/type.js";
+import { FONT_DISPLAY_EN, FONT_DISPLAY_CS, FONT_BODY, FONT_TAG } from "./shared/ui/type.js";
 import { THEME_TANMAY, makeThemeFor, makeTagsFor, appearancePreset } from "./shared/ui/theme.js";
 // Značkové body. Pojmenované, aby je audit poznal od náhodného hexu.
 import { BRAND } from "./shared/ui/themeRegistry.js";
@@ -8733,7 +8733,7 @@ const {
 // proti `t.sand`. Teď je to jeden soubor.
 const {
   Tag, Select, ProgressBar, MetaSection, PropRow,
-  Eyebrow, Divider, LinkPill, Callout, Bindu, PageTitle, BufferedInput, TChip,
+  Eyebrow, Divider, LinkPill, Callout, Bindu, Wordmark, PageTitle, BufferedInput, TChip,
 } = createAtoms({
   useT, useStore, L, RichArea, AttachmentStrip, filesToAtts,
 });
@@ -13506,9 +13506,7 @@ function InviteGate() {
   return (
     <div role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, zIndex: 400, background: t.bg, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
       <div style={{ width: "100%", maxWidth: 440, textAlign: "center" }}>
-        <div style={{ fontFamily: FONT_LOGO, fontWeight: 300, fontSize: 44, color: t.heading, letterSpacing: "0.04em" }}>
-          t<span style={{ position: "relative" }}>a<Bindu size={5} style={{ position: "absolute", top: 6, left: 4 }} /></span>nmay
-        </div>
+        <Wordmark block size={44} ground={t.bg} dot={{ top: 6, left: 4 }} />
         <div style={{ fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.3em", fontSize: 11, color: t.accentInk || t.accent, marginTop: 16 }}>
           {L("Vstup do praxe", "Entering the practice")}
         </div>
@@ -13579,9 +13577,7 @@ function ModulePicker({ t, firstRun, current, initialName, initialShare, nahled,
   const content = (
       <div style={{ width: "100%", minWidth: 0, boxSizing: "border-box", textAlign: "center" }}>
         {firstRun && <>
-        <div style={{ fontFamily: FONT_LOGO, fontWeight: 300, fontSize: 40, color: t.heading, letterSpacing: "0.04em" }}>
-          t<span style={{ position: "relative" }}>a<Bindu size={5} style={{ position: "absolute", top: 5, left: 4 }} /></span>nmay
-        </div>
+        <Wordmark block size={40} ground={t.bg} dot={{ top: 5, left: 4 }} />
         <div style={{ fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.3em", fontSize: 11, color: t.accentInk || t.accent, marginTop: 14 }}>
           {firstRun ? L("Vítej ve svém prostoru", "Welcome to your space") : L("Soukromé místnosti a sdílení", "Private rooms and sharing")}
         </div>
@@ -16343,9 +16339,7 @@ export default function App() {
           <SidebarLines />
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <button className="tm-logo" onClick={() => go("mandala")} title={L("Osobní mandala · Aspekty Já", "Personal mandala · Aspects of the self")} style={{ display: "block", flex: "1 1 auto", minWidth: 0, textAlign: "left", background: "transparent", border: "none", cursor: "pointer", padding: "0 8px 22px" }}>
-            <span style={{ fontFamily: FONT_LOGO, fontWeight: 300, fontSize: 28, color: t.heading, letterSpacing: "0.04em" }}>
-              t<span style={{ position: "relative" }}>a<Bindu size={5} style={{ position: "absolute", top: 4, left: 3.5 }} /></span>nmay
-            </span>
+            <Wordmark size={28} ground={t.bgSidebar} dot={{ top: 4, left: 3.5 }} />
           </button>
             <button className="tm-gear" onClick={() => { setMenuOpen(false); setSettingsSection(v => v === "appearance" ? "" : v); setSetsOpen(true); }} title={L("Nastavení", "Settings")} style={{ display: "none", alignItems: "center", justifyContent: "center", width: 36, height: 36, marginTop: -12, background: "transparent", border: "none", borderRadius: 10, color: t.navIcon, cursor: "pointer", flexShrink: 0 }}><TmIcNastaveni size={19} /></button>
           </div>
@@ -16485,7 +16479,7 @@ export default function App() {
                 písmo domu všemu uvnitř, i tlačítku, které si žádné nenapsalo. */}
             <div className="tm-settings" style={{ fontFamily: FONT_BODY }}>
             <style>{`.tm-settings button,.tm-settings summary,.tm-settings input,.tm-settings select,.tm-settings textarea{font-family:inherit}`}</style>
-            <button onClick={() => { setSetsOpen(false); go("memento"); }} title="memento mori" style={{ display: "flex", alignItems: "center", width: "100%", minHeight: 30, textAlign: "left", background: "transparent", border: "none", cursor: "pointer", padding: 0, fontFamily: FONT_BODY, fontSize: 13, color: t.textMuted, marginTop: -6, marginBottom: 10 }}>
+            <button onClick={() => { setSetsOpen(false); go("memento"); }} title="memento mori" style={{ display: "flex", alignItems: "center", justifyContent: "center", width: "100%", minHeight: 30, textAlign: "center", background: "transparent", border: "none", cursor: "pointer", padding: 0, fontFamily: FONT_BODY, fontSize: 13, color: t.textMuted, marginTop: -6, marginBottom: 10 }}>
               {fmtCZ(todayISO())} · ☾ {moonName(moonPhaseOf(todayISO()))}{(() => { const su = sunsetOf(todayISO()); return su ? ` · ${L("západ", "sunset")} ${su}` : ""; })()}
             </button>
             {[
