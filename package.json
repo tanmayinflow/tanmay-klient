@@ -29,6 +29,7 @@
     "test:sources": "TM_ROLE=client node tests/browser/sources.mjs",
     "test:voice": "TM_ROLE=client node tests/browser/voice-note.mjs",
     "test:fullpage": "TM_ROLE=client node tests/browser/note-fullpage.mjs",
+    "test:image-align": "TM_ROLE=client node tests/browser/image-align.mjs",
     "test:share": "node tests/browser/share.mjs",
     "test:preview": "node tests/browser/preview.mjs",
     "test:sync": "TM_ROLE=client node tests/browser/sync-conflict.mjs",

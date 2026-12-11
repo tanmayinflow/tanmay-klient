@@ -13,6 +13,11 @@
 //    Dnešní zápis v Deníku, rozepsaná poznámka, psaní na celou stránku,
 //    postřehy u pramene ani lišta na počítači ji nenabízely.
 //
+// 3. Na iPhonu v aplikaci z plochy klepnutí na „Zvuková nahrávka" neudělalo
+//    nic. Řádek jediný v liště čekal na událost „click"; ostatní tlačítka
+//    jednají puštěním prstu. Poslední průchod proto nahraje a uloží jen
+//    událostmi ukazatele, bez jediného „click".
+//
 // Mikrofon je napodobený (příznaky Chromia), nic se nenahrává doopravdy.
 //
 //   npm run build && node tests/browser/voice-note.mjs
@@ -200,6 +205,38 @@ try {
     check("počítač · nahrávka je v zápisu", v.prilohy["journal:j1"] === 1, JSON.stringify(v.prilohy));
     check("počítač · žádné „čeká na uložení\"", !v.ceka && !v.stav, v.stav);
     check("počítač · bez chyby stránky", v.errs.length === 0, v.errs.join(" | "));
+    await a.ctx.close();
+  }
+
+  // ── 7 · telefon bez události „click": řádek nahrávky i tlačítko zastavení ──
+  {
+    const a = await otevri({ pomalyPlanovac: true });
+    await a.jdi("Deník");
+    const co = await a.nabidka(pole(a.page).first());
+    // jen ukazatel dolů a nahoru na místě · žádný click, jak to umí iPhone
+    const dotek = (hledej) => a.page.evaluate((hledej) => {
+      const vidim = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+      const el = [...document.querySelectorAll("button")].filter(vidim).find((b) => (b.innerText || "").trim() === hledej);
+      if (!el) return false;
+      const r = el.getBoundingClientRect(); const o = { bubbles: true, cancelable: true, pointerId: 41, pointerType: "touch", isPrimary: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+      el.dispatchEvent(new PointerEvent("pointerdown", o)); el.dispatchEvent(new PointerEvent("pointerup", o));
+      return true;
+    }, hledej);
+    const stavNahravky = () => a.page.evaluate(() => { const e = document.querySelector(".tm-recording-status"); return e ? e.innerText || "" : ""; });
+    const klepnuto = co.nahravka && await dotek("Zvuková nahrávka");
+    await a.page.waitForTimeout(1800);
+    const bezi = await stavNahravky();
+    check("bez „click\" · klepnutí na řádek nahrávky spustí nahrávání", !!klepnuto && /Nahrávám hlas/.test(bezi), JSON.stringify({ klepnuto, bezi: bezi.split("\n")[0] }));
+    const zastaveno = await dotek("Zastavit a vložit");
+    let stav = "";
+    for (let i = 0; i < 60; i++) { await a.page.waitForTimeout(250); stav = await stavNahravky(); if (!stav || /čeká na uložení/.test(stav)) break; }
+    const klice = Object.keys(await a.page.evaluate(() => {
+      const c = JSON.parse(localStorage.getItem("tanmay_coll_v1") || "{}"); const out = {};
+      for (const e of c.journal || []) for (const x of e.att || []) if (/^rec/.test(x.id)) out[e.id] = 1;
+      return out;
+    }));
+    check("bez „click\" · tlačítko zastavení nahrávku uloží do zápisu", !!zastaveno && !stav && klice.length === 1, JSON.stringify({ zastaveno, stav: stav.split("\n")[0], klice }));
+    check("bez „click\" · bez chyby stránky", a.errs.length === 0, a.errs.join(" | "));
     await a.ctx.close();
   }
 } finally {

@@ -27,6 +27,7 @@ figure.tm-fig[data-img] .tm-fig-tools { display: none !important; }
 }
 .tm-rich figure[data-img] .tm-fig-tools svg { display: block; width: 18px; height: 18px; pointer-events: none; }
 .tm-rich figure[data-img] .tm-fig-tools button:active { background: color-mix(in srgb, currentColor 9%, transparent); }
+.tm-rich figure[data-img] .tm-fig-tools button[aria-pressed="true"] { background: color-mix(in srgb, currentColor 14%, transparent); }
 .tm-rich figure[data-img]:focus-visible { outline: 2px solid var(--tm-link); outline-offset: 4px; }
 .tm-rich figure[data-img] .tm-fig-tools button:focus-visible { outline: 2px solid var(--tm-link); outline-offset: -4px; }
 .tm-sidebar { isolation: isolate; overflow-x: hidden !important; scrollbar-width: none; scrollbar-gutter: auto !important; }

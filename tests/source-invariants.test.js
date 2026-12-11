@@ -416,3 +416,23 @@ test("číslo položky seznamu se neláme", () => {
   assert.match(app, /\.tm-rich \.tm-mk \{[^}]*white-space: nowrap;[^}]*\}/);
   assert.doesNotMatch(app, /\.tm-rich \.tm-mk \{[^}]*(?<![-\w])width: calc\(16px/, "pevná šířka značku lámala");
 });
+
+// ── telefon: řádek nahrávky nečeká na „click" · obrázek v editoru drží zarovnání ──
+test("řádek „Zvuková nahrávka\" v listu sponky jedná puštěním prstu jako zbytek lišty", () => {
+  const i = app.indexOf("function PsaciLista("), j = app.indexOf("function MdToolbar(", i), lista = app.slice(i, j);
+  // V aplikaci na ploše iPhonu „click" po klepnutí u otevřené klávesnice nepřišel a řádek neudělal nic.
+  assert.match(lista, /<button type="button" \{\.\.\.drz\(\(\) => \{ setSheet\(null\); naPrilohu\("nahravka"\); \}\)\} style=\{radekListu\(false\)\}>/);
+  assert.doesNotMatch(lista, /onClick=\{[^}]*naPrilohu\(/, "nahrávku v liště telefonu nesmí spouštět událost click");
+});
+test("obrázek v editoru nese zarovnání ze značky řádku a umí ho změnit", () => {
+  assert.match(app, /function figHtml\(id, w, t, al\) \{/);
+  assert.match(app, /inlineImageAlignStyle\(al\)/, "figura se kreslí tam, kam ji značka řadí");
+  assert.match(app, /if \(mi\) return figHtml\(mi\[1\], mi\[2\], t, (al|zarov)\);/, "editor značku {^c} u obrázku nezahodí");
+  assert.match(app, /act === "left" \|\| act === "center" \|\| act === "right"\) \{ if \(!fig\.getAttribute\("data-img"\) \|\| !alignInlineImage\(fig, act\)\) return; \}/);
+  assert.match(app, /const tmFirstImg = [^\n]*\(\?:\\\{\\\^\[crj\]\\\}\)\?!img/, "první obrázek zápisu se najde i zarovnaný");
+});
+test("lišta obrázku bere klepnutí z ukazatele, ne až z události click", () => {
+  assert.match(app, /onPointerUp=\{\(e\) => \{\s*const d = figTap\.current\.down; figTap\.current\.down = null;/);
+  assert.match(app, /if \(Date\.now\(\) - figTap\.current\.fired < 800 && tmFigTlacitko\(e\.target\)\) \{ e\.preventDefault\(\); e\.stopPropagation\(\); return; \}/, "jedno klepnutí = jedna akce");
+  assert.match(app, /getAttribute\("data-act"\) !== "open" \? b : null/, "otevření nového okna zůstává na události click");
+});
