@@ -161,7 +161,8 @@ test("sousední řady grafu se od sebe poznají v šedi nebo v barvosleposti", (
 });
 
 test("dost měření, aby to něco znamenalo", () => {
-  assert.ok(measured > 900, `měření je jen ${measured}`);
-  assert.equal(FIXED_PRESET_IDS.length, 7);
+  // Asi 149 měření na vzhled. Práh jde s počtem vzhledů.
+  assert.ok(measured > FIXED_PRESET_IDS.length * 140, `měření je jen ${measured}`);
+  assert.equal(FIXED_PRESET_IDS.length, 6);
   for (const id of OPTIONAL_PRESET_IDS) assert.equal(appearancePreset(id).kind, "fixed");
 });

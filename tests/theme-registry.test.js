@@ -97,3 +97,33 @@ test("dokument pro tisk a PDF nikdy nesleduje volbu", () => {
   assert.equal(DOCUMENT_THEME, resolveTheme("signature-day", false));
   assert.equal(DOCUMENT_THEME.bg, BRAND.linen);
 });
+
+test("logo má v každém vzhledu jen oficiální barvy značky", async () => {
+  const { brandInkOn, APPEARANCE_PRESET_IDS } = await import("../src/shared/ui/themeRegistry.js");
+  const { contrast } = await import("../src/shared/ui/contrast.js");
+  const { readFileSync } = await import("node:fs");
+  assert.equal(brandInkOn("dark"), BRAND.linen);
+  assert.equal(brandInkOn("light"), BRAND.forest);
+  assert.equal(brandInkOn("not-a-colour"), BRAND.forest);
+  for (const id of APPEARANCE_PRESET_IDS) {
+    const t = resolveTheme(id, false);
+    // Boční panel je ve všech vzhledech tmavý: logo je Linen.
+    assert.equal(brandInkOn(t.bgSidebar), BRAND.linen, id);
+    assert.ok(contrast(BRAND.linen, t.bgSidebar) >= 7, id + " · logo na bočním panelu");
+    // Na ploše stránky volí tu z obou barev, která je čitelná.
+    const ink = brandInkOn(t.bg);
+    assert.ok([BRAND.linen, BRAND.forest].includes(ink), id);
+    assert.ok(contrast(ink, t.bg) >= 7, id + " · logo na ploše stránky");
+  }
+  const atoms = readFileSync(new URL("../src/shared/ui/atoms.jsx", import.meta.url), "utf8");
+  assert.match(atoms, /function Wordmark\(/);
+  assert.match(atoms, /color: brandInkOn\(ground\)/);
+  assert.match(atoms, /background: BRAND\.copper/);
+  // Aplikace logo nesází znovu: jediné místo je atom Wordmark.
+  const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  assert.ok(app.includes("<Wordmark "));
+  assert.ok(!app.includes("fontFamily: FONT_LOGO"), "logo se nesmí sázet mimo atom Wordmark");
+  const sheet = readFileSync(new URL("../src/shared/ui/landscapeCss.js", import.meta.url), "utf8");
+  assert.ok(sheet.includes(".tm-logo [data-tm-wordmark] { color: ${BRAND.linen} !important; }"));
+  assert.ok(!sheet.includes(".tm-logo > span { color: var(--tm-nav-text)"));
+});

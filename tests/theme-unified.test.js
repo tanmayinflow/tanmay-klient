@@ -9,7 +9,7 @@ import { MATERIAL_RECIPES, themeMaterialVars } from '../src/shared/ui/themeMater
 import { contrast } from '../src/shared/ui/contrast.js';
 import { landscapeCss } from '../src/shared/ui/landscapeCss.js';
 
-const allowed = ['landscape-day','landscape-night','monument-clay','sand-burnt-earth','garnet-slate','mineral-pigments','signature-day'];
+const allowed = ['landscape-day','landscape-night','monument-clay','sand-burnt-earth','garnet-slate','signature-day'];
 const removed = ['signature-auto','signature-night','slate-clay-pantone','shikon-fossil','volcanic-grey','americano-chai','quiet-ledger-night','martang-red','sertang-gold','black-sand','deep-water'];
 const store = (values = {}) => ({ getItem:k=>values[k] ?? null, setItem:(k,v)=>{values[k]=v;} });
 const boot = readFileSync(new URL('../index.html', import.meta.url),'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
@@ -22,10 +22,10 @@ function paint(values, hostname='example.com', search='') {
   return attrs;
 }
 
-test('exactly seven complete themes, Landscape Day default and shared construction',()=>{
+test('exactly six complete themes, Landscape Day default and shared construction',()=>{
   assert.deepEqual(APPEARANCE_PRESET_IDS,allowed);
   assert.equal(DEFAULT_PRESET,'landscape-day');
-  assert.equal(returnToSignature({preset:'mineral-pigments'}).preset,DEFAULT_PRESET);
+  assert.equal(returnToSignature({preset:'garnet-slate'}).preset,DEFAULT_PRESET);
   assert.deepEqual(Object.keys(MATERIAL_RECIPES),allowed);
   for (const p of APPEARANCE_PRESETS) {
     assert.equal(p.chrome.frameGrammar,'landscape');

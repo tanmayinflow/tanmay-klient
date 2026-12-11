@@ -11,7 +11,6 @@ export const MATERIAL_RECIPES = Object.freeze({
   "monument-clay": { field: "linen", fieldVeil: .36, navVeil: .32, header: "#26303B", headerInk: "#EBEBDD", headerVeil: .65, art: "#26303B" },
   "sand-burnt-earth": { field: "linen", fieldVeil: .32, navVeil: .34, header: "#754437", headerInk: "#D3C7AD", headerTint: "#643A2F", headerVeil: .85, art: "#28374A" },
   "garnet-slate": { field: "linen", fieldTint: "#F8E1C7", fieldVeil: .4, navVeil: .34, header: "#6E2C29", headerInk: "#F7DEC1", headerVeil: .65, art: "#6E2C29" },
-  "mineral-pigments": { field: "linen", fieldVeil: .4, navVeil: .36, header: "#1E3F73", headerInk: "#FBF7EE", headerVeil: .65, art: "#1E3F73" },
   "signature-day": { field: "linen", fieldTint: "#F9F7F4", fieldVeil: .64, cardVeil: .64, navVeil: .32, header: "#2E3D35", headerInk: "#F4F0EB", headerVeil: .65, art: "#2E3D35" },
 });
 

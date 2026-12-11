@@ -1,4 +1,4 @@
-import { APPEARANCE_PRESETS } from "./themeRegistry.js";
+import { APPEARANCE_PRESETS, BRAND } from "./themeRegistry.js";
 import { themeMaterialVars } from "./themeMaterials.js";
 import { LANDSCAPE_ART } from "./landscape.js";
 
@@ -33,7 +33,9 @@ ${s} .tm-ground { overflow: hidden; }
 ${s}:has(.tm-page[data-room="praxe"] [data-practice-phase="rano"]) .tm-ground::after { content: ''; position: absolute; inset: auto -5% 0; height: clamp(110px, 25vh, 240px); background: var(--tm-link); mask: url('/media/landscape/copper-line.png') center/100% 100% no-repeat; -webkit-mask: url('/media/landscape/copper-line.png') center/100% 100% no-repeat; opacity: .12; transform: rotate(9deg); pointer-events: none; }
 ${s} :is(.tm-sidebar,.tm-tabbar) { color: var(--tm-nav-text); background-color: var(--land-nav-bg) !important; background-image: var(--land-nav-material) !important; background-size: 768px auto !important; }
 ${s} .tm-sidebar-lines > span { background: var(--tm-nav-text); }
-${s} .tm-sidebar .tm-logo > span { color: var(--tm-nav-text) !important; }
+/* The wordmark keeps the brand colours in every look: Linen letters, Copper bindu. */
+${s} .tm-sidebar .tm-logo [data-tm-wordmark] { color: ${BRAND.linen} !important; }
+${s} .tm-sidebar .tm-logo [data-tm-wordmark-bindu] { background: ${BRAND.copper} !important; }
 ${s} .tm-sidebar-search { border-color: color-mix(in srgb, var(--tm-nav-border) 28%, transparent) !important; }
 /* Scroll remains native; it no longer reserves a pale gutter beside the material. */
 ${s}, ${s} body, ${s} .tm-scroll { scrollbar-width: none !important; scrollbar-gutter: auto !important; }
