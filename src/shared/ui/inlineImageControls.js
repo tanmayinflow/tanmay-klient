@@ -3,13 +3,41 @@ const imageActions = [
   ["down", "Posunout obrázek dolů", "Move image down", "M12 5v14m-6-6 6 6 6-6"],
   ["minus", "Zmenšit obrázek", "Make image smaller", "M5 12h14"],
   ["plus", "Zvětšit obrázek", "Make image larger", "M5 12h14m-7-7v14"],
+  ["left", "Obrázek doleva", "Image to the left", "M4 5v14M8 8h11v8H8z"],
+  ["center", "Obrázek na střed", "Image to the centre", "M12 3v3m0 12v3M6 8h12v8H6z"],
+  ["right", "Obrázek doprava", "Image to the right", "M20 5v14M5 8h11v8H5z"],
   ["del", "Odebrat obrázek", "Remove image", "M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13m-8 4v5m4-5v5"],
 ];
 
-export function inlineImageToolbarHtml(L) {
+// Where the image sits in the line. The note stores it as the same block
+// marker a paragraph uses ({^c}, {^r}); left is the default and has no marker.
+const imageAligns = { left: "", center: "center", right: "right" };
+export const inlineImageAlign = value => (value === "center" || value === "right" ? value : "");
+export function inlineImageAlignStyle(value) {
+  const al = inlineImageAlign(value);
+  return al === "center" ? "margin:10px auto;text-align:center;" : al === "right" ? "margin:10px 0 10px auto;text-align:right;" : "margin:10px 0;";
+}
+// One place moves a figure: its margins place it, text-align carries the
+// choice back into the note text, and the pressed button says where it is.
+export function alignInlineImage(figure, action) {
+  if (!figure || !(action in imageAligns)) return false;
+  const al = imageAligns[action];
+  figure.style.textAlign = al;
+  figure.style.marginLeft = al ? "auto" : "0";
+  figure.style.marginRight = al === "center" ? "auto" : "0";
+  figure.querySelectorAll?.(".tm-fig-tools button[data-act]").forEach(button => {
+    const act = button.getAttribute("data-act");
+    if (act in imageAligns) button.setAttribute("aria-pressed", String(imageAligns[act] === al));
+  });
+  return true;
+}
+
+export function inlineImageToolbarHtml(L, align) {
+  const current = inlineImageAlign(align);
   const buttons = imageActions.map(([action, cs, en, path]) => {
     const name = L(cs, en);
-    return '<button type="button" tabindex="-1" data-act="' + action + '" aria-label="' + name + '" title="' + name + '">'
+    const pressed = action in imageAligns ? ' aria-pressed="' + String(imageAligns[action] === current) + '"' : "";
+    return '<button type="button" tabindex="-1" data-act="' + action + '"' + pressed + ' aria-label="' + name + '" title="' + name + '">'
       + '<svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="' + path + '"/></svg></button>';
   });
   return '<span class="tm-fig-tools" contenteditable="false" popover="manual" role="group" aria-hidden="true" aria-label="'

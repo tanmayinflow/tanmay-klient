@@ -5,7 +5,7 @@ import { DEVICE_ACCESS_KEY, readDeviceAccess, grantDeviceAccess, finishOfflineLo
 import { TextSelectionActions } from "./shared/ui/TextSelectionActions.jsx";
 import { beginNavigationSwipe, navigationSwipeBlocked, navigationSwipeDirection, hasTextSelection, watchNavigationSelection } from "./shared/ui/navigationGesture.js";
 import { createScreenWakeController, observeReadingScreen } from "./shared/ui/screenWake.js";
-import { attachInlineImageControls, inlineImageToolbarHtml } from "./shared/ui/inlineImageControls.js";
+import { alignInlineImage, attachInlineImageControls, inlineImageAlignStyle, inlineImageToolbarHtml } from "./shared/ui/inlineImageControls.js";
 import { FilePickerLabel, filePickerInputStyle } from "./shared/ui/filePicker.jsx";
 import { DateField, DateFieldContext } from './shared/ui/DateField.jsx';
 import { MediaPreparationStatus } from "./shared/ui/MediaPreparationStatus.jsx";
@@ -1655,7 +1655,7 @@ function tmDocPrintHtml(doc, pcfg) {
     }).join("");
     // zarovnání odstavce jde na papír stejně jako na obrazovku
     const A = b.al ? ' style="text-align:' + b.al + '"' : "";
-    if (b.k === "img") return '<img src="' + tmXe(r2Url(b.id)) + '" style="width:' + Math.min(b.w || 320, 640) + 'px;max-width:100%" />';
+    if (b.k === "img") return '<img src="' + tmXe(r2Url(b.id)) + '" style="display:block;width:' + Math.min(b.w || 320, 640) + 'px;max-width:100%;' + (b.al === "center" ? "margin-left:auto;margin-right:auto;" : b.al === "right" ? "margin-left:auto;" : "") + '" />';
     if (b.k === "gd") return '<p' + A + '><a href="' + tmXe(b.url) + '">' + tmXe(b.url) + "</a></p>";
     if (b.k === "hr") return "<hr/>";
     if (b.k === "sp") return '<p class="sp">&nbsp;</p>';
@@ -3015,7 +3015,11 @@ function PsaciLista({ exec, onImage, imageInputId, attachmentInputId, onZen, zen
                 </FilePickerLabel>
               )}
               {naPrilohu && (
-                <button type="button" onPointerDown={(e) => e.preventDefault()} onClick={(e) => { e.preventDefault(); setSheet(null); naPrilohu("nahravka"); }} style={radekListu(false)}>
+                /* Stejná cesta jako všechna ostatní tlačítka lišty (puštění prstu).
+                   Tenhle řádek jediný čekal na „click" — a ten v aplikaci na ploše
+                   iPhonu po klepnutí u otevřené klávesnice nepřišel. Klepnutí pak
+                   neudělalo nic. */
+                <button type="button" {...drz(() => { setSheet(null); naPrilohu("nahravka"); })} style={radekListu(false)}>
                   <span style={{ width: 20, display: "inline-flex", justifyContent: "center" }}><FamilyIcon id="mic" size={20} /></span>
                   <span style={{ flex: 1 }}>{L("Zvuková nahrávka", "Voice recording")}</span>
                 </button>
@@ -3135,7 +3139,7 @@ function PsaciLista({ exec, onImage, imageInputId, attachmentInputId, onZen, zen
   return typeof document !== "undefined" ? createPortal(lista, document.body) : null;
 }
 
-const tmFirstImg = (txt) => { const m = String(txt || "").match(/^!img\(([^|)]+)\|/m); return m ? m[1] : null; };
+const tmFirstImg = (txt) => { const m = String(txt || "").match(/^(?:\{\^[crj]\})?!img\(([^|)]+)\|/m); return m ? m[1] : null; };
 
 function ExportBtn({ doc, docs, pocet, small, label, jmeno }) {
   const { t } = useT();
@@ -3718,13 +3722,15 @@ function RichText({ text, style }) {
 
 // obrázek v textu · vlastní blok, drží se v R2, ukládá se jako řádek !img(ID|ŠÍŘKA)
 const IMG_RE = /^!img\(([^|)]+)\|(\d+)\)$/;
-function figHtml(id, w, t) {
+// tlačítko lišty obrázku, karty nebo vloženého videa · „open" otevírá nové okno a zůstává na události click
+const tmFigTlacitko = (cil) => { const b = cil && cil.closest ? cil.closest(".tm-fig-tools [data-act]") : null; return b && b.getAttribute("data-act") !== "open" ? b : null; };
+function figHtml(id, w, t, al) {
   const url = r2Url(id);
   const xe = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const wn = Math.max(60, Math.min(1200, parseInt(w, 10) || 320));
-  return '<figure contenteditable="false" data-img="' + xe(id) + '" data-w="' + wn + '" class="tm-fig" style="position:relative;display:block;margin:10px 0;width:' + wn + 'px;max-width:100%;--tm-fig-panel:' + t.bg + ';--tm-fig-ink:' + t.text + ';--tm-fig-border:' + t.borderSoft + ';">'
+  return '<figure contenteditable="false" data-img="' + xe(id) + '" data-w="' + wn + '" class="tm-fig" style="position:relative;display:block;' + inlineImageAlignStyle(al) + 'width:' + wn + 'px;max-width:100%;--tm-fig-panel:' + t.bg + ';--tm-fig-ink:' + t.text + ';--tm-fig-border:' + t.borderSoft + ';">'
     + '<img src="' + url + '" alt="" draggable="false" style="width:100%;display:block;border-radius:8px;border:1px solid ' + t.borderSoft + ';" />'
-    + inlineImageToolbarHtml(L) + '</figure>';
+    + inlineImageToolbarHtml(L, al) + '</figure>';
 }
 
 function mdToHtml(md, t) {
@@ -3752,7 +3758,8 @@ function mdToHtml(md, t) {
     const { al: zarov, text: ln } = tmZarov(cely);
     const A = zarov ? ' style="text-align:' + zarov + '"' : "";
     const mi = ln.match(IMG_RE);
-    if (mi) return figHtml(mi[1], mi[2], t);
+    // obrázek se zarovnává stejnou značkou jako odstavec · {^c}!img(…) je na středu
+    if (mi) return figHtml(mi[1], mi[2], t, zarov);
     const mg = ln.match(GD_RE);
     if (mg) { const gh = gdFigHtml(mg[1], mg[2], t); if (gh) return gh; }
     const mc = ln.match(CHK_RE);
@@ -4726,6 +4733,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
     if (el && prevod && prevod.zpet != null) { el.innerHTML = prevod.zpet; sync(); }
     prevodHlas(null);
   };
+  const figTap = React.useRef({ down: null, fired: 0 });
   const figAction = (e) => {
     const tgt0 = e.target && (e.target.nodeType === 1 ? e.target : e.target.parentElement);
     if (richLockedRef.current) {
@@ -4759,6 +4767,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
     if (act === "del") fig.remove();
     else if (act === "up") { const p = fig.previousElementSibling; if (p) fig.parentNode.insertBefore(fig, p); }
     else if (act === "down") { const nx = fig.nextElementSibling; if (nx) fig.parentNode.insertBefore(nx, fig); }
+    else if (act === "left" || act === "center" || act === "right") { if (!fig.getAttribute("data-img") || !alignInlineImage(fig, act)) return; }
     else if (fig.getAttribute("data-gd")) { let h = parseInt(fig.getAttribute("data-h") || "340", 10); h = act === "plus" ? Math.min(640, h + 60) : Math.max(200, h - 60); fig.setAttribute("data-h", String(h)); const f = fig.querySelector("iframe"); if (f) f.style.height = h + "px"; }
     else { let w = parseInt(fig.getAttribute("data-w") || "320", 10); w = act === "plus" ? Math.min(680, w + 60) : Math.max(120, w - 60); fig.setAttribute("data-w", String(w)); fig.style.width = w + "px"; }
     sync();
@@ -4835,7 +4844,21 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
         data-placeholder={placeholder}
         spellCheck={zen && spellOn}
         onMouseDown={(e) => { if (e.target?.closest?.(".tm-fig-tools,.tm-chk")) e.preventDefault(); }}
-        onClick={figAction}
+        /* Lišta obrázku na dotyk · klepnutí se bere z ukazatele (dolů a nahoru na
+           místě), ne až z události „click". Ta se v aplikaci na ploše iPhonu umí
+           ztratit a tlačítko by neudělalo nic. Click zůstává pro myš a klávesnici;
+           po klepnutí vyřízeném ukazatelem se už podruhé nepočítá. */
+        onPointerDown={(e) => { figTap.current.down = e.pointerType !== "mouse" && tmFigTlacitko(e.target) ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null; }}
+        onPointerUp={(e) => {
+          const d = figTap.current.down; figTap.current.down = null;
+          if (!d || d.id !== e.pointerId || Math.abs(e.clientX - d.x) > 10 || Math.abs(e.clientY - d.y) > 10 || !tmFigTlacitko(e.target)) return;
+          figTap.current.fired = Date.now(); figAction(e);
+        }}
+        onPointerCancel={() => { figTap.current.down = null; }}
+        onClick={(e) => {
+          if (Date.now() - figTap.current.fired < 800 && tmFigTlacitko(e.target)) { e.preventDefault(); e.stopPropagation(); return; }
+          figAction(e);
+        }}
         onInput={onInput}
         onFocus={() => { setFocused(true); try { document.execCommand("styleWithCSS", false, true); } catch {} }}
         onBlur={() => { setFocused(false); setTimeout(() => { setLk(null); setSl(null); }, 120); }}
