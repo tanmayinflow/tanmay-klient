@@ -41,7 +41,10 @@ export function createSourcesUI(deps) {
     C_CATS, C_CATS_BY_TYPE, C_CAT_LABEL, tmDocPramene,
     // volitelné · osobní aplikace je má, klientská zatím ne
     ExportBtn = null, NotesReader = null, RecentEntries = null, SourceStudy = null,
+    // hlasová nahrávka u postřehů · aplikace předá svůj háček, bez něj pole jen píše
+    useVoiceNote = null,
   } = deps;
+  const useVoice = useVoiceNote || (() => null);
 
   const glyfTypu = typeGlyph || (() => TmIcKniha);
   const lang = () => (getLang ? getLang() : "cs");
@@ -60,6 +63,21 @@ export function createSourcesUI(deps) {
       <span style={{ fontFamily: "var(--tm-font-tag)", textTransform: "uppercase", letterSpacing: "0.1em", fontSize: 12, padding: "2px 8px", borderRadius: "var(--tm-r-tag)", whiteSpace: "nowrap", flexShrink: 0, color: coach ? (t.accentInk || t.accent) : t.sage, background: hexA(coach ? t.accent : t.sage, 0.1), border: `1px solid ${hexA(coach ? t.accent : t.sage, 0.28)}` }}>
         {sourceOriginLabel(s, lang())}
       </span>
+    );
+  }
+
+  /* POSTŘEHY · psací pole pramene. Soubor i hlasová nahrávka jdou přidat
+     přímo z lišty u textu, stejně jako v Deníku a Zápisníku — dřív lišta
+     u pramene uměla jen obrázek. U pramene od trenéra klient přílohy
+     nepřidává (`attach` chybí), tam zůstává jen text. */
+  function NotesField({ entryId, value, onChange, attach }) {
+    const voice = useVoice({ entryId, kind: "content", attach: attach || null });
+    return (
+      <>
+        <RichArea value={value} onChange={onChange} placeholder={L("Co si z toho odnáším…", "What I take from it…")}
+          onPasteFiles={attach || undefined} naPrilohu={voice ? voice.start : undefined} recordingStatus={voice ? voice.status : null} />
+        {voice ? voice.recovery : null}
+      </>
     );
   }
 
@@ -121,16 +139,17 @@ export function createSourcesUI(deps) {
       const added = await filesToAtts(fileList, st.ask, { audioChapters: true });
       if (added.length && !odTanmaye) st.updateEntry("content", e.id, current => ({ att: [...(current.att || []).filter(a => !added.some(n => n.id === a.id)), ...added] }));
       if (fileRef.current) fileRef.current.value = "";
+      return added;
     };
     const sourceAttachments = <AttachmentStrip sourceMedia att={odTanmaye ? (e.attachment ? [e.attachment] : []) : e.att} onRemove={odTanmaye ? undefined : (aid => st.updateEntry("content", e.id, current => ({ att: (current.att || []).filter(x => x.id !== aid) })))} />;
     const scoreN = e.score === "" || e.score == null ? null : +e.score;
     const noteText = odTanmaye ? (e.note || "") : (e.text || "");
-    const personalNotes = <RichArea value={noteText} onChange={v=>upd(odTanmaye?{note:v}:{text:v})} placeholder={L("Co si z toho odnáším…","What I take from it…")}/>;
+    const personalNotes = <NotesField entryId={e.id} value={noteText} onChange={v=>upd(odTanmaye?{note:v}:{text:v})} attach={odTanmaye ? undefined : attach}/>;
     const reader = reading && SourceStudy && e.studyId ? <CenterSheet center title={e.title} onClose={()=>setReading(false)}><SourceStudy entry={e} paged notes={personalNotes}/></CenterSheet> : reading && NotesReader ? <NotesReader entry={{id:e.id,title:e.title,text:noteText,rezim:"stranky"}} settings={false} pagingControls onChange={v=>upd(odTanmaye?{note:v}:{text:v})} onZavri={()=>setReading(false)} onPsat={()=>setReading(false)}/> : null;
     const readingActionStyle = {...iconBtn(t),width:"auto",padding:"6px 10px",gap:6,fontFamily:"var(--tm-font-body)",fontSize:12};
     const readButton = ((NotesReader && noteText.trim()) || (SourceStudy && e.studyId)) ? <button type="button" onClick={()=>setReading(true)} style={readingActionStyle}><FamilyIcon id="book" size={15}/>{L("Číst po stránkách", "Read by page")}</button> : null;
     const guide = SourceStudy && e.studyId ? <SourceStudy key={e.id} entry={e} /> : null;
-    if (study) return <>{reader}<article style={{maxWidth:720,margin:"0 auto",paddingBottom:80}}><h1 style={{fontFamily:"var(--tm-font-display)",fontWeight:400,fontSize:30,lineHeight:1.2}}>{e.title}</h1><p style={{color:t.textSec,fontFamily:"var(--tm-font-body)",fontSize:13}}>{[e.author,L("Postřehy ke studiu","Study notes")].filter(Boolean).join(" · ")}</p>{sourceAttachments}{readButton}{guide}<RichArea value={noteText} onChange={v=>upd(odTanmaye?{note:v}:{text:v})} placeholder={L("Co si z toho odnáším…","What I take from it…")}/></article></>;
+    if (study) return <>{reader}<article style={{maxWidth:720,margin:"0 auto",paddingBottom:80}}><h1 style={{fontFamily:"var(--tm-font-display)",fontWeight:400,fontSize:30,lineHeight:1.2}}>{e.title}</h1><p style={{color:t.textSec,fontFamily:"var(--tm-font-body)",fontSize:13}}>{[e.author,L("Postřehy ke studiu","Study notes")].filter(Boolean).join(" · ")}</p>{sourceAttachments}{readButton}{guide}{personalNotes}</article></>;
     return (
       <div data-tm-reading="source" style={wide ? { maxWidth: 640 } : undefined}>
         {reader}
@@ -213,7 +232,7 @@ export function createSourcesUI(deps) {
           </div>
           {guide}
           {odTanmaye && <div style={{ fontFamily: "var(--tm-font-body)", fontStyle: "italic", fontSize: 12, color: t.textMuted, margin: "-2px 0 8px", lineHeight: 1.55 }}>{L("Tvoje. Kryštof to nečte.", "Yours. Kryštof does not read this.")}</div>}
-          <RichArea value={noteText} onChange={(v) => upd(odTanmaye ? { note: v } : { text: v })} placeholder={L("Co si z toho odnáším…", "What I take from it…")} />
+          {personalNotes}
         </div>
       </div>
     );
