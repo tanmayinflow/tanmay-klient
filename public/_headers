@@ -1,7 +1,7 @@
 # Matching static responses are served ahead of the Worker in production.
 # The isolated market chart supplies its own document policy in the Worker.
 /*
-  Content-Security-Policy: base-uri 'self'; object-src 'none'; frame-ancestors 'self'; script-src 'self' 'sha256-M0cB9iEUhWyg4FUd/OJkjC5IAe/nSGQ6pO5bOS13dXg=' 'wasm-unsafe-eval' https://accounts.google.com https://static.cloudflareinsights.com; worker-src 'self' blob:
+  Content-Security-Policy: base-uri 'self'; object-src 'none'; frame-ancestors 'self'; script-src 'self' 'sha256-L2KAaxM0yA5IY+gKEeZUXampzsCdn2/c64tpjIpqTvw=' 'wasm-unsafe-eval' https://accounts.google.com https://static.cloudflareinsights.com; worker-src 'self' blob:
   X-Content-Type-Options: nosniff
   X-Frame-Options: SAMEORIGIN
   Referrer-Policy: no-referrer

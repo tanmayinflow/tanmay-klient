@@ -161,8 +161,8 @@ test("verified owner can pause during checking or offline without opening anothe
   assert.deepEqual(runtime.read("tmPomoRun"), { running: false, note: "A focus" });
 });
 
-test("fullscreen timer text and controls contrast with all eight theme surfaces", () => {
-  assert.equal(FIXED_PRESET_IDS.length, 8);
+test("fullscreen timer text and controls contrast with all seven theme surfaces", () => {
+  assert.equal(FIXED_PRESET_IDS.length, 7);
   for (const id of FIXED_PRESET_IDS) {
     const palette = pomodoroPalette(makeThemeFor(id, false));
     const selected = composite(palette.wash, palette.background);

@@ -10,3 +10,9 @@ Official sources:
 - https://github.com/IBM/plex/tree/763c36ef9117782905ae010056dfbe8fd2653a25
 
 Existing brand fonts and their original OFL.txt are preserved separately. Font files are served on this origin without third-party font requests.
+
+## Website faces (default set)
+
+Alegreya and Alegreya Sans by Juan Pablo del Peral, Huerta Tipográfica. SIL OFL 1.1. See alegreya-OFL.txt and alegreya-sans-OFL.txt.
+
+The five files are the website subsets (Latin-1, Latin Extended-A). They are copied from `tanmay-site/public/fonts/` and declared in `tanmay-fonts.css` with the same `size-adjust`. Alegreya Sans Meta is Alegreya Sans Medium and Bold at 86% for capital labels.

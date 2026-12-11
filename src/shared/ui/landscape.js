@@ -11,15 +11,18 @@ export function landscapeDefinition(night = false) {
   const text = night ? linen : ink, secondary = night ? pale : muted;
   // Current website accent on Linen; the Earth material keeps its own anchor.
   const redEarth = "#743627", action = night ? pale : redEarth;
+  // 11 December 2026: the owner asks for a night without light navigation. The dock,
+  // the sidebar and the phone header are one shade below the page.
+  const dusk = "#111110", navBg = night ? dusk : ink;
   return {
     id: night ? "landscape-night" : "landscape-day",
-    labelCs: night ? "Signature · Noc" : "Signature · Den",
-    labelEn: night ? "Signature · Night" : "Signature · Day",
+    labelCs: night ? "Noc" : "Signature · Den",
+    labelEn: night ? "Night" : "Signature · Day",
     polarity: night ? "dark" : "light", statusMode: night ? "dark" : "light",
     material: "landscape",
     anchors: { Linen: linen, Ink: ink, Earth: earth, Paper: paper, Sand: sand,
-      Muted: muted, Coal: coal, Raised: raised, Pale: pale, Copper: copper, RedEarth: redEarth },
-    background: bg, navigation: night ? linen : ink, surface, card: surface,
+      Muted: muted, Coal: coal, Raised: raised, Pale: pale, Copper: copper, RedEarth: redEarth, Dusk: dusk },
+    background: bg, navigation: navBg, surface, card: surface,
     documentSurface: night ? raised : surface, elevatedSurface: night ? raised : paper,
     text, heading: text, textSecondary: secondary, textMuted: secondary,
     textDisabled: secondary, placeholder: secondary,
@@ -33,12 +36,9 @@ export function landscapeDefinition(night = false) {
     hero: night ? coal : sand, heroInk: text, overlay: "rgba(28,28,26,0.65)",
     chart: night ? [linen, pale, linen, pale, linen, pale] : [ink, earth, ink, muted, ink, earth],
     chartSurface: surface, grid: night ? raised : sand, axis: secondary,
-    atlasBorder: ink, shadowInk: ink, dockBg: night ? linen : ink,
-    nav: night
-      ? { text: ink, textSec: ink, kicker: ink, icon: ink, muted: ink,
-          accent: redEarth, activeBg: linen, hairline: pale, border: ink }
-      : { text: linen, textSec: pale, kicker: pale, icon: pale, muted: pale,
-          accent: linen, activeBg: ink, hairline: ink, border: pale },
+    atlasBorder: ink, shadowInk: ink, dockBg: navBg,
+    nav: { text: linen, textSec: pale, kicker: pale, icon: pale, muted: pale,
+      accent: linen, activeBg: navBg, hairline: navBg, border: pale },
     frame: { outer: night ? muted : pale, inner: surface, rail: action, highlight: action },
     themeColor: ink,
     chrome: { frameGrammar: night ? "landscape-ash" : "landscape-paper", radius: 8,

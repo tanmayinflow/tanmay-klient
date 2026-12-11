@@ -95,10 +95,10 @@ test("cizí volba nikdy nepropadne k jinému člověku", () => {
     assert.ok(APPEARANCE_KEYS.includes(k), k);
   }
   const a = store();
-  writeAppearance(selectAppearance(readAppearance(a), "nagtang-black"), a);
+  writeAppearance(selectAppearance(readAppearance(a), "mineral-pigments"), a);
   const b = store();
   assert.equal(readAppearance(b).preset, DEFAULT_PRESET, "prázdné úložiště nesmí zdědit cizí paletu");
-  assert.equal(readAppearance(a).preset, "nagtang-black");
+  assert.equal(readAppearance(a).preset, "mineral-pigments");
 });
 
 test("tisk a PDF nesmí zdědit volitelnou paletu", () => {
@@ -136,9 +136,9 @@ test("zrušený název se nesmí vrátit do rozhraní", () => {
 });
 
 test("Zrušené palety zůstávají zrušené; Krajina přidává den a noc", () => {
-  assert.equal(OPTIONAL_PRESET_IDS.length, 7, "šestnáct volitelných vzhledů včetně Krajiny");
-  assert.equal(APPEARANCE_PRESET_IDS.length, 8, "vzhledů je přesně devatenáct");
-  for (const bad of ["night-stream", "nocni-proud", "quiet-ledger-day", "quiet-ledger-light", "signal-dark"]) {
+  assert.equal(OPTIONAL_PRESET_IDS.length, 6, "šest volitelných vzhledů včetně Krajiny");
+  assert.equal(APPEARANCE_PRESET_IDS.length, 7, "vzhledů je přesně sedm");
+  for (const bad of ["night-stream", "nocni-proud", "quiet-ledger-day", "quiet-ledger-light", "signal-dark", "nagtang-black"]) {
     assert.equal(resolvePresetId(bad), DEFAULT_PRESET, bad);
   }
   assert.ok(!appCode.includes("Noční proud"), "Noční proud se nesmí objevit");

@@ -307,7 +307,7 @@ async function handleState(request, env, userId) {
 // je povolený otiskem, ne plošným 'unsafe-inline' — a test hlídá, že otisk
 // pořád sedí. Styly vložené zůstávají: aplikace je psaná inline styly a
 // hodnotami motivu, tvrdit u nich přísnost by bylo nepřesné.
-const INDEX_INLINE_SCRIPT_HASH = "sha256-M0cB9iEUhWyg4FUd/OJkjC5IAe/nSGQ6pO5bOS13dXg=";
+const INDEX_INLINE_SCRIPT_HASH = "sha256-L2KAaxM0yA5IY+gKEeZUXampzsCdn2/c64tpjIpqTvw=";
 const CSP = [
   "default-src 'self'",
   "base-uri 'self'",

@@ -17,7 +17,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="tanmay" />
-    <link rel="stylesheet" href="/fonts/tanmay-fonts.css" />
+    <link rel="stylesheet" href="/fonts/tanmay-fonts.css?v=2" />
     <link rel="stylesheet" href="/fonts/editorial-fonts-v1.css" />
     <style>
       html, body, #root { margin: 0; padding: 0; min-height: 100%; }
@@ -31,11 +31,11 @@
     <div id="root"></div>
     <script>
       (function () {
-        // Eight themes, Landscape Day default. Preserve valid saved choices.
-        var F = {"landscape-day": "#E5D8C4", "landscape-night": "#1C1C1A", "monument-clay": "#EBEBDD", "sand-burnt-earth": "#D3C7AD", "garnet-slate": "#F7DEC1", "nagtang-black": "#141311", "mineral-pigments": "#F1EADB", "signature-day": "#F4F0EB"};
+        // Seven themes, Landscape Day default. Preserve valid saved choices.
+        var F = {"landscape-day": "#E5D8C4", "landscape-night": "#1C1C1A", "monument-clay": "#EBEBDD", "sand-burnt-earth": "#D3C7AD", "garnet-slate": "#F7DEC1", "mineral-pigments": "#F1EADB", "signature-day": "#F4F0EB"};
         var TC = { "landscape-day": "#1C1C1A", "monument-clay": "#26303B" };
-        var N = ["landscape-night", "nagtang-black"];
-        var G = {"landscape-day": "landscape", "landscape-night": "landscape", "monument-clay": "landscape", "sand-burnt-earth": "landscape", "garnet-slate": "landscape", "nagtang-black": "landscape", "mineral-pigments": "landscape", "signature-day": "landscape"};
+        var N = ["landscape-night"];
+        var G = {"landscape-day": "landscape", "landscape-night": "landscape", "monument-clay": "landscape", "sand-burnt-earth": "landscape", "garnet-slate": "landscape", "mineral-pigments": "landscape", "signature-day": "landscape"};
         var P = { "slate-clay": "landscape-day", "sand-earth": "sand-burnt-earth", "smoke-spice": "landscape-day", "river-night": "landscape-day", "mulberry-paper": "garnet-slate", "teal-night": "landscape-day" };
         var M = { "river-mist": "landscape-day", "teal-parchment": "landscape-day", "mulberry-paper": "garnet-slate", "atlantic-sky": "landscape-day", "clay-alabaster": "sand-burnt-earth", "olive-gold": "sand-burnt-earth" };
         function preset(value) {

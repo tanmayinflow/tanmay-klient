@@ -54,7 +54,7 @@ export const MOTION = Object.freeze({
  * @param {object} t motiv z makeTheme()
  * @param {"cs"|"en"} lang jazyk · rozhoduje o displejovém řezu
  */
-export function tokensCss(t, lang, typography = 'original') {
+export function tokensCss(t, lang, typography) {
   const customType = normalizeTypography(typography) !== 'original' ? typographyPreset(typography, lang) : null;
   const house = lang === "en" ? STACK_DISPLAY_EN : STACK_DISPLAY_CS;
   /* ŘEZ JE ROLE, NE KONSTANTA. Dům mlčí a dostane svůj Garamond a DM Sans;
