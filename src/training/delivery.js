@@ -1,5 +1,16 @@
 import { measurementOf } from './measurements.js';
 
+// Plans, slots and templates must also be addressable by the results channel.
+export const deliveryIdentifier = value => typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,160}$/.test(value);
+function distinctIds(rows, valid = deliveryIdentifier) {
+  const seen = new Set();
+  for (const { id } of rows) {
+    if (!valid(id) || seen.has(id)) return false;
+    seen.add(id);
+  }
+  return true;
+}
+
 export function goalMetrics(exercise) {
   const fields=measurementOf(exercise?.measurementType).fields;
   return ['reps','durationSec',...(fields.includes('reps')?['weight']:[])].filter(k=>fields.includes(k));
@@ -17,6 +28,11 @@ export function deliveryIssues(doc) {
   const object=v=>v&&typeof v==='object'&&!Array.isArray(v);
   if(!doc.exercises.every(object)||!doc.plans.every(p=>object(p)&&Array.isArray(p.sessions)&&p.sessions.every(object)&&(p.milestones==null||(Array.isArray(p.milestones)&&p.milestones.every(object))))||!doc.templates.every(t=>object(t)&&Array.isArray(t.blocks)&&t.blocks.every(b=>object(b)&&Array.isArray(b.sets)&&b.sets.every(object)))) return ['invalid_bundle'];
   const issues=[];
+  // The runner uses a first match and the return channel indexes by ID. They
+  // must resolve the same prescription. Slot IDs are local to each plan.
+  if (!distinctIds(doc.plans) || !distinctIds(doc.templates) ||
+      !distinctIds(doc.exercises, id => typeof id === 'string' && id.trim().length > 0) ||
+      !doc.plans.every(plan => distinctIds(plan.sessions))) issues.push('invalid_identity');
   const templates=new Map(doc.templates.map(t=>[t.id,t])), exercises=new Set(doc.exercises.map(e=>e.id));
   if(!doc.plans.length) issues.push('empty_plan');
   for(const p of doc.plans) {

@@ -30,6 +30,9 @@ export async function ensureStateTransport(db) {
       db.prepare(`CREATE TABLE IF NOT EXISTS state_transport_receipts (
         user_id TEXT PRIMARY KEY, upload_id TEXT NOT NULL, version INTEGER NOT NULL,
         updated_at INTEGER NOT NULL, bytes INTEGER NOT NULL)`),
+      db.prepare(`CREATE TABLE IF NOT EXISTS state_part_index (
+        user_id TEXT PRIMARY KEY REFERENCES state_documents(user_id) ON DELETE CASCADE,
+        write_token TEXT NOT NULL, sources TEXT NOT NULL)`),
     ])).catch(error => { schemas.delete(db); throw error; });
     schemas.set(db, work);
   }
@@ -63,7 +66,7 @@ async function boundedBody(request, limit) {
   return value;
 }
 
-async function manifest(db, userId) {
+async function manifest(db, userId, wholeParts) {
   const head = await db.prepare('SELECT version,updated_at,rev,bytes,chunks,sha256 FROM state_documents WHERE user_id=?').bind(userId).first();
   if (!head) {
     const row = await db.prepare("SELECT version,updated_at,length(CAST(doc AS BLOB)) AS bytes,length(doc) AS chars,json_extract(doc,'$.rev') AS rev FROM state WHERE user_id=?").bind(userId).first();
@@ -83,19 +86,34 @@ async function manifest(db, userId) {
   }
   if (!hex.test(head.sha256) || rows.some((r, i) => r.part !== i || !Number.isSafeInteger(r.chars) || r.chars < 1) || rows.reduce((n, r) => n + r.bytes, 0) !== head.bytes) throw fail('corrupt', 500);
   const chunks = [];
-  for (const row of rows) for (let offset = 1; offset <= row.chars; offset += STATE_TRANSPORT_READ_CHARS) chunks.push({ part: row.part, offset, length: Math.min(STATE_TRANSPORT_READ_CHARS, row.chars - offset + 1) });
+  for (const row of rows) {
+    // Modern uploads are already split on UTF-8 boundaries. Reuse those
+    // boundaries only when the reader opts in and the actual byte size fits.
+    if (wholeParts && row.chars > STATE_TRANSPORT_READ_CHARS && row.bytes <= STATE_TRANSPORT_PART_BYTES) {
+      chunks.push({ part: row.part, offset: 1, length: row.chars, whole: true });
+    } else {
+      for (let offset = 1; offset <= row.chars; offset += STATE_TRANSPORT_READ_CHARS) {
+        chunks.push({ part: row.part, offset, length: Math.min(STATE_TRANSPORT_READ_CHARS, row.chars - offset + 1) });
+      }
+    }
+  }
   return reply({ transport: 'chunks', meta: true, empty: false, version: head.version, updated_at: head.updated_at, rev: head.rev, bytes: head.bytes, sha256: head.sha256, chunks });
 }
 
 async function readPart(db, userId, url) {
   const version = Number(url.searchParams.get('version')), part = Number(url.searchParams.get('part')), offset = Number(url.searchParams.get('offset'));
   if (!['version', 'part', 'offset'].every(key => url.searchParams.has(key)) || !Number.isSafeInteger(version) || version < 1 || !Number.isInteger(part) || part < 0 || part >= STATE_TRANSPORT_MAX_PARTS || !Number.isInteger(offset) || offset < 1 || offset > STATE_LIMIT || (offset - 1) % STATE_TRANSPORT_READ_CHARS) throw fail('transport-read');
-  const head = await db.prepare('SELECT version FROM state_documents WHERE user_id=?').bind(userId).first();
-  let row;
-  if (head) {
-    if (head.version !== version) throw fail('conflict', 409);
-    row = await db.prepare(`SELECT substr(c.data,?,?) AS data FROM state_chunks c JOIN state_documents d ON d.user_id=c.user_id
-      WHERE c.user_id=? AND c.part=? AND d.version=?`).bind(offset, STATE_TRANSPORT_READ_CHARS, userId, part, version).first();
+  // Read the version and its slice in one snapshot. A missing chunk must never
+  // expose a legacy row while a current document exists.
+  const whole = url.searchParams.get('whole') === '1' && offset === 1;
+  let row = await db.prepare(`SELECT d.version,
+    CASE WHEN ? AND length(CAST(c.data AS BLOB)) <= ? THEN c.data ELSE substr(c.data,?,?) END AS data
+    FROM state_documents d
+    LEFT JOIN state_chunks c ON c.user_id=d.user_id AND c.part=? AND d.version=?
+    WHERE d.user_id=?`).bind(whole ? 1 : 0, STATE_TRANSPORT_PART_BYTES, offset, STATE_TRANSPORT_READ_CHARS, part, version, userId).first();
+  if (row) {
+    if (row.version !== version) throw fail('conflict', 409);
+    if (row.data == null) throw fail('corrupt', 500);
   } else {
     if (part !== 0) throw fail('transport-read');
     row = await db.prepare(`SELECT substr(doc,?,?) AS data FROM state WHERE user_id=? AND version=? AND NOT EXISTS(SELECT 1 FROM state_documents WHERE user_id=?)`).bind(offset, STATE_TRANSPORT_READ_CHARS, userId, version, userId).first();
@@ -110,12 +128,19 @@ async function readPart(db, userId, url) {
 
 async function startUpload(db, userId, body, options) {
   if (!Number.isSafeInteger(body.bytes) || body.bytes < 1 || body.bytes > STATE_LIMIT) throw fail('too-large', 413);
-  if (!Number.isInteger(body.parts) || body.parts < 1 || body.parts > STATE_TRANSPORT_MAX_PARTS || body.bytes > body.parts * STATE_TRANSPORT_PART_BYTES || body.bytes < body.parts || !Number.isSafeInteger(body.rev) || body.rev < 0 || !hex.test(body.sha256 || '')) throw fail('transport-start');
+  if (!Number.isInteger(body.parts) || body.parts < 1 || body.parts > STATE_TRANSPORT_MAX_PARTS || body.bytes > body.parts * STATE_TRANSPORT_PART_BYTES || body.bytes < body.parts || !Number.isSafeInteger(body.rev) || body.rev < 0 || typeof body.sha256 !== 'string' || !hex.test(body.sha256)) throw fail('transport-start');
+  const hints = body.partHashes;
+  if (hints !== undefined && (!Array.isArray(hints) || hints.length !== body.parts ||
+    hints.some(h => !h || !Number.isInteger(h.bytes) || h.bytes < 1 || h.bytes > STATE_TRANSPORT_PART_BYTES ||
+      typeof h.sha256 !== 'string' || !hex.test(h.sha256)) ||
+    (body.parts === 1 && hints[0].sha256 !== body.sha256) ||
+    hints.reduce((total, h) => total + h.bytes, 0) !== body.bytes)) throw fail('transport-start');
   const current = await readStateMeta(db, userId);
   const baseVersion = body.baseVersion === undefined ? current.version : body.baseVersion;
   if (!Number.isSafeInteger(baseVersion) || baseVersion < 0) throw fail('transport-version');
   if (baseVersion !== current.version || (options.checkRev && current.version > 0 && body.rev <= current.rev)) throw fail('conflict', 409);
-  const metadata = JSON.stringify(options.prepareMetadata ? await options.prepareMetadata(body) : {});
+  const prepared = options.prepareMetadata ? await options.prepareMetadata(body) : {};
+  const metadata = JSON.stringify(prepared);
   if (encoder.encode(metadata).byteLength > 200_000) throw fail('transport-metadata', 413);
   const token = crypto.randomUUID(), now = Date.now();
   const results = await db.batch([
@@ -125,10 +150,26 @@ async function startUpload(db, userId, body, options) {
       bytes=excluded.bytes,parts=excluded.parts,sha256=excluded.sha256,metadata=excluded.metadata,created_at=excluded.created_at`)
       .bind(userId, token, baseVersion, body.rev, body.bytes, body.parts, body.sha256, metadata, now, userId, userId, baseVersion),
     db.prepare('DELETE FROM state_upload_parts WHERE user_id=? AND token<>? AND EXISTS(SELECT 1 FROM state_uploads WHERE user_id=? AND token=?)').bind(userId, token, userId, token),
-    db.prepare('SELECT token FROM state_uploads WHERE user_id=? AND token=?').bind(userId, token),
+    // Hints only select from this account's last verified parts. A different
+    // write token (including a legacy save) invalidates the entire index.
+    // Copy within the transaction so an interrupted upload is still harmless.
+    ...(hints && baseVersion > 0 ? [db.prepare(`INSERT INTO state_upload_parts(user_id,token,part,data,bytes,sha256)
+      SELECT u.user_id,u.token,h.key,c.data,json_extract(h.value,'$.bytes'),json_extract(h.value,'$.sha256')
+      FROM state_uploads u
+      JOIN state_documents d ON d.user_id=u.user_id AND d.version=u.base_version
+      JOIN state_part_index i ON i.user_id=d.user_id AND i.write_token=d.write_token
+      CROSS JOIN json_each(?) h
+      CROSS JOIN state_chunks c ON c.user_id=d.user_id
+        AND c.part=json_extract(i.sources,'$."' || json_extract(h.value,'$.sha256') || '"')
+      WHERE u.user_id=? AND u.token=? AND length(CAST(c.data AS BLOB))=json_extract(h.value,'$.bytes')`)
+      .bind(JSON.stringify(hints.map(({ bytes, sha256 }) => ({ bytes, sha256 }))), userId, token)] : []),
+    db.prepare(`SELECT p.part FROM state_uploads u LEFT JOIN state_upload_parts p ON p.user_id=u.user_id AND p.token=u.token
+      WHERE u.user_id=? AND u.token=? ORDER BY p.part`).bind(userId, token),
   ]);
-  if (!results.at(-1)?.results?.length) throw fail('conflict', 409);
-  return reply({ uploadId: token });
+  const rows = results.at(-1)?.results;
+  if (!rows?.length) throw fail('conflict', 409);
+  return reply({ uploadId: token, ...(prepared?.trainingHistory ? { historyUpload: !prepared.trainingHistory.reuse } : {}),
+    ...(hints ? { reused: rows.map(row => row.part).filter(Number.isInteger) } : {}) });
 }
 
 async function uploadPart(db, userId, body) {
@@ -174,13 +215,25 @@ async function commitUpload(db, userId, body, options) {
       AND (SELECT sum(bytes) FROM state_upload_parts p WHERE p.user_id=u.user_id AND p.token=u.token)=u.bytes
       AND (SELECT min(part) FROM state_upload_parts p WHERE p.user_id=u.user_id AND p.token=u.token)=0
       AND (SELECT max(part) FROM state_upload_parts p WHERE p.user_id=u.user_id AND p.token=u.token)=u.parts-1
+      AND (u.parts<>1 OR u.sha256=(SELECT p.sha256 FROM state_upload_parts p WHERE p.user_id=u.user_id AND p.token=u.token AND p.part=0))
       ON CONFLICT(user_id) DO UPDATE SET version=excluded.version,updated_at=excluded.updated_at,rev=excluded.rev,
       bytes=excluded.bytes,chunks=excluded.chunks,sha256=excluded.sha256,write_token=excluded.write_token
       WHERE state_documents.version=excluded.version-1`)
       .bind(now, commitToken, userId, body.uploadId, age, userId, userId),
-    db.prepare(`DELETE FROM state_chunks WHERE user_id=? AND ${guard}`).bind(userId, userId, commitToken),
-    db.prepare(`INSERT INTO state_chunks(user_id,part,data) SELECT user_id,part,data FROM state_upload_parts WHERE user_id=? AND token=? AND ${guard}`).bind(userId, body.uploadId, userId, commitToken),
-    ...(await options.extraStatements?.(metadata, guard, userId, commitToken) || []),
+    db.prepare(`DELETE FROM state_chunks WHERE user_id=? AND part >=
+      (SELECT chunks FROM state_documents WHERE user_id=? AND write_token=?)`).bind(userId, userId, commitToken),
+    db.prepare(`INSERT INTO state_chunks(user_id,part,data) SELECT user_id,part,data FROM state_upload_parts WHERE user_id=? AND token=? AND ${guard}
+      ON CONFLICT(user_id,part) DO UPDATE SET data=excluded.data WHERE state_chunks.data<>excluded.data`).bind(userId, body.uploadId, userId, commitToken),
+    // Only the hashes checked during upload (or copied from the committed
+    // index) are authoritative. Repeated content needs a single source.
+    db.prepare(`INSERT INTO state_part_index(user_id,write_token,sources)
+      SELECT user_id,?,json_group_object(sha256,part) FROM (
+        SELECT user_id,sha256,min(part) AS part FROM state_upload_parts WHERE user_id=? AND token=? AND ${guard}
+        GROUP BY user_id,sha256
+      ) GROUP BY user_id
+      ON CONFLICT(user_id) DO UPDATE SET write_token=excluded.write_token,sources=excluded.sources`)
+      .bind(commitToken, userId, body.uploadId, userId, commitToken),
+    ...(await options.extraStatements?.(metadata, guard, userId, commitToken, body.uploadId) || []),
     db.prepare(`INSERT INTO state_transport_receipts(user_id,upload_id,version,updated_at,bytes)
       SELECT user_id,?,version,updated_at,bytes FROM state_documents WHERE user_id=? AND write_token=?
       ON CONFLICT(user_id) DO UPDATE SET upload_id=excluded.upload_id,version=excluded.version,updated_at=excluded.updated_at,bytes=excluded.bytes`).bind(body.uploadId, userId, commitToken),
@@ -200,11 +253,12 @@ export async function handleStateTransport(request, { db, userId, ...options }) 
   try {
     await ensureStateTransport(db);
     const url = new URL(request.url), action = url.searchParams.get('action');
-    if (request.method === 'GET' && action === 'manifest') return await manifest(db, userId);
+    if (request.method === 'GET' && action === 'manifest') return await manifest(db, userId, url.searchParams.get('whole') === '1');
     if (request.method === 'GET' && action === 'read') return await readPart(db, userId, url);
     if (request.method !== 'PUT') throw fail('method', 405);
     // Escaped control characters can occupy six JSON bytes per data byte.
-    const body = await boundedBody(request, action === 'part' ? STATE_TRANSPORT_PART_BYTES * 6 + 2048 : 220_000);
+    const body = await boundedBody(request, action === 'part' || (action === 'history' && options.historyPage) ? STATE_TRANSPORT_PART_BYTES * 6 + 2048 : 220_000);
+    if (action === 'history' && options.historyPage) return reply(await options.historyPage(body));
     if (action === 'start') return await startUpload(db, userId, body, options);
     if (action === 'part') return await uploadPart(db, userId, body);
     if (action === 'commit') return await commitUpload(db, userId, body, options);

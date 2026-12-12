@@ -118,7 +118,7 @@ async function unboundDataQuery(db,userId) {
   const names=new Set((await db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()).results.map(row=>row.name));
   const parts=[],args=[],actor=`client:${userId}`;
   const add=(table,column,value)=>{if(names.has(table)){parts.push(`SELECT 1 FROM ${table} WHERE ${column}=?`);args.push(value);}};
-  for(const table of ['state','state_documents','state_chunks','state_uploads','state_upload_parts','state_transport_receipts','plans','plan_receipts','goals','sources','client_custom_exercises','client_exercise_policy','client_module_commands'])add(table,'user_id',userId);
+  for(const table of ['state','state_documents','state_chunks','state_uploads','state_upload_parts','state_transport_receipts','state_part_index','training_history','training_history_pages','plan_acknowledgements','training_feedback','plans','plan_receipts','goals','sources','client_custom_exercises','client_exercise_policy','client_module_commands'])add(table,'user_id',userId);
   for(const table of ['personal_profiles','personal_calendar_connections','personal_calendar_nonces','together_people','together_calendars','together_answers','together_reflections'])add(table,'actor',actor);
   add('together_links','owner',actor);add('together_links','partner',actor);
   add('booking_clients','account_user_id',userId);

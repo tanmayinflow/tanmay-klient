@@ -53,6 +53,8 @@ export function pick(source, allowed) {
 /** Řádek klienta pro trenérský seznam. Jediná povolená podoba. */
 export const COACH_CLIENT_ROW_FIELDS = Object.freeze([
   "user_id", "email", "name", "joined_at", "last_active", "syncs", "modules", "share",
+  "plan_active", "plan_updated_at", "plan_received_at",
+  "plan_questions", "plan_understood", "training_window",
 ]);
 
 export function coachClientRow(row) {
@@ -114,7 +116,7 @@ export function validateShareSnapshot(snap) {
     else for (const x of g) {
       if (!isStr(x && x.name)) errors.push("goals[].name must be a string");
       if (!isStr(x && x.status)) errors.push("goals[].status must be a string");
-      if (x && "note" in x) errors.push("goals[].note is never shared");
+      if (x && typeof x === "object" && "note" in x) errors.push("goals[].note is never shared");
     }
   }
   // Trénink je provozní kanál, ne souhrn: trenér potřebuje vidět, co klient
@@ -133,10 +135,13 @@ export function validateShareSnapshot(snap) {
     }
   }
   // Poslední brzda: v souhrnu nesmí být nic, co patří do NEVER_SHARED.
-  const flat = JSON.stringify(snap);
-  for (const banned of NEVER_SHARED) {
-    if (flat.indexOf('"' + banned + '"') !== -1) errors.push("summary carries a never-shared field: " + banned);
-  }
+  // Compare keys at every depth. A client can legitimately name a habit
+  // "journal" without sharing the content of a private document.
+  const forbidden = new Set(NEVER_SHARED);
+  const flat = JSON.stringify(snap, (key, value) => {
+    if (forbidden.delete(key)) errors.push("summary carries a never-shared field: " + key);
+    return value;
+  });
   if (flat.length > 100000) errors.push("summary too large");
   return { ok: errors.length === 0, errors };
 }

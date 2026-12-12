@@ -57,6 +57,22 @@ export const clientByProfile = (db, profileId) => one(db,
   "SELECT * FROM booking_clients WHERE coach_profile_id = ?", [profileId]);
 export const listClients = (db) => rows(db, "SELECT * FROM booking_clients ORDER BY name, email", []);
 
+// Keep the roster independent of the visible agenda range. A shared
+// appointment is next for each active participant, never a former one.
+export const nextBookingsByClient = (db, now) => rows(db,
+  `WITH upcoming AS (
+     SELECT b.id, COALESCE(p.client_id,b.client_id) AS clientId, b.starts_at_utc AS startsAt,
+            b.ends_at_utc AS endsAt, b.timezone, COALESCE(p.status,b.status) AS status,
+            b.version, b.updated_at AS updatedAt,
+            ROW_NUMBER() OVER (PARTITION BY COALESCE(p.client_id,b.client_id) ORDER BY b.starts_at_utc, b.id) AS seq
+       FROM bookings b LEFT JOIN booking_participants p ON p.booking_id=b.id
+      WHERE b.starts_at_utc>=? AND b.status IN (${ACTIVE_IN}) AND COALESCE(p.status,b.status) IN (${ACTIVE_IN})
+   ) SELECT id,clientId,startsAt,endsAt,timezone,status,version,updatedAt FROM upcoming WHERE seq=1`,
+  [now, ...ACTIVE_STATUSES, ...ACTIVE_STATUSES]);
+
+export const ledgerTotalsByKind = db => rows(db,
+  'SELECT client_id,kind,SUM(units) AS units FROM credit_ledger GROUP BY client_id,kind', []);
+
 // ---- Bookings -------------------------------------------------------------
 export const getBooking = (db, id) => one(db, "SELECT * FROM bookings WHERE id = ?", [id]);
 
@@ -73,10 +89,41 @@ export function bookingsForClient(db, clientId, opts={}) {
   const order=opts.personalHistory
     ? "CASE WHEN p.status IN ('CANCELLED_CLIENT','CANCELLED_COACH','LATE_CANCEL') THEN p.updated_at ELSE b.starts_at_utc END"
     : "b.starts_at_utc";
+  // Select the nearest active lessons BEFORE applying the history cap.
+  const priority=opts.now==null ? '' : `CASE WHEN b.starts_at_utc>=? AND b.status IN (${ACTIVE_IN})
+    AND COALESCE(p.status,b.status) IN (${ACTIVE_IN}) THEN b.starts_at_utc ELSE 9007199254740991 END ASC, `;
   return rows(db,`SELECT b.* FROM bookings b LEFT JOIN booking_participants p ON p.booking_id=b.id AND p.client_id=?
     WHERE (b.client_id=? OR p.client_id IS NOT NULL) ${opts.fromMs!=null?'AND '+order+' >= ?':''}
-    ORDER BY ${order} ${opts.desc?'DESC':'ASC'}, b.id LIMIT ?`,
-    [clientId,clientId,...(opts.fromMs!=null?[opts.fromMs]:[]),opts.limit||200]);
+    ORDER BY ${priority}${order} ${opts.desc?'DESC':'ASC'}, b.id LIMIT ?`,
+    [clientId,clientId,...(opts.fromMs!=null?[opts.fromMs]:[]),...(opts.now==null?[]:[opts.now,...ACTIVE_STATUSES,...ACTIVE_STATUSES]),opts.limit||200]);
+}
+
+// Request-local lookups for list views. Only the coach loads names or emails.
+// Bound each IN clause even on a full calendar or a long history.
+export async function bookingReferences(db, list, coach) {
+  const load = async (prefix, ids, suffix='') => {
+    const keys = [...new Set(ids.filter(Boolean))], result = [];
+    for (let i=0; i<keys.length; i+=80) {
+      const batch = keys.slice(i, i+80);
+      const sql = prefix + ' IN (' + batch.map(()=>'?').join(',') + ')' + suffix;
+      result.push(...await rows(db,sql,batch));
+    }
+    return result;
+  };
+  const [members, services, locations] = await Promise.all([
+    load('SELECT * FROM booking_participants WHERE booking_id',list.map(b=>b.id),' ORDER BY rowid'),
+    load('SELECT * FROM booking_services WHERE id',list.map(b=>b.service_id)),
+    load('SELECT * FROM booking_locations WHERE id',list.map(b=>b.location_id)),
+  ]);
+  const participants = new Map();
+  for (const p of members) {
+    if (!participants.has(p.booking_id)) participants.set(p.booking_id,[]);
+    participants.get(p.booking_id).push(p);
+  }
+  const people = coach ? await load('SELECT id,name,email FROM booking_clients WHERE id',
+    [...list.map(b=>b.client_id), ...members.map(p=>p.client_id)]) : [];
+  const byId = items => new Map(items.map(item=>[item.id,item]));
+  return {participants,services:byId(services),locations:byId(locations),people:byId(people)};
 }
 
 export const bookingsBetween = (db, fromMs, toMs) => rows(db,
@@ -97,6 +144,31 @@ export const countActiveBetween = async (db, fromMs, toMs, serviceId) => {
     [fromMs, toMs, serviceId, ...ACTIVE_STATUSES]);
   return (r && Number(r.n)) || 0;
 };
+
+// One read for the whole availability window. Return only counts (at most
+// 62 days and 10 weeks), preserving the local-date and instant indexes.
+export async function activeQuotaCounts(db, service, fromDate, toDate, weeks, excludeId) {
+  const queries = [], args = [];
+  const filter = `service_id = ? AND status IN (${ACTIVE_IN})${excludeId ? " AND id <> ?" : ""}`;
+  const scope = [service.id, ...ACTIVE_STATUSES, ...(excludeId ? [excludeId] : [])];
+  if (service.daily_limit) {
+    queries.push(`SELECT 'day' AS kind, local_date AS period, COUNT(*) AS n FROM bookings
+      WHERE local_date BETWEEN ? AND ? AND ${filter} GROUP BY local_date`);
+    args.push(fromDate, toDate, ...scope);
+  }
+  for (const week of weeks) {
+    queries.push(`SELECT 'week' AS kind, ? AS period, COUNT(*) AS n FROM bookings
+      WHERE starts_at_utc >= ? AND starts_at_utc < ? AND ${filter}`);
+    args.push(week.date, week.fromMs, week.toMs, ...scope);
+  }
+  const countsByDate = {}, countsByWeek = {};
+  if (queries.length) {
+    for (const row of await rows(db, queries.join(" UNION ALL "), args)) {
+      (row.kind === "day" ? countsByDate : countsByWeek)[row.period] = Number(row.n);
+    }
+  }
+  return { countsByDate, countsByWeek };
+}
 
 export const pendingBookings = (db) => rows(db,
   "SELECT * FROM bookings WHERE status = 'REQUESTED' ORDER BY starts_at_utc", []);
@@ -135,6 +207,11 @@ export const ledgerOfClient = (db, clientId, limit) => rows(db,
   "SELECT * FROM credit_ledger WHERE client_id = ? ORDER BY created_at DESC, id DESC LIMIT ?", [clientId, limit || 500]);
 export const ledgerAll = (db, clientId) => rows(db,
   "SELECT * FROM credit_ledger WHERE client_id = ?", [clientId]);
+export const creditPreviewState = (db, clientId, packageId) => one(db,
+  `SELECT balance.available, pkg.status, pkg.expires_at
+     FROM (SELECT COALESCE(SUM(units), 0) AS available FROM credit_ledger WHERE client_id = ?) balance
+     LEFT JOIN client_packages pkg ON pkg.id = ? AND pkg.client_id = ?`,
+  [clientId, packageId || null, clientId]);
 export const ledgerForBooking = (db, bookingId) => rows(db,
   "SELECT * FROM credit_ledger WHERE booking_id = ? ORDER BY created_at", [bookingId]);
 

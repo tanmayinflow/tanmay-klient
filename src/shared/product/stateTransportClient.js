@@ -9,7 +9,8 @@ export const STATE_TRANSFER_REQUEST_TIMEOUT = 30_000;
 export const STATE_TRANSFER_RETRY_DELAYS = Object.freeze([300, 900]);
 const MAX_READ_PART_BYTES = 128 * 1024;
 const encoder = new TextEncoder();
-const decoder = new TextDecoder('utf-8', { fatal: true });
+// Each slice is part of one JSON document. A leading U+FEFF belongs to the text.
+const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const integer = value => Number.isSafeInteger(value) && value >= 0;
 const digest = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), value => value.toString(16).padStart(2, '0')).join('');
 const hash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -138,7 +139,11 @@ function validManifest(manifest) {
   if (manifest.bytes === 0 || manifest.chunks.length === 0 || (manifest.sha256 !== null && !hash(manifest.sha256))) return false;
   let previous;
   for (const part of manifest.chunks) {
-    if (!integer(part.part) || !Number.isSafeInteger(part.offset) || part.offset < 1 || !Number.isSafeInteger(part.length) || part.length < 1 || part.length > 32768) return false;
+    if (!part || !integer(part.part) || !Number.isSafeInteger(part.offset) || part.offset < 1 || !Number.isSafeInteger(part.length) || part.length < 1) return false;
+    if (part.whole === true) {
+      if (part.offset !== 1 || !manifest.sha256 || part.length > STATE_TRANSFER_PART_BYTES) return false;
+    } else if (part.length > 32768) return false;
+    if (previous?.whole === true && part.part === previous.part) return false;
     if (!previous ? part.part !== 0 || part.offset !== 1 : part.part === previous.part ? part.offset !== previous.offset + previous.length : part.part !== previous.part + 1 || part.offset !== 1) return false;
     previous = part;
   }
@@ -146,7 +151,8 @@ function validManifest(manifest) {
 }
 
 async function readDocument(target, options, fetcher) {
-  const opened = await exchange(fetcher, target.path('manifest'), { ...options, method: 'GET', body: undefined });
+  // Older Workers ignore this hint and still describe 32k character slices.
+  const opened = await exchange(fetcher, target.path('manifest', { whole: 1 }), { ...options, method: 'GET', body: undefined });
   if (opened.response) return opened.response;
   const manifest = opened.body;
   if (!validManifest(manifest)) return invalid();
@@ -157,13 +163,16 @@ async function readDocument(target, options, fetcher) {
     while (!failure && !thrown && next < manifest.chunks.length) {
       aborted(options.signal);
       const index = next++, part = manifest.chunks[index];
-      const result = await exchange(fetcher, target.path('read', { version: manifest.version, part: part.part, offset: part.offset }), { ...options, method: 'GET', body: undefined });
+      const request = { version: manifest.version, part: part.part, offset: part.offset };
+      if (part.whole === true) request.whole = 1;
+      const result = await exchange(fetcher, target.path('read', request), { ...options, method: 'GET', body: undefined });
       if (result.response) { failure ||= result.response; return; }
       const value = result.body;
       if (value.version !== manifest.version || value.part !== part.part || value.offset !== part.offset || typeof value.data !== 'string') { failure ||= invalid(); return; }
       const length = encoder.encode(value.data).length;
       total += length;
-      if (!length || length > MAX_READ_PART_BYTES || total > manifest.bytes || total > STATE_TRANSFER_LIMIT) { failure ||= invalid(); return; }
+      const maxBytes = part.whole === true ? STATE_TRANSFER_PART_BYTES : MAX_READ_PART_BYTES;
+      if (!length || length > maxBytes || total > manifest.bytes || total > STATE_TRANSFER_LIMIT) { failure ||= invalid(); return; }
       chunks[index] = value.data;
     }
   };
@@ -180,6 +189,53 @@ async function readDocument(target, options, fetcher) {
   return json({ ok: true, doc, version: manifest.version, updated_at: manifest.updated_at, bytes: manifest.bytes, limit: STATE_TRANSFER_LIMIT, safe: STATE_TRANSFER_LIMIT });
 }
 
+// A fixed offset would shift every subsequent part after a one-character
+// insertion. Pick a repeatable boundary from the last 80 KiB of each window.
+// The rolling score forgets bytes after 32 shifts. It is only a split point,
+// never a substitute for SHA-256. Prefer the latest tie in repetitive text.
+function uploadParts(bytes) {
+  const parts = [];
+  for (let start = 0; start < bytes.length;) {
+    let end = bytes.length;
+    if (end - start > STATE_TRANSFER_PART_BYTES) {
+      const min = start + 112 * 1024, max = start + STATE_TRANSFER_PART_BYTES;
+      let score = 0, best = -1;
+      for (let i = min - 32; i < max; i++) {
+        score = ((score << 1) + Math.imul(bytes[i] + 1, 0x9e3779b1)) >>> 0;
+        if (i + 1 >= min && score >= best && (bytes[i + 1] & 0xc0) !== 0x80) {
+          best = score; end = i + 1;
+        }
+      }
+    }
+    parts.push(bytes.subarray(start, end)); start = end;
+  }
+  return parts;
+}
+
+// A separate opt-in covers older results. Only the already projected rows
+// enter this channel. Never derive them from a private document here.
+async function prepareHistory(body) {
+  const history = body.trainingHistory;
+  const consent = body.doc?.coll?.share;
+  if (!body.share?.training || consent?.training !== true || consent.trainingHistory !== true ||
+      !Array.isArray(history?.sessions) || !history.sessions.length || !integer(history.revision) || !history.revision) return null;
+  const pages = [];
+  let page = [], size = 2;
+  for (const session of history.sessions) {
+    const bytes = encoder.encode(JSON.stringify(session)).length + 1;
+    if (bytes > 900_000) return null;
+    if (page.length && (page.length >= 32 || size + bytes > 160_000)) {
+      pages.push(page); page = []; size = 2;
+    }
+    page.push(session); size += bytes;
+  }
+  pages.push(page);
+  if (pages.length > 128) return null;
+  const hashes = await Promise.all(pages.map(rows => digest(encoder.encode(JSON.stringify(rows)))));
+  const fingerprint = await digest(encoder.encode(hashes.join('')));
+  return { pages, info: { revision: history.revision, pages: pages.length, digest: fingerprint } };
+}
+
 async function writeDocument(target, options, fetcher) {
   let body;
   try { body = typeof options.body === 'string' ? JSON.parse(options.body) : null; } catch { return invalid('bad-json', 400); }
@@ -188,13 +244,13 @@ async function writeDocument(target, options, fetcher) {
   if (typeof text !== 'string') return invalid('bad-json', 400);
   const bytes = encoder.encode(text);
   if (bytes.length > STATE_TRANSFER_LIMIT) return json({ ok: false, code: 'too-large', bytes: bytes.length, limit: STATE_TRANSFER_LIMIT, safe: STATE_TRANSFER_LIMIT }, 413);
-  const parts = [];
-  for (let start = 0; start < bytes.length;) {
-    let end = Math.min(start + STATE_TRANSFER_PART_BYTES, bytes.length);
-    while (end < bytes.length && (bytes[end] & 0xc0) === 0x80) end--;
-    parts.push(decoder.decode(bytes.subarray(start, end))); start = end;
-  }
+  const parts = uploadParts(bytes);
   const sha256 = await digest(bytes); aborted(options.signal);
+  const partHashes = [];
+  for (const part of parts) {
+    partHashes.push({ bytes: part.length, sha256: parts.length === 1 ? sha256 : await digest(part) });
+    aborted(options.signal);
+  }
   let baseVersion = body.baseVersion;
   if (!integer(baseVersion)) {
     const meta = await exchange(fetcher, target.meta, { ...options, method: 'GET', body: undefined });
@@ -206,16 +262,39 @@ async function writeDocument(target, options, fetcher) {
   const send = (action, value) => exchange(fetcher, target.path(action), { ...options, method: 'PUT', headers, body: JSON.stringify(value) });
   const modules = Array.isArray(body.doc?.coll?.modules) ? body.doc.coll.modules.filter(value => CLIENT_OPTIONAL.includes(value)) : [];
   if (body.doc?.coll?.memento?.zapnuto && !modules.includes('memento')) modules.push('memento');
-  const started = await send('start', { baseVersion, rev: Number(body.doc?.rev) || 0, bytes: bytes.length, sha256, parts: parts.length, modules, moduleCommands: moduleCommandRevisions(body.doc?.coll?.moduleCommandRevisions), ...(Object.hasOwn(body, 'share') ? { share: body.share } : {}) });
+  const start = { baseVersion, rev: Number(body.doc?.rev) || 0, bytes: bytes.length, sha256, parts: parts.length, modules, moduleCommands: moduleCommandRevisions(body.doc?.coll?.moduleCommandRevisions), ...(Object.hasOwn(body, 'share') ? { share: body.share } : {}) };
+  const history = await prepareHistory(body);
+  if (history) start.trainingHistory = history.info;
+  if (baseVersion > 0) {
+    start.partHashes = partHashes;
+    // Sharing metadata already close to the request limit takes precedence.
+    if (encoder.encode(JSON.stringify(start)).length > 220_000) delete start.partHashes;
+  }
+  const started = await send('start', start);
   if (started.response) return started.response;
   const uploadId = started.body.uploadId;
   if (typeof uploadId !== 'string' || !uploadId || uploadId.length > 128) return invalid();
+  // An older Worker ignores the hints. Only an explicit acknowledgement
+  // from this upload may suppress sending a part.
+  const confirmed = started.body.reused === undefined ? [] : started.body.reused;
+  if (!Array.isArray(confirmed) || confirmed.length > parts.length ||
+    (confirmed.length && !start.partHashes) || confirmed.some(i => !integer(i) || i >= parts.length)) return invalid();
+  const reused = new Set(confirmed);
+  if (reused.size !== confirmed.length) return invalid();
   for (let part = 0; part < parts.length; part++) {
+    if (reused.has(part)) continue;
     aborted(options.signal);
-    const data = parts[part], partHash = await digest(encoder.encode(data)); aborted(options.signal);
-    const saved = await send('part', { uploadId, part, data, sha256: partHash });
+    const saved = await send('part', { uploadId, part, data: decoder.decode(parts[part]), sha256: partHashes[part].sha256 });
     if (saved.response) return saved.response;
     if (saved.body.part !== part) return invalid();
+  }
+  if (history && started.body.historyUpload === true) {
+    for (let page = 0; page < history.pages.length; page++) {
+      aborted(options.signal);
+      const saved = await send('history', { uploadId, page, sessions: history.pages[page] });
+      if (saved.response) return saved.response;
+      if (saved.body.page !== page || saved.body.uploadId !== uploadId) return invalid();
+    }
   }
   const committed = await send('commit', { uploadId });
   if (committed.response) return committed.response;

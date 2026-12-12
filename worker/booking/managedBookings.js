@@ -185,10 +185,19 @@ export async function createManagedBooking(db,input) {
   if(!result[1]?.results?.[0]?.changed){await assertClientAccess(db,input);fail(result[2]?.results?.[0]?.blocked ? ERR.SLOT_TAKEN : await quota.reason() || ERR.INSUFFICIENT_CREDIT);}
   return R.getBooking(db,b.id);
 }
+// Older clients may omit the revision. If supplied, it identifies the exact
+// lesson the person saw before accepting, moving or cancelling it.
+export function checkBookingRevision(booking,input) {
+  for (const [field,col] of [['expectedVersion','version'],['expectedStartsAt','starts_at_utc'],['expectedUpdatedAt','updated_at']]) {
+    if (input[field]===undefined) continue;
+    if (!Number.isFinite(input[field])) fail(ERR.VALIDATION_ERROR,field);
+    if (input[field]!==Number(booking[col])) fail(ERR.BOOKING_CHANGED);
+  }
+}
 export async function rescheduleManagedBooking(db,id,input) {
   await assertClientAccess(db,input);
   const old=await R.getBooking(db,id);if(!old)fail(ERR.NOT_FOUND);
-  for(const [f,col] of [['expectedVersion','version'],['expectedStartsAt','starts_at_utc'],['expectedUpdatedAt','updated_at']]) if(input[f]!==undefined){if(!Number.isFinite(input[f]))fail(ERR.VALIDATION_ERROR,f);if(input[f]!==Number(old[col]))fail(ERR.BOOKING_CHANGED);}
+  checkBookingRevision(old,input);
   const actor=input.actor||ACTOR.CLIENT, participants=await R.participantsForBooking(db,old);
   if(!transitionFor(old.status,'reschedule',actor))fail(ERR.INVALID_TRANSITION);
   if(actor===ACTOR.CLIENT && input.clientId && !participants.some(p=>p.client_id===input.clientId&&active(p)))fail(ERR.NOT_AUTHORIZED);
@@ -210,7 +219,9 @@ export async function rescheduleManagedBooking(db,id,input) {
     plans.push(retain ? {...previous,previous,retain:true} : await money(db,clientId,x.service,actor,x.now,previous,undefined,x.startsAt));
   }
   const b={...old,mutation_token:R.newId('mutation'),...primaryFields(plans[0]),service_id:x.service.id,location_id:x.locationId,starts_at_utc:x.startsAt,ends_at_utc:x.endsAt,
-    client_note:plans[0].client_note||'',local_date:x.date,timezone:x.tz,meeting_url:x.location?.online_url||old.meeting_url,sync_status:'PENDING',version:Number(old.version)+1,updated_at:Math.max(x.now,Number(old.updated_at)+1)};
+    client_note:plans[0].client_note||'',local_date:x.date,timezone:x.tz,
+    meeting_url:x.locationId===old.location_id ? old.meeting_url : x.location?.online_url||'',
+    sync_status:'PENDING',version:Number(old.version)+1,updated_at:Math.max(x.now,Number(old.updated_at)+1)};
   const keys=['client_id','credit_cost_units','client_package_id','price_minor','currency','payment_status','payment_method','service_id','location_id','starts_at_utc','ends_at_utc','client_note','local_date','timezone','meeting_url','sync_status','version','updated_at','mutation_token'];
   const g=moneyGuards(plans,input),quota=serviceQuota(db,x,id),stmts=[db.prepare(`UPDATE bookings SET ${keys.map(k=>k+'=?').join(',')} WHERE id=? AND version=? AND updated_at=? AND status=?
     AND NOT EXISTS(SELECT 1 FROM booking_blocks WHERE ends_at_utc>? AND starts_at_utc<?)${g.sql}${quota.guard}`).bind(...keys.map(k=>b[k]),id,old.version,old.updated_at,old.status,prot.s,prot.e,...g.args,...quota.args),
@@ -233,9 +244,14 @@ export async function groupSlots(db,input,regular) {
     const x=await spec(db,{...input,startsAt:b.starts_at_utc,actor:ACTOR.CLIENT},null);
     if(x.endsAt!==b.ends_at_utc)continue;
     try{await checkTime(db,x,{...input,joinGroup:true},b);}catch{continue;}
-    const day=regular.days.find(d=>d.date===b.local_date);
-    if(day)day.slots.push({start:b.starts_at_utc,end:b.ends_at_utc,groupBookingId:b.id,remainingCapacity:capacity(service)-members.filter(active).length});
+    // The existing group may occupy the only possible start on this day.
+    // Normal availability omits empty days, but joining takes no new slot.
+    if(b.local_date<regular.from || b.local_date>regular.to)continue;
+    let day=regular.days.find(d=>d.date===b.local_date);
+    if(!day){day={date:b.local_date,slots:[]};regular.days.push(day);}
+    day.slots.push({start:b.starts_at_utc,end:b.ends_at_utc,groupBookingId:b.id,remainingCapacity:capacity(service)-members.filter(active).length});
   }
+  regular.days.sort((a,b)=>a.date.localeCompare(b.date));
   for(const d of regular.days)d.slots.sort((a,b)=>a.start-b.start);
   return regular;
 }
@@ -267,7 +283,7 @@ export async function cancelParticipation(db,b,input) {
   const service=await R.getService(db,b.service_id),now=Number(input.now)||Date.now();
   const late=p.status===S.CONFIRMED && now>b.starts_at_utc-service.cancel_before_min*MS_PER_MIN;
   const status=late?S.LATE_CANCEL:S.CANCELLED_CLIENT,remaining=members.filter(q=>q.client_id!==p.client_id&&active(q));
-  const next={...b,...(remaining.length ? primaryFields(remaining[0]) : {}),client_note:remaining[0]?.client_note||b.client_note,mutation_token:R.newId('mutation'),version:b.version+1,updated_at:Math.max(now,b.updated_at+1),status:remaining.length?b.status:status};
+  const next={...b,...(remaining.length ? primaryFields(remaining[0]) : {}),client_note:remaining.length ? (remaining[0].client_note ?? '') : b.client_note,mutation_token:R.newId('mutation'),version:b.version+1,updated_at:Math.max(now,b.updated_at+1),status:remaining.length?b.status:status};
   const stmts=[db.prepare('UPDATE bookings SET status=?,version=?,updated_at=?,mutation_token=?,sync_status=?,client_id=?,credit_cost_units=?,client_package_id=?,price_minor=?,payment_status=?,payment_method=?,client_note=? WHERE id=? AND version=? AND status=?')
     .bind(next.status,next.version,next.updated_at,next.mutation_token,'PENDING',next.client_id,next.credit_cost_units,next.client_package_id,next.price_minor,next.payment_status,next.payment_method,next.client_note,b.id,b.version,b.status),participantStmt(db,next,{...p,status})];
   if(p.credit_cost_units>0){

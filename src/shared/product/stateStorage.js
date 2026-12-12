@@ -3,7 +3,8 @@
 export const STATE_LIMIT = 10_000_000;
 export const STATE_CHUNK_BYTES = 750_000;
 const encoder = new TextEncoder();
-const decoder = new TextDecoder("utf-8", { fatal: true });
+// Each slice is part of one JSON document. A leading U+FEFF belongs to the text.
+const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const readySchemas = new WeakMap();
 const failure = (code, status, extra = {}) => Object.assign(new Error(code), { code, status, ...extra });
 const digest = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), b => b.toString(16).padStart(2, "0")).join("");

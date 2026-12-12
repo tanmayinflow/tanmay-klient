@@ -6,7 +6,7 @@ import {EmptyRoomArt} from "./states.jsx";
 import {FONT_BODY,FONT_TAG} from "./type.js";
 import { tvar } from "../lang/lang.js";
 
-export function ClientTrainingCalendar({t,lang,plans,templates,schedule,sessions,onStart,onRun,onPlan,resetKey=0}) {
+export function ClientTrainingCalendar({t,lang,plans,templates,schedule,sessions,onStart,onRun,onPlan,resetKey=0,emptyToday=null}) {
   const L=(cs,en)=>lang==="en"?en:cs;
   const [day,setDay]=useState(todayISO),[month,setMonth]=useState(()=>todayISO().slice(0,7));
   const [calendarMonth,setCalendarMonth]=useState(()=>todayISO().slice(0,7)),[calendarOpen,setCalendarOpen]=useState(false);
@@ -14,6 +14,7 @@ export function ClientTrainingCalendar({t,lang,plans,templates,schedule,sessions
   const rows=useMemo(()=>clientSchedule({plans,templates,schedule,sessions}),[plans,templates,schedule,sessions]);
   const daily=rows.filter(r=>r.date===day);
   const today=todayISO(),locale=lang==="en"?"en-GB":"cs-CZ";
+  const showEmptyToday=day===today&&!daily.length&&emptyToday!=null;
   const monthLabel=value=>new Date(`${value}-01T12:00:00`).toLocaleDateString(locale,{month:"long",year:"numeric"});
   const shiftMonth=(value,delta)=>{const d=new Date(`${value}-15T12:00:00Z`);d.setUTCMonth(d.getUTCMonth()+delta);return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,"0")}`;};
   const selectDay=value=>{setDay(value);setMonth(value.slice(0,7));setCalendarMonth(value.slice(0,7));};
@@ -62,8 +63,8 @@ export function ClientTrainingCalendar({t,lang,plans,templates,schedule,sessions
       {daily.length?daily.map(row=><div key={row.id} style={{display:"flex",alignItems:"center",gap:14,padding:"14px 0",borderBottom:`1px solid ${t.borderSoft}`}}>
         <div style={{flex:1,minWidth:0,fontFamily:FONT_BODY,color:t.heading}}>{L(row.record?.cz||row.template?.cz,row.record?.en||row.template?.en)||L("Trénink","Workout")}<span style={{display:"block",fontSize:12,color:t.textMuted,marginTop:4}}>{row.record?.state==="done"?L("Odtrénováno","Completed"):row.record?L("Rozcvičeno, můžeš pokračovat","In progress, ready to resume"):row.template?L(`${row.template.blocks?.length||0} ${tvar(row.template.blocks?.length||0,"cvik","cviky","cviků")}`,`${row.template.blocks?.length||0} ${(row.template.blocks?.length||0)===1?"exercise":"exercises"}`):L("Zadání není dostupné. Obnov plán.","Prescription unavailable. Refresh your plan.")}</span></div>
         <button disabled={!row.record&&!row.template} style={{...quiet,opacity:!row.record&&!row.template ? .45:1}} onClick={()=>row.record?onRun(row.record.id):onStart(row)}>{row.record?.state==="done"?L("Otevřít","Open"):row.record?L("Pokračovat","Resume"):L("Začít","Begin")}</button>
-      </div>):<div style={{textAlign:"center",padding:"12px 0"}}><EmptyRoomArt room="trenink" size={136} color={t.sand}/><p style={{fontFamily:FONT_BODY,color:t.textSec,fontSize:14,lineHeight:1.6}}>{L("Na tento den nemáš naplánovaný trénink. Dny jednotlivých lekcí si vybereš v Mém plánu.","No training is scheduled for this day. Choose dates for your sessions in My plan.")}</p></div>}
-      <button onClick={onPlan} style={{...quiet,padding:0,display:"inline-flex",alignItems:"center",gap:6}}>{L("Můj plán","My plan")}<TmIcon id="forward" size={12}/></button>
+      </div>):showEmptyToday?emptyToday:<div style={{textAlign:"center",padding:"12px 0"}}><EmptyRoomArt room="trenink" size={136} color={t.sand}/><p style={{fontFamily:FONT_BODY,color:t.textSec,fontSize:14,lineHeight:1.6}}>{L("Na tento den nemáš naplánovaný trénink. Dny jednotlivých lekcí si vybereš v Mém plánu.","No training is scheduled for this day. Choose dates for your sessions in My plan.")}</p></div>}
+      {!showEmptyToday&&<button onClick={onPlan} style={{...quiet,padding:0,display:"inline-flex",alignItems:"center",gap:6}}>{L("Můj plán","My plan")}<TmIcon id="forward" size={12}/></button>}
     </div>
   </section>;
 }

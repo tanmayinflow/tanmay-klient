@@ -32,7 +32,8 @@ export function TogetherPublisher({getPages,version}) {
       try{
         const granted=await request("/api/together/pages");
         if(!live||!granted.ok||!granted.rooms.length)return;
-        const pages=cleanPartnerPages(get.current(granted.rooms),granted.rooms);
+        const pages=cleanPartnerPages(await get.current(granted.rooms),granted.rooms);
+        if(!live||!isPersonalProfileVerified(accountKey)||document.visibilityState!=="visible"||!navigator.onLine)return;
         if(JSON.stringify(pages)===JSON.stringify(granted.pages))return;
         await request("/api/together/pages",{method:"PUT",headers:{"Content-Type":"application/json"},cache:"no-store",body:JSON.stringify({pages,revision:granted.revision,linkId:granted.linkId,linkRevision:granted.linkRevision})});
       }catch{/* A failed refresh retains the visible last-updated time. No offline queue. */}finally{running.current=false;}

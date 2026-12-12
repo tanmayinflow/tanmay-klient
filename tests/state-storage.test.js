@@ -32,6 +32,16 @@ test("large Unicode state round-trips across bounded rows; original legacy row s
   assert.equal((await db.prepare("SELECT count(*) AS n FROM state_chunks WHERE user_id = ?").bind("a").first()).n, 1);
 });
 
+test("a U+FEFF at the start of a storage chunk is document content", async () => {
+  const db = await setup();
+  const prefix = '{"note":"';
+  const doc = { note: "x".repeat(STATE_CHUNK_BYTES - prefix.length) + "\uFEFFtail" };
+  const encoded = encodeState(doc);
+  assert.equal(encoded.parts[1], '\uFEFFtail"}');
+  await writeStateDocument(db, "a", encoded);
+  assert.deepEqual((await readStateDocument(db, "a")).doc, doc);
+});
+
 test("failed middle chunk rolls back head, chunks and related metadata", async () => {
   const db = await setup();
   const doc = { coll: { note: "saved" }, rev: 1 };

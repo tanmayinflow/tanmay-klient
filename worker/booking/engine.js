@@ -24,7 +24,7 @@ import { protectedInterval, slotsOverRange, mergeIntervals } from "../../src/boo
 import { balanceOf, makeEntry, cancellationPreview, noShowPreview } from "../../src/booking/credits.js";
 import { transitionFor, ledgerForOutcome } from "../../src/booking/status.js";
 import * as R from "./repo.js";
-import { createManagedBooking, rescheduleManagedBooking, cancelParticipation } from "./managedBookings.js";
+import { createManagedBooking, rescheduleManagedBooking, cancelParticipation, checkBookingRevision } from "./managedBookings.js";
 
 // One coach, so one resource. The column stays because a second room or a
 // second pair of hands is a row, not a rewrite.
@@ -110,28 +110,23 @@ export async function availability(db, input) {
   const fromMs = startOfLocalDay(fromDate, tz);
   const toMs = endOfLocalDay(toDate, tz);
 
-  const [rules, overrides, busy] = await Promise.all([
+  // Count complete ISO weeks in the requested zone, including the days
+  // outside the visible range. The two midnights account for clock changes.
+  const weeks = [];
+  if (service.weekly_limit) {
+    const first = startOfISOWeek(fromDate);
+    for (let offset = 0; offset < days + 6; offset += 7) {
+      const date = shiftDateISO(first, offset);
+      if (date > toDate) break;
+      weeks.push({ date, fromMs: startOfLocalDay(date, tz), toMs: startOfLocalDay(shiftDateISO(date, 7), tz) });
+    }
+  }
+  const [rules, overrides, busy, { countsByDate, countsByWeek }] = await Promise.all([
     R.listRules(db),
     R.listOverrides(db, shiftDateISO(fromDate, -1), shiftDateISO(toDate, 1)),
     busyIntervals(db, fromMs, toMs, { excludeBookingId: moving?.id, extraBusy: input.googleBusy }),
+    R.activeQuotaCounts(db, service, fromDate, toDate, weeks, moving?.id),
   ]);
-
-  // Per-day and per-week counts, for the limits.
-  const countsByDate = {}, countsByWeek = {};
-  if (service.daily_limit || service.weekly_limit) {
-    for (let i = 0; i < days; i++) {
-      const d = shiftDateISO(fromDate, i);
-      if (service.daily_limit) countsByDate[d] = Math.max(0, await R.countActiveOnDate(db, d, service.id) - (moving?.local_date === d ? 1 : 0));
-      if (service.weekly_limit) {
-        const wk = startOfISOWeek(d);
-        if (countsByWeek[wk] == null) {
-          countsByWeek[wk] = Math.max(0, await R.countActiveBetween(
-            db, startOfLocalDay(wk, tz), endOfLocalDay(shiftDateISO(wk, 6), tz), service.id) -
-            (moving && localDateISO(Number(moving.starts_at_utc), tz) >= wk && localDateISO(Number(moving.starts_at_utc), tz) <= shiftDateISO(wk, 6) ? 1 : 0));
-        }
-      }
-    }
-  }
 
   const daysOut = slotsOverRange(fromDate, days, {
     now, tz, service, location, rules, overrides, busy, countsByDate, countsByWeek,
@@ -181,6 +176,9 @@ export async function transitionBooking(db, id, name, input) {
   if (!b) fail(ERR.NOT_FOUND, "booking");
 
   const participants = await R.participantsForBooking(db, b);
+  if (actor === ACTOR.CLIENT && input.clientId && !participants.some(p => p.client_id === input.clientId &&
+      [BOOKING_STATUS.REQUESTED, BOOKING_STATUS.CONFIRMED].includes(p.status))) fail(ERR.INVALID_TRANSITION);
+  checkBookingRevision(b, input);
   if (actor === ACTOR.CLIENT && name === "cancel" && participants.length > 1) return cancelParticipation(db, b, input);
   const service = await R.getService(db, b.service_id);
   if (name === "confirm" && participants.filter(p => [BOOKING_STATUS.REQUESTED, BOOKING_STATUS.CONFIRMED].includes(p.status)).length < (Number(service?.min_participants)||1)) fail(ERR.VALIDATION_ERROR,"min_participants");
@@ -332,15 +330,23 @@ async function financialPreview(db,id,opts,kind) {
   const service=await R.getService(db,b.service_id);
   const members=(await R.participantsForBooking(db,b)).filter(p=>opts.clientId ? p.client_id===opts.clientId : [BOOKING_STATUS.CONFIRMED,BOOKING_STATUS.REQUESTED].includes(p.status));
   if(opts.clientId && !members.length)fail(ERR.NOT_AUTHORIZED);
-  const previews=[];
+  const previews=[], now=opts.now||Date.now();
   for(const p of members) {
-    const ledger=await R.ledgerAll(db,p.client_id), balanceNow=balanceOf(ledger).available;
-    const preview=kind==='cancel' ? cancellationPreview({...b,...p},service,{now:opts.now||Date.now(),byCoach:!!opts.byCoach,balanceNow}) : noShowPreview({...b,...p},service,{balanceNow});
+    const state=await R.creditPreviewState(db,p.client_id,p.client_package_id);
+    const balanceNow=Number(state.available);
+    const preview=kind==='cancel' ? cancellationPreview({...b,...p},service,{now,byCoach:!!opts.byCoach,balanceNow}) : noShowPreview({...b,...p},service,{balanceNow});
+    // The ledger immediately expires a release to an expired package.
+    // These credits are neither spendable nor a cancellation penalty.
+    if(preview.unitsReturned>0 && (state.status===PACKAGE_STATUS.EXPIRED || (state.expires_at && Number(state.expires_at)<=now))) {
+      preview.unitsExpired=preview.unitsReturned;
+      preview.unitsReturned=0;
+      preview.balanceAfter=balanceNow;
+    }
     previews.push({clientId:p.client_id,...preview});
   }
   if(opts.clientId || previews.length<=1){const {clientId,...preview}=previews[0]||{}; return preview;}
   const result={participants:previews,balanceAfter:null};
-  for(const key of ['unitsReturned','unitsKept','unitsConsumed']) if(previews.some(p=>key in p))result[key]=previews.reduce((n,p)=>n+(p[key]||0),0);
+  for(const key of ['unitsReturned','unitsKept','unitsConsumed','unitsExpired']) if(previews.some(p=>key in p))result[key]=previews.reduce((n,p)=>n+(p[key]||0),0);
   return result;
 }
 export async function cancelPreview(db,id,opts={}) {return financialPreview(db,id,opts,'cancel');}

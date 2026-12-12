@@ -9,6 +9,16 @@ import { BOOKING_STATUS, ACTOR, LEDGER_KIND } from "./types.js";
 
 const S = BOOKING_STATUS;
 
+// Pin an action to what the person actually saw. A new start time in the
+// payload is the requested destination, never the expected current slot.
+export function bookingRevision(booking) {
+  return {
+    expectedVersion: booking.version,
+    expectedUpdatedAt: booking.updatedAt,
+    expectedStartsAt: booking.startsAt,
+  };
+}
+
 /**
  * from → { transition: { to, who[], credit } }
  *

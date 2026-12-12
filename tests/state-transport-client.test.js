@@ -82,6 +82,36 @@ test('a near-10 MB Unicode document uploads and reads in bounded requests withou
   assert.equal(s.calls.some(call => call.action === 'unexpected'), false);
 });
 
+test('a U+FEFF at the start of an upload part survives the byte and checksum checks', async () => {
+  const prefix = '{"note":"';
+  const doc = { note: 'x'.repeat(STATE_TRANSFER_PART_BYTES - prefix.length) + '\uFEFFtail' };
+  const s = server();
+  const saved = await stateTransportFetch('/api/state', { method: 'PUT', body: JSON.stringify({ doc, baseVersion: 7 }) }, s.fetcher);
+  assert.equal(saved.status, 200);
+  assert.deepEqual(s.value, doc);
+});
+
+test('malformed reuse acknowledgements cannot skip parts or commit a draft', async () => {
+  for (const reused of [null, 0, [0, 0], [1.5], ['0'], [-1], [2]]) {
+    const s = server(undefined, { intercept: ({ action }) => action === 'start'
+      ? reply({ ok: true, uploadId: 'test-upload', reused }) : null });
+    const body = JSON.stringify({ doc: document('x'.repeat(220000)), baseVersion: 7 });
+    assert.equal((await stateTransportFetch('/api/state', { method: 'PUT', body }, s.fetcher)).status, 502);
+    assert.deepEqual(s.calls.map(c => c.action), ['start']);
+  }
+});
+
+test('large sharing metadata keeps priority over optional part hints', async () => {
+  const doc = document('x'.repeat(500000)), share = 'x'.repeat(219650), s = server();
+  const body = JSON.stringify({ doc, baseVersion: 7, share });
+  assert.equal((await stateTransportFetch('/api/state', { method: 'PUT', body }, s.fetcher)).status, 200);
+  const start = s.calls[0];
+  assert.equal(start.body.partHashes, undefined);
+  assert.ok(bytes(start.options.body) <= 220000);
+  assert.equal(start.body.share, share);
+  assert.deepEqual(s.value, doc);
+});
+
 test('a legacy manifest still checks bytes and reconstructs multi-byte text', async () => {
   const doc = document('😀á'.repeat(40000)), s = server(doc, { legacy: true });
   const response = await stateTransportFetch('/api/state', {}, s.fetcher);

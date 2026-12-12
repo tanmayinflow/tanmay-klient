@@ -1,4 +1,7 @@
 import { storedCoachShare } from "./coachShare.js";
+import { coachGoalsForClient } from "./compass.js";
+import { visibleTrainingFeedback } from "./trainingFeedbackServer.js";
+import { historyJoin } from "./trainingHistoryServer.js";
 
 // Server-only, read-only export. The Worker supplies the authenticated actor.
 // This deliberately never reads another person's state, journal, cycle history,
@@ -27,6 +30,26 @@ export async function exportAccountRecords({ db, actor, userId, role }) {
   }
   for (const table of ['plans', 'goals', 'sources']) select(table, table, `SELECT * FROM ${table}` + (role === 'client' ? ' WHERE user_id = ?' : ''), role === 'client' ? [userId] : []);
   select('members', 'members', 'SELECT user_id,email,joined_at,name,share,modules FROM members' + (role === 'client' ? ' WHERE user_id = ?' : ''), role === 'client' ? [userId] : []);
+  const memberOnly = role === 'client' ? ' AND m.user_id=?' : '';
+  const memberArgs = role === 'client' ? [userId] : [];
+  const liveMember = `FROM members m JOIN client_identity_bindings i ON i.user_id=m.user_id AND i.email=lower(trim(m.email))
+    JOIN plans p ON p.user_id=m.user_id`;
+  const active = `WHERE NOT EXISTS(SELECT 1 FROM client_access_revocations WHERE user_id=m.user_id AND blocked=1)`;
+  if (names.has('members') && names.has('plans')) {
+    select('plan_acknowledgements', 'plan_acknowledgements',
+      `SELECT a.user_id,a.plan_id,a.revision,a.kind,a.message,a.updated_at ${liveMember}
+        JOIN plan_acknowledgements a ON a.user_id=m.user_id AND a.revision=p.updated_at
+        ${active} AND p.doc IS NOT NULL AND p.doc<>'null'${memberOnly}`, memberArgs);
+    // This temporary allowlist filters replies, it is never part of the export.
+    select('visibleTargets', 'training_history', `SELECT m.user_id,h.targets ${liveMember} ${historyJoin}
+      ${active} AND h.token IS NOT NULL${memberOnly}`, memberArgs);
+  }
+  select('training_feedback', 'training_feedback', `SELECT f.user_id,f.session_id,f.plan_id,f.plan_session_id,
+    f.template_id,f.ended_at,f.message,f.updated_at FROM training_feedback f
+    JOIN members m ON m.user_id=f.user_id
+    JOIN client_identity_bindings i ON i.user_id=m.user_id AND i.email=lower(trim(m.email))
+    WHERE NOT EXISTS(SELECT 1 FROM client_access_revocations WHERE user_id=f.user_id AND blocked=1)`
+    + (role === 'client' ? ' AND f.user_id=?' : ''), role === 'client' ? [userId] : []);
   if (role === 'client') {
     select('client_custom_exercises', 'client_custom_exercises', 'SELECT id,doc,archived,updated_at FROM client_custom_exercises WHERE user_id = ?', [userId]);
     select('client_exercise_policy', 'client_exercise_policy', 'SELECT enabled,updated_at FROM client_exercise_policy WHERE user_id = ?', [userId]);
@@ -64,8 +87,28 @@ export async function exportAccountRecords({ db, actor, userId, role }) {
     if (rows[i]?.success === false || !Array.isArray(rows[i]?.results)) throw new Error('backup-query');
     sections[specs[i].name] = rows[i].results;
   }
+  if (role === 'client') {
+    // Apply the same boundary as GET /api/goals. The source document also
+    // contains the coach's private working notes.
+    sections.goals = sections.goals.map(({ user_id, updated_at, doc }) => {
+      const value = JSON.parse(doc);
+      return { user_id, updated_at, doc: JSON.stringify(value === null ? null : coachGoalsForClient(value)) };
+    });
+  }
+  const deliveries = new Map(sections.plans.map(row => [row.user_id, row.doc]));
+  const targets = new Map((sections.visibleTargets || []).map(row => [row.user_id, row.targets]));
+  delete sections.visibleTargets;
+  if (sections.training_feedback.length) {
+    const grouped = new Map();
+    for (const row of sections.training_feedback) {
+      if (!grouped.has(row.user_id)) grouped.set(row.user_id, []);
+      grouped.get(row.user_id).push(row);
+    }
+    sections.training_feedback = sections.members.flatMap(member =>
+      visibleTrainingFeedback(grouped.get(member.user_id) || [], member.share, deliveries.get(member.user_id), targets.get(member.user_id))
+        .map(row => ({ user_id: member.user_id, ...row })));
+  }
   if (role === 'main' && sections.members?.length) {
-    const deliveries = new Map(sections.plans.map(row => [row.user_id, row.doc]));
     sections.members = sections.members.map(row => {
       const share = storedCoachShare(row.share, deliveries.get(row.user_id));
       return { ...row, share: share ? JSON.stringify(share) : null };

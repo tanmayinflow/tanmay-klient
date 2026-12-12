@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { makeD1 } from './helpers/env.js';
 import { STATE_LIMIT, encodeState, readStateDocument, writeStateDocument } from '../src/shared/product/stateStorage.js';
 import { ensureStateTransport, handleStateTransport, STATE_TRANSPORT_PART_BYTES, STATE_TRANSPORT_READ_CHARS } from '../src/shared/product/stateTransportServer.js';
+import { stateTransportFetch } from '../src/shared/product/stateTransportClient.js';
 
 const hash = text => createHash('sha256').update(text).digest('hex');
 const size = text => Buffer.byteLength(text);
@@ -77,6 +78,55 @@ test('bounded transport reads legacy and 750 kB rows then atomically round-trips
   assert.deepEqual((await readStateDocument(db, 'a')).doc, doc);
   assert.equal(db._raw.prepare('SELECT doc FROM state').get().doc, JSON.stringify(legacy));
   assert.equal(db._raw.prepare('SELECT count(*) AS n FROM state_upload_parts').get().n, 0);
+});
+
+test('one query reads a committed slice and a stale or missing slice cannot fall back to legacy data', async () => {
+  const db = await setup();
+  await db.prepare('INSERT INTO state VALUES (?,?,?,?)').bind('a', '{"note":"legacy"}', 1, 1).run();
+  const doc = { note: 'current' };
+  await writeStateDocument(db, 'a', encodeState(doc), { expectedVersion: 1 });
+  const prepare = db.prepare.bind(db);
+  let queries = 0;
+  db.prepare = sql => { queries++; return prepare(sql); };
+  const action = 'read&version=2&part=0&offset=1';
+  const slice = await call(db, action);
+  assert.equal(slice.data, JSON.stringify(doc));
+  assert.equal(queries, 1);
+  assert.equal((await call(db, 'read&version=1&part=0&offset=1')).status, 409);
+  await db.prepare('DELETE FROM state_chunks WHERE user_id=?').bind('a').run();
+  assert.equal((await call(db, action)).code, 'corrupt');
+});
+
+test('one bounded read per uploaded part, with legacy readers and larger storage rows still supported', async () => {
+  const db = await setup();
+  const doc = { rev: 1, note: 'x'.repeat(4_300_000) + 'č🙂'.repeat(5000) };
+  const upload = await begin(db, doc, { baseVersion: 0 });
+  await fill(db, upload);
+  assert.equal((await call(db, 'commit', { uploadId: upload.uploadId })).status, 200);
+  const legacy = await call(db, 'manifest');
+  assert.ok(legacy.chunks.length > 5 * upload.parts.length);
+  assert.ok(legacy.chunks.every(c => c.length <= STATE_TRANSPORT_READ_CHARS && !c.whole));
+  const reads = [];
+  const fetcher = async (path, init) => {
+    const url = new URL(path, 'https://test.invalid');
+    const res = await handleStateTransport(new Request(url, init), { db, userId: 'a' });
+    if (url.searchParams.get('action') === 'read') {
+      const { data } = await res.clone().json();
+      assert.ok(size(data) <= STATE_TRANSPORT_PART_BYTES);
+      reads.push(data);
+    }
+    return res;
+  };
+  const get = async () => (await (await stateTransportFetch('/api/state', {}, fetcher)).json()).doc;
+  assert.deepEqual(await get(), doc);
+  assert.equal(reads.length, upload.parts.length);
+  const larger = { rev: 2, note: '🍀'.repeat(206000) };
+  await writeStateDocument(db, 'a', encodeState(larger), { expectedVersion: 1 });
+  assert.deepEqual(await get(), larger);
+  assert.equal((await call(db, 'read&version=1&part=0&offset=1&whole=1')).status, 409);
+  // Even a direct request cannot make a Worker return a 750 kB row.
+  const oversized = await call(db, 'read&version=2&part=0&offset=1&whole=1');
+  assert.ok(oversized.status !== 200 || size(oversized.data) <= STATE_TRANSPORT_PART_BYTES);
 });
 
 test('interrupted upload, expired token and replacement start preserve the previous document', async () => {
@@ -163,6 +213,104 @@ test('failed commit rolls back chunks, head, sharing metadata and receipt, retai
   assert.equal((await call(db, 'commit', { uploadId: upload.uploadId }, 'a', options)).status, 200);
   assert.equal(db._raw.prepare('SELECT value FROM marker').get().value, 'after');
   assert.deepEqual(await receive(db), doc);
+});
+
+function proposal(parts, baseVersion) {
+  const text = parts.join('');
+  return { baseVersion, rev: baseVersion + 1, bytes: size(text), sha256: hash(text), parts: parts.length,
+    partHashes: parts.map(part => ({ bytes: size(part), sha256: hash(part) })) };
+}
+
+test('only committed parts of the same account and write token can be reused', async () => {
+  const db = await setup(), doc = { note: 'alpha' };
+  for (const [userId, note] of [['a', 'alpha'], ['b', 'bravo']]) {
+    const upload = await begin(db, { note }, { userId });
+    await fill(db, upload);
+    assert.equal((await call(db, 'commit', { uploadId: upload.uploadId }, userId)).version, 1);
+  }
+  const body = proposal([JSON.stringify(doc)], 1);
+  assert.deepEqual((await call(db, 'start', body, 'b')).reused, []);
+  const started = await call(db, 'start', body);
+  assert.deepEqual(started.reused, [0]);
+  // Even an all-reused upload cannot commit over a newer legacy write.
+  const direct = { note: 'delta' };
+  await writeStateDocument(db, 'a', encodeState(direct), { expectedVersion: 1 });
+  assert.equal((await call(db, 'commit', { uploadId: started.uploadId })).status, 409);
+  assert.deepEqual((await call(db, 'start', { ...body, baseVersion: 2 })).reused, []);
+  assert.deepEqual(await receive(db), direct);
+});
+
+test('invalid proposals do not replace a pending upload or enable reuse', async () => {
+  const db = await setup(), doc = { note: 'pending' }, pending = await begin(db, doc);
+  await fill(db, pending);
+  const body = proposal([JSON.stringify(doc)], 0), [part] = body.partHashes;
+  for (const partHashes of [null, [], [part, part], [null], [{ ...part, bytes: 1 }], [{ ...part, sha256: [part.sha256] }]]) {
+    assert.equal((await call(db, 'start', { ...body, partHashes })).code, 'transport-start');
+  }
+  assert.equal((await call(db, 'commit', { uploadId: pending.uploadId })).version, 1);
+  const wrong = proposal([JSON.stringify(doc) + ' '], 1);
+  wrong.partHashes[0].sha256 = part.sha256;
+  assert.equal((await call(db, 'start', wrong)).code, 'transport-start');
+  wrong.sha256 = part.sha256;
+  assert.deepEqual((await call(db, 'start', wrong)).reused, []);
+  const replacement = await call(db, 'start', { ...body, baseVersion: 1 });
+  assert.deepEqual(replacement.reused, [0]);
+  await fill(db, { uploadId: replacement.uploadId, parts: [JSON.stringify({ note: 'changed' })] });
+  assert.equal((await call(db, 'commit', { uploadId: replacement.uploadId })).status, 409);
+  assert.deepEqual(await receive(db), doc);
+});
+
+test('reordered, repeated and removed parts apply atomically with metadata, even on a lost receipt', async () => {
+  const db = await setup(), first = ['{"text":"', 'one', 'two', 'one', '"}'];
+  const initial = await call(db, 'start', proposal(first, 0));
+  await fill(db, { uploadId: initial.uploadId, parts: first });
+  assert.equal((await call(db, 'commit', { uploadId: initial.uploadId })).version, 1);
+  const next = [first[0], 'two', 'two', first[4]];
+  const options = { prepareMetadata: body => ({ share: body.share }), extraStatements: (metadata, guard, id, token) => [
+    db.prepare(`INSERT INTO marker SELECT ? WHERE ${guard}`).bind(metadata.share, id, token)] };
+  db._raw.exec("CREATE TABLE marker(value TEXT); CREATE TRIGGER reject_share BEFORE INSERT ON marker BEGIN SELECT RAISE(ABORT,'rollback'); END");
+  const started = await call(db, 'start', { ...proposal(next, 1), share: 'updated' }, 'a', options);
+  assert.deepEqual(started.reused, [0, 1, 2, 3]);
+  const commit = () => call(db, 'commit', { uploadId: started.uploadId }, 'a', options);
+  assert.equal((await commit()).status, 500);
+  assert.deepEqual(await receive(db), { text: 'onetwoone' });
+  assert.equal(db._raw.prepare('SELECT count(*) AS n FROM state_part_index i JOIN state_documents d USING(user_id,write_token)').get().n, 1);
+  db._raw.exec('DROP TRIGGER reject_share');
+  assert.equal((await commit()).version, 2);
+  assert.equal((await commit()).version, 2);
+  assert.deepEqual(await receive(db), { text: 'twotwo' });
+  assert.deepEqual(db._raw.prepare('SELECT value FROM marker').all().map(row => row.value), ['updated']);
+});
+
+test('a variable-length Unicode edit near the beginning sends only changed content and leaves unchanged rows alone', async () => {
+  const db = await setup();
+  const notes = Array.from({ length: 24000 }, (_, i) => ({ i, value: hash(String(i)) + ' 🌲' }));
+  const sent = [], saved = [];
+  const fetcher = async (path, init) => {
+    const url = new URL(path, 'https://test.invalid');
+    const action = url.searchParams.get('action');
+    if (action === 'part') sent.push(JSON.parse(init.body).part);
+    const result = await handleStateTransport(new Request(url, init), { db, userId: 'a', checkRev: true });
+    if (action === 'start') saved.push((await result.clone().json()).reused || []);
+    return result;
+  };
+  const write = async (doc, baseVersion) => {
+    const res = await stateTransportFetch('/api/state', { method: 'PUT', body: JSON.stringify({ doc, baseVersion }) }, fetcher);
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).version, baseVersion + 1);
+  };
+  await write({ rev: 1, notes }, 0);
+  assert.ok(sent.length > 10);
+  db._raw.exec("CREATE TABLE changed(part INTEGER); CREATE TRIGGER watch_updates AFTER UPDATE ON state_chunks BEGIN INSERT INTO changed VALUES(NEW.part); END");
+  sent.length = 0;
+  notes[2].value += ' delší text \uFEFF🪶';
+  const next = { rev: 2, notes };
+  await write(next, 1);
+  assert.ok(saved[1].length > 8);
+  assert.deepEqual(sent, [0]);
+  assert.deepEqual(db._raw.prepare('SELECT part FROM changed').all().map(row => row.part), [0]);
+  const get = await stateTransportFetch('/api/state', {}, fetcher);
+  assert.deepEqual((await get.json()).doc, next);
 });
 
 test('schema memoization coalesces requests and retries initialization after failure', async () => {

@@ -154,22 +154,27 @@ function validateLocation(b) {
 }
 
 // ---- Shared reads ----------------------------------------------------------
+async function bookingViews(db, list, opts) {
+  const refs = opts.refs || await R.bookingReferences(db, list, opts.coach);
+  return Promise.all(list.map(b => bookingView(db,b,{ ...opts, refs })));
+}
+
 async function bookingView(db, b, opts = {}) {
-  const participants = await R.participantsForBooking(db, b);
-  const mine = opts.clientId ? participants.find(p => p.client_id === opts.clientId) : null;
-  if(opts.clientId && !mine)throw new E.BookingError(ERR.NOT_AUTHORIZED);
-  const service = await R.getService(db,b.service_id);
-  if(receiptOnly(mine,b,participants.length>1 || Number(service?.capacity)>1)) {
+  const {refs} = opts;
+  const participants = refs ? refs.participants.get(b.id) || [b] : await R.participantsForBooking(db, b);
+  const target = opts.clientId || opts.profileClientId;
+  const mine = target ? participants.find(p => p.client_id === target) : null;
+  if(target && !mine)throw new E.BookingError(ERR.NOT_AUTHORIZED);
+  const service = refs ? refs.services.get(b.service_id) : await R.getService(db,b.service_id);
+  if(opts.clientId && receiptOnly(mine,b,participants.length>1 || Number(service?.capacity)>1)) {
     return {id:b.id,status:mine.status,historyOnly:true,participationEndedAt:mine.updated_at,
       creditUnits:mine.credit_cost_units,priceMinor:mine.price_minor,currency:mine.currency,
       paymentStatus:mine.payment_status,paymentMethod:mine.payment_method,clientNote:mine.client_note || ''};
   }
-  if (mine) b = {...b, status:mine.status, credit_cost_units:mine.credit_cost_units, client_package_id:mine.client_package_id,
+  if (mine) b = {...b, client_id:mine.client_id, status:mine.status, credit_cost_units:mine.credit_cost_units, client_package_id:mine.client_package_id,
     price_minor:mine.price_minor, payment_status:mine.payment_status, payment_method:mine.payment_method, client_note:mine.client_note};
-  const [location, client] = await Promise.all([
-    b.location_id ? R.getLocation(db, b.location_id) : Promise.resolve(null),
-    opts.withClient ? R.getClient(db, b.client_id) : Promise.resolve(null),
-  ]);
+  const location = refs ? refs.locations.get(b.location_id) : await R.getLocation(db, b.location_id);
+  const client = opts.withClient ? (refs ? refs.people.get(b.client_id) : await R.getClient(db, b.client_id)) : null;
   const view = {
     participantCount: participants.filter(p => p.status === BOOKING_STATUS.REQUESTED || p.status === BOOKING_STATUS.CONFIRMED).length,
     group: Number(service?.capacity) > 1,
@@ -196,7 +201,7 @@ async function bookingView(db, b, opts = {}) {
   };
   if (opts.coach) {
     view.participants = await Promise.all(participants.map(async p => {
-      const person = await R.getClient(db, p.client_id);
+      const person = refs ? refs.people.get(p.client_id) : await R.getClient(db, p.client_id);
       return {clientId:p.client_id, name:person?.name || '', email:person?.email || '', status:p.status,
         creditUnits:Number(p.credit_cost_units)||0, clientPackageId:p.client_package_id||null, priceMinor:Number(p.price_minor)||0,
         currency:p.currency, paymentStatus:p.payment_status, paymentMethod:p.payment_method};
@@ -264,7 +269,8 @@ export async function handleCoach(request, env, url, ctx) {
         R.syncErrorBookings(db),
         R.unpaidBookings(db, now),
       ]);
-      const view = (list) => Promise.all(list.map((b) => bookingView(db, b, { coach: true, withClient: true })));
+      const refs = await R.bookingReferences(db, [...upcoming,...pending,...syncErr,...unpaid], true);
+      const view = list => bookingViews(db, list, { coach: true, withClient: true, refs });
       return ok({
         today, timezone: tz,
         upcoming: await view(upcoming.filter((b) => b.status === BOOKING_STATUS.CONFIRMED || b.status === BOOKING_STATUS.REQUESTED)),
@@ -290,7 +296,7 @@ export async function handleCoach(request, env, url, ctx) {
       ]);
       return ok({
         from: fromDate, to: toDate, timezone: tz,
-        bookings: await Promise.all(list.map((b) => bookingView(db, b, { coach: true, withClient: true }))),
+        bookings: await bookingViews(db, list, { coach: true, withClient: true }),
         // Google's windows travel as "busy" and nothing else. There is no
         // title here to show because this app never asked for one.
         blocks: blocks.filter((k) => k.source !== "GOOGLE").map((k) => ({
@@ -380,6 +386,12 @@ export async function handleCoach(request, env, url, ctx) {
         }
         if (!sets.length && !participantSets.length) return bad(ERR.VALIDATION_ERROR, "nothing to change");
         const revision=Math.max(now,Number(b.updated_at)+1),version=Number(b.version)+1,token=R.newId('mutation');
+        // All edits advance the version. A pending delivery would otherwise
+        // be skipped as stale even if only a private note was edited.
+        const active = [BOOKING_STATUS.REQUESTED, BOOKING_STATUS.CONFIRMED].includes(b.status);
+        const queueMirror = b.sync_status === 'PENDING' ||
+          (active && body.meetingUrl !== undefined && str(body.meetingUrl,500) !== b.meeting_url);
+        if (queueMirror) sets.push("sync_status = 'PENDING'");
         sets.push("updated_at = ?","version = ?","mutation_token = ?"); args.push(revision,version,token);
         const results=await db.batch([
           db.prepare("UPDATE bookings SET " + sets.join(", ") + " WHERE id = ? AND version=? AND updated_at=?").bind(...args,id,b.version,b.updated_at),
@@ -389,8 +401,13 @@ export async function handleCoach(request, env, url, ctx) {
             type: body.paymentStatus !== undefined ? "PAYMENT_CHANGED" : "NOTE_CHANGED",
             actor_type: ACTOR.COACH, actor_id: actorId, created_at: revision,
             payload: { fields: Object.keys(body), clientId:targetClientId } },version,b.status,token),
+          ...(queueMirror ? [R.stOutboxIfState(db, {
+            id:R.newId('ob'), booking_id:id, action:active?'UPDATE':'CANCEL',
+            booking_version:version, next_attempt_at:now, created_at:revision,
+          },version,b.status,token)] : []),
         ]);
         if (!results[1]?.results?.[0]?.changed) return bad(ERR.BOOKING_CHANGED);
+        if (queueMirror) drainSoon(ctx, db, env);
         return ok({ booking: await bookingView(db, await R.getBooking(db, id), { coach: true, withClient: true }) });
       }
 
@@ -417,6 +434,7 @@ export async function handleCoach(request, env, url, ctx) {
         if (invalid) return bad(ERR.VALIDATION_ERROR, "json");
         const after = await E.transitionBooking(db, id, moves[action], {
           now, actor: ACTOR.COACH, actorId, reason: str(body.reason, 300),
+          expectedVersion: body.expectedVersion, expectedStartsAt: body.expectedStartsAt, expectedUpdatedAt: body.expectedUpdatedAt,
         });
         drainSoon(ctx, db, env);
         return ok({ booking: await bookingView(db, after, { coach: true, withClient: true }) });
@@ -710,13 +728,17 @@ export async function handleCoach(request, env, url, ctx) {
 
     // ---- clients, packages, credits --------------------------------------
     if (path === "/api/booking/clients" && method === "GET") {
-      const list = await R.listClients(db);
-      const out = [];
-      for (const c of list) {
-        const ledger = await R.ledgerAll(db, c.id);
-        out.push({ ...c, balance: balanceOf(ledger) });
+      const [list, totals, next] = await Promise.all([
+        R.listClients(db), R.ledgerTotalsByKind(db), R.nextBookingsByClient(db,now),
+      ]);
+      const balances = new Map(), nextByClient = new Map(next.map(b=>[b.clientId,b]));
+      for (const row of totals) {
+        if (!balances.has(row.client_id)) balances.set(row.client_id,[]);
+        balances.get(row.client_id).push(row);
       }
-      return ok({ clients: out });
+      return ok({ clients:list.map(c=>({
+        ...c, balance:balanceOf(balances.get(c.id)), nextBooking:nextByClient.get(c.id) || null,
+      })) });
     }
     if (path === "/api/booking/clients" && method === "POST") {
       const { body, invalid } = await readBody(request);
@@ -797,8 +819,8 @@ export async function handleCoach(request, env, url, ctx) {
         return ok({ packages: (await E.creditSummary(db, clientId)).packages });
       }
       if (what === "bookings" && method === "GET") {
-        const list = await R.bookingsForClient(db, clientId, { desc: true, limit: 200 });
-        return ok({ bookings: await Promise.all(list.map((b) => bookingView(db, b, { coach: true }))) });
+        const list = await R.bookingsForClient(db, clientId, { desc: true, limit: 200, now, personalHistory:true });
+        return ok({ bookings: await bookingViews(db, list, { coach:true, withClient:true, profileClientId:clientId }) });
       }
       return methodNotAllowed();
     }
@@ -1053,11 +1075,10 @@ export async function handleClient(request, env, url, accountUserId, ctx) {
 
     // ---- my bookings ------------------------------------------------------
     if (path === "/api/client/bookings" && method === "GET") {
-      const list = await R.bookingsForClient(db, client.id, { desc: true, limit: 100, personalHistory:true });
+      const list = await R.bookingsForClient(db, client.id, { desc: true, limit: 100, now, personalHistory:true });
       const upcoming = [], past = [];
-      for (const b of list) {
-        const v = await bookingView(db, b, {clientId:client.id});
-        (Number(b.starts_at_utc) >= now && (v.status === BOOKING_STATUS.CONFIRMED || v.status === BOOKING_STATUS.REQUESTED)
+      for (const v of await bookingViews(db, list, {clientId:client.id})) {
+        (v.startsAt >= now && (v.status === BOOKING_STATUS.CONFIRMED || v.status === BOOKING_STATUS.REQUESTED)
           ? upcoming : past).push(v);
       }
       upcoming.sort((a, b) => a.startsAt - b.startsAt);
@@ -1139,6 +1160,7 @@ export async function handleClient(request, env, url, accountUserId, ctx) {
         if (invalid) return bad(ERR.VALIDATION_ERROR, "json");
         const after = await E.transitionBooking(db, id, "cancel", {
           now, actor: ACTOR.CLIENT, clientId:client.id, actorId: accountUserId, reason: str(body.reason, 300),
+          expectedVersion: body.expectedVersion, expectedStartsAt: body.expectedStartsAt, expectedUpdatedAt: body.expectedUpdatedAt,
         });
         drainSoon(ctx, db, env);
         return ok({ booking: await bookingView(db, after, {clientId:client.id}),

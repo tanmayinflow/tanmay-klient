@@ -8,6 +8,9 @@ import { moduleCommandRevisions } from "../src/shared/product/clientModules.js";
 import { mediaUploadLimit, audioPlaybackMime } from "../src/shared/product/mediaLimits.js";
 import { guardedStorage, handleStorageBudget, storageBudgetFailure } from "../src/shared/product/storageBudgetServer.js";
 import { handleAccountBackup } from "../src/shared/product/accountBackup.js";
+import { handleTrainingFeedback } from "../src/shared/product/trainingFeedbackServer.js";
+import { handlePlanAcknowledgements } from "../src/shared/product/planAcknowledgementServer.js";
+import { ensureTrainingHistory, prepareTrainingHistory, stageHistoryPage, historyCommit, forgetHistory } from "../src/shared/product/trainingHistoryServer.js";
 import { exerciseMotionAsset } from '../src/shared/product/exerciseMotionAsset.js';
 import { STATE_LIMIT, ensureStateStorage, encodeState, readStateMeta, readStateDocument, writeStateDocument, stateFailure } from "../src/shared/product/stateStorage.js";
 import { handleStateTransport } from "../src/shared/product/stateTransportServer.js";
@@ -155,7 +158,7 @@ async function handlePlan(request, env, userId) {
     return Response.json(result,{status:result.status});
   }
   if (request.method !== "GET") return Response.json({ok:false,error:"method not allowed"},{status:405});
-  return Response.json(await readDelivery(env.DB,userId));
+  return Response.json(await readDelivery(env.DB,userId), { headers: { "Cache-Control": "no-store, private" } });
 }
 
 // ---- Cíle a prameny od Tanyho · jen ke čtení ------------------------------
@@ -170,8 +173,8 @@ async function handleKlientDoc(request, env, userId, jmeno) {
   let doc = null;
   try { doc = JSON.parse(row.doc); } catch {}
   // Trenérova poznámka u cíle je jeho pracovní záznam · ke klientovi nejde.
-  if (jmeno === "goals") doc = coachGoalsForClient(doc);
-  return Response.json({ doc, updated_at: row.updated_at });
+  if (jmeno === "goals" && doc !== null) doc = coachGoalsForClient(doc);
+  return Response.json({ doc, updated_at: row.updated_at }, { headers: { "Cache-Control": "no-store, private" } });
 }
 
 // ---- Membership: Access pouští dovnitř kohokoli (policy Everyone),
@@ -229,7 +232,8 @@ async function transportClientMetadata(body, db, userId) {
   const hasShare = Object.prototype.hasOwnProperty.call(body, "share");
   const shareValue = await shareForCoach(db, userId, body.share);
   const modules = Array.isArray(body.modules) ? [...new Set(body.modules.filter(key => CLIENT_OPTIONAL.includes(key) || key === "memento"))] : null;
-  return { hasShare, shareValue, modulesValue: modules ? JSON.stringify(modules) : null, moduleCommands: moduleCommandRevisions(body.moduleCommands) };
+  const trainingHistory = await prepareTrainingHistory(db, userId, body.trainingHistory, shareValue);
+  return { hasShare, shareValue, trainingHistory, modulesValue: modules ? JSON.stringify(modules) : null, moduleCommands: moduleCommandRevisions(body.moduleCommands) };
 }
 async function handleState(request, env, userId) {
 
@@ -237,11 +241,14 @@ async function handleState(request, env, userId) {
     await ensureSchema(env);
     await ensureStateStorage(env.DB);
     await ensureClientModuleCommands(env.DB);
+    if (request.method === "PUT") await ensureTrainingHistory(env.DB);
     if (new URL(request.url).searchParams.get("transport") === "chunks") {
       return handleStateTransport(request, {
         db: env.DB, userId, checkRev: false, prepareMetadata: body => transportClientMetadata(body, env.DB, userId),
         // Recheck in-flight uploads created before this release or before a plan was withdrawn.
-        extraStatements: async (metadata, guard, id, token) => [
+        historyPage: body => stageHistoryPage(env.DB, userId, body),
+        extraStatements: async (metadata, guard, id, token, uploadId) => [
+          ...await historyCommit(env.DB, guard, id, token, uploadId, metadata.trainingHistory, metadata.shareValue),
           ...(metadata.hasShare ? [env.DB.prepare("UPDATE members SET share=? WHERE user_id=? AND " + guard).bind(await shareForCoach(env.DB, userId, metadata.shareValue ? JSON.parse(metadata.shareValue) : null), userId, id, token)] : []),
           env.DB.prepare("UPDATE members SET modules=? WHERE user_id=? AND " + guard).bind(metadata.modulesValue, userId, id, token),
           ...moduleCommandAckStatements(env.DB, userId, metadata.moduleCommands, guard, id, token),
@@ -288,6 +295,7 @@ async function handleState(request, env, userId) {
       expectedVersion: Number.isInteger(body?.baseVersion) ? body.baseVersion : undefined,
       checkRev: false,
       extraStatements: (guard, id, token) => [
+        ...forgetHistory(env.DB, guard, id, token),
         ...(shareValue !== undefined ? [env.DB.prepare("UPDATE members SET share = ? WHERE user_id = ? AND " + guard).bind(shareValue, userId, id, token)] : []),
         env.DB.prepare("UPDATE members SET modules = ? WHERE user_id = ? AND " + guard).bind(modulesValue, userId, id, token),
         ...moduleCommandAckStatements(env.DB, userId, doc?.coll?.moduleCommandRevisions, guard, id, token),
@@ -559,6 +567,15 @@ const worker = {
       }
       if (url.pathname === "/api/sources") {
         return withSecurityHeaders(await handleKlientDoc(request, env, userId, "sources"));
+      }
+      if (url.pathname === "/api/training-feedback") {
+        return handleTrainingFeedback(request, { db: env.DB, userId, coach: false });
+      }
+      if (url.pathname === "/api/plan/acknowledgements") {
+        if (request.method === "PUT" && !expectedOwner) {
+          return Response.json({ ok: false, code: "account-changed" }, { status: 409, headers: { "Cache-Control": "no-store" } });
+        }
+        return handlePlanAcknowledgements(request, { db: env.DB, userId });
       }
       if (url.pathname === "/api/plan" || url.pathname === "/api/plan/received") {
         return handlePlan(request, env, userId);

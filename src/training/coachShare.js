@@ -1,9 +1,9 @@
 import { isMeasurement, measurementOf } from './measurements.js';
 import { SET_TYPES } from './types.js';
 import { publicLandingExecution, publicLandingRecording } from './landingRecordingContract.js';
+import { deliveryIdentifier as identifier } from './delivery.js';
 
 const list = value => Array.isArray(value) ? value : [];
-const identifier = value => typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,160}$/.test(value);
 const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
 const number = value => Number.isFinite(value) ? value : null;
 const fields = (values, keys) => Object.fromEntries(keys.filter(key => Number.isFinite(values?.[key])).map(key => [key, values[key]]));
@@ -54,17 +54,19 @@ export function isCoachAssignedSession(session, delivery) {
 
 export function assignedTrainingShare(training, delivery) {
   const plans = indexDelivery(delivery);
-  const sessions = [];
+  const sessions = new Map();
   for (const s of list(training?.sessions)) {
     const template = matchingTemplate(s, plans);
     if (!template) continue;
+    const previous = sessions.get(s.id);
+    if (previous && (previous.endedAt ?? 0) > (number(s.endedAt) ?? 0)) continue;
     const blocks = [];
     for (const block of list(s.blocks)) {
       if (!block) continue;
       const prescribed = list(template.blocks).find(b => b && b.exId === block.exId && isMeasurement(b.measurementType) && (!block.measurementType || b.measurementType === block.measurementType));
       if (prescribed) blocks.push(sharedBlock(block, prescribed));
     }
-    sessions.push({
+    sessions.set(s.id, {
       id: s.id, date: date(s.date) ? s.date : '', planId: s.planId, planSessionId: s.planSessionId,
       templateId: template.id, startedAt: number(s.startedAt), endedAt: number(s.endedAt),
       effort: number(s.effort), blocks,
@@ -77,5 +79,5 @@ export function assignedTrainingShare(training, delivery) {
     const assigned = [...slots.keys()].filter(key => overrides?.[key] === '' || date(overrides?.[key])).map(key => [key, overrides[key]]);
     if (assigned.length) sched.push([planId, Object.fromEntries(assigned)]);
   }
-  return { v: 2, at: number(training?.at), sessions, sched: Object.fromEntries(sched) };
+  return { v: 2, at: number(training?.at), sessions: [...sessions.values()], sched: Object.fromEntries(sched) };
 }

@@ -83,6 +83,87 @@ test('joinable group slots have no identities; concurrent join cannot exceed cap
  const results=await Promise.allSettled(['cl_b','cl_c'].map(clientId=>createBooking(db,input({clientId,actor:'CLIENT',groupBookingId:b.id}))));assert.equal(results.filter(x=>x.status==='fulfilled').length,1);
  assert.equal((await db.prepare("SELECT COUNT(*) n FROM booking_participants WHERE booking_id=? AND status IN ('REQUESTED','CONFIRMED')").bind(b.id).first()).n,2);
 });
+test('cancellation preview matches the ledger when one group package has already expired',async()=>{
+ const db=await setup({group:true,credits:1});
+ const b=await createBooking(db,input({clientIds:['cl_a','cl_b']}));
+ await db.prepare("UPDATE client_packages SET status='EXPIRED' WHERE id='pkg_a'").run();
+ const own=await route(db,'a-example-test','/api/client/bookings/'+b.id+'/cancel-preview',undefined,'GET');
+ const preview=(await own.json()).preview;
+ assert.equal(preview.unitsReturned,0);
+ assert.equal(preview.unitsKept,0);
+ assert.equal(preview.unitsExpired,1);
+ assert.equal(preview.balanceAfter,0);
+ assert.equal(preview.participants,undefined);
+ const coach=await route(db,'coach','/api/booking/bookings/'+b.id+'/cancel-preview',undefined,'GET');
+ const group=(await coach.json()).preview;
+ assert.equal(group.unitsReturned,1);
+ assert.equal(group.unitsExpired,1);
+ await transitionBooking(db,b.id,'cancel',{actor:'COACH',now});
+ for(const p of group.participants){
+   const {balance}=await creditSummary(db,p.clientId);
+   assert.equal(p.balanceAfter,balance.available);
+   assert.equal(p.unitsExpired||0,balance.expired);
+ }
+});
+test('a refundable no-show at the package expiry instant reports only spendable credit',async()=>{
+ const db=await setup({credits:1}), b=await createBooking(db,input());
+ await db.prepare("UPDATE booking_services SET no_show_refunds=1 WHERE id='svc_pt'").run();
+ await db.prepare("UPDATE client_packages SET expires_at=? WHERE id='pkg_a'").bind(now).run();
+ const response=await route(db,'coach','/api/booking/bookings/'+b.id+'/no-show-preview',undefined,'GET');
+ const preview=(await response.json()).preview;
+ assert.equal(preview.unitsReturned,0);
+ assert.equal(preview.unitsConsumed,0);
+ assert.equal(preview.unitsExpired,1);
+ await transitionBooking(db,b.id,'noShow',{actor:'COACH',now});
+ const {balance}=await creditSummary(db,'cl_a');
+ assert.equal(preview.balanceAfter,balance.available);
+ assert.equal(preview.unitsExpired,balance.expired);
+});
+test('a remaining group seat is listed in order even when the daily quota leaves no regular slots',async()=>{
+ const db=await setup({group:true});
+ await db.prepare("UPDATE booking_services SET daily_limit=1 WHERE id='svc_pt'").run();
+ const b=await createBooking(db,input());
+ const url='/api/client/booking/slots?serviceId=svc_pt&locationId=loc_studio&from='+DAY+'&days=2';
+ const list=async()=> (await (await route(db,'b-example-test',url,undefined,'GET')).json()).days;
+ const days=await list();
+ assert.deepEqual(days.map(d=>d.date),[DAY,'2025-08-19']);
+ assert.deepEqual(days[0].slots,[{startsAt:start,endsAt:b.ends_at_utc,groupBookingId:b.id,remainingCapacity:1}]);
+ await createBooking(db,input({actor:'CLIENT',clientId:'cl_b',groupBookingId:b.id}));
+ assert.deepEqual((await list()).map(d=>d.date),['2025-08-19']);
+});
+test('a primary participant leaving never transfers their note to a participant without one',async()=>{
+ const db=await setup({group:true});
+ const b=await createBooking(db,input({clientIds:['cl_a','cl_b'],clientNote:'Only A'}));
+ const after=await transitionBooking(db,b.id,'cancel',{actor:'CLIENT',clientId:'cl_a',now});
+ assert.equal(after.client_id,'cl_b');
+ assert.equal(after.client_note,'');
+ const receipt=await db.prepare("SELECT client_note FROM booking_participants WHERE booking_id=? AND client_id='cl_a'").bind(b.id).first();
+ assert.equal(receipt.client_note,'Only A');
+});
+test('quota reads stay bounded for 62 days including partial ISO weeks and a move',async()=>{
+ const db=await setup();
+ const b=await createBooking(db,input());
+ const later=await createBooking(db,input({startsAt:at('2025-08-25','10:00')}));
+ await transitionBooking(db,later.id,'cancel',{actor:'COACH',now});
+ await db.prepare("UPDATE booking_services SET daily_limit=1, weekly_limit=1 WHERE id='svc_pt'").run();
+ const query={serviceId:'svc_pt',locationId:'loc_studio',now,fromDate:'2025-08-19',days:62};
+ const raw=db.prepare;
+ let count=0;
+ db.prepare=sql=>{count++;return raw(sql);};
+ const listed=await availability(db,query);
+ assert.equal(listed.days[0].date,'2025-08-25');
+ assert.ok(count<=8,'quota listing used '+count+' prepared statements');
+ const moving=await availability(db,{...query,excludeBookingId:b.id});
+ assert.equal(moving.days[0].date,'2025-08-19');
+});
+test('weekly limits use the whole local week across the Prague clock change',async()=>{
+ const db=await setup();
+ const clock=at('2025-10-15','10:00');
+ await createBooking(db,input({now:clock,startsAt:at('2025-10-26','23:30'),adminOverride:true,overrideReason:'Agreed'}));
+ await db.prepare("UPDATE booking_services SET weekly_limit=1 WHERE id='svc_pt'").run();
+ const listed=await availability(db,{serviceId:'svc_pt',locationId:'loc_studio',now:clock,fromDate:'2025-10-24',days:4});
+ assert.deepEqual(listed.days.map(d=>d.date),['2025-10-27']);
+});
 test('client cannot move shared group time',async()=>{const db=await setup({group:true});const b=await createBooking(db,input());await rejects(rescheduleBooking(db,b.id,{actor:'CLIENT',startsAt:at(DAY,'12:00'),now}),'NOT_AUTHORIZED');});
 test('group balance guards cannot overdraft even with simultaneous disjoint bookings',async()=>{
  const db=await setup({group:true,credits:1});const results=await Promise.allSettled([start,start+3*3600000].map(startsAt=>createBooking(db,input({startsAt,clientIds:['cl_a','cl_b']}))));

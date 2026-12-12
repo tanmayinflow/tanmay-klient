@@ -437,7 +437,7 @@ export async function ensureBookingCalendar(db, env, name) {
  * The event body.
  *
  * What goes in: when, where, and just enough of who to be useful. What never
- * goes in: the private coach note, the credit history, anything about health,
+ * goes in: either person's notes, the credit history, anything about health,
  * the client's profile. A calendar entry is not a client record.
  */
 export function eventBodyFor(booking, ctx) {
@@ -447,8 +447,7 @@ export function eventBodyFor(booking, ctx) {
   const summary = generic ? "Sezení" : ([who, service].filter(Boolean).join(" · ") || "Sezení");
   const body = {
     summary,
-    description: generic ? "tanmay" : ([ctx.locationName, booking.client_note ? "Poznámka klienta: " + booking.client_note : ""]
-      .filter(Boolean).join("\n") + "\n\ntanmay").trim(),
+    description: generic ? "tanmay" : [ctx.locationName, "tanmay"].filter(Boolean).join("\n\n"),
     location: generic ? "" : String(ctx.locationAddress || ctx.locationName || ""),
     status: booking.status === BOOKING_STATUS.CONFIRMED || booking.status === BOOKING_STATUS.REQUESTED
       ? "confirmed" : "cancelled",
@@ -537,20 +536,48 @@ export async function runOutboxJob(db, env, job) {
       locationAddress: location && location.address,
     });
 
-    if (job.action === OUTBOX_ACTION.CANCEL) {
+    if (job.action === OUTBOX_ACTION.CANCEL || body.status === "cancelled") {
       try {
         await calendarRequest(db, env, base + gid, { method: "PATCH", body: { status: "cancelled" } });
       } catch (e) {
         if (e.status !== 404 && e.status !== 410) throw e; // already gone is success
       }
     } else {
-      // PUT on our own id: creates if absent, replaces if present, never twice.
-      await calendarRequest(db, env, base + gid, { method: "PUT", body });
+      // Events.update only replaces an existing event. An initial delivery
+      // or explicit reconciliation can insert a missing one under the SAME
+      // deterministic ID. Do not silently restore a manually removed mirror.
+      const update = () => calendarRequest(db, env, base + gid, { method: "PUT", body });
+      try {
+        await update();
+      } catch (e) {
+        const mayCreate = job.action === OUTBOX_ACTION.CREATE || !booking.google_event_id || booking.google_calendar_id !== calId;
+        if (e.status !== 404 || !mayCreate) throw e;
+        const current = await R.getBooking(db,booking.id);
+        if (!current || current.version !== booking.version) {
+          await db.prepare("UPDATE calendar_outbox SET status='DONE',last_error='superseded',updated_at=? WHERE id=?").bind(Date.now(),job.id).run();
+          return { skipped:"superseded" };
+        }
+        try {
+          await calendarRequest(db, env, base.slice(0,-1), { method:"POST", body:{...body,id:gid} });
+        } catch (insertError) {
+          if (insertError.status !== 409 || insertError.code !== "duplicate") throw insertError;
+          await update();
+        }
+      }
     }
     await db.batch([
       db.prepare("UPDATE calendar_outbox SET status = 'DONE', last_error = '', updated_at = ? WHERE id = ?").bind(now, job.id),
-      db.prepare("UPDATE bookings SET sync_status = ?, google_calendar_id = ?, google_event_id = ? WHERE id = ?")
-        .bind(SYNC_STATUS.SYNCED, calId, gid, booking.id),
+      db.prepare(`UPDATE bookings SET sync_status = CASE WHEN version = ? THEN ? ELSE 'PENDING' END,
+          google_calendar_id = ?, google_event_id = ? WHERE id = ?
+          AND EXISTS (SELECT 1 FROM google_connections WHERE owner_id=? AND status='CONNECTED' AND write_calendar_id=?)`)
+        .bind(booking.version,SYNC_STATUS.SYNCED,calId,gid,booking.id,OWNER_ID,calId),
+      // An older request may finish AFTER the newer job already succeeded.
+      // In that case the newest version must be delivered one more time.
+      db.prepare(`UPDATE calendar_outbox SET status='PENDING',attempts=0,next_attempt_at=?,updated_at=?,last_error=''
+        WHERE booking_id=? AND status='DONE' AND booking_version>?
+          AND booking_version=(SELECT version FROM bookings WHERE id=? AND sync_status='PENDING')
+          AND EXISTS (SELECT 1 FROM google_connections WHERE owner_id=? AND status='CONNECTED' AND write_calendar_id=?)`)
+        .bind(now,now,booking.id,booking.version,booking.id,OWNER_ID,calId),
       db.prepare("UPDATE google_connections SET last_sync_at = ?, last_error = '', updated_at = ? WHERE owner_id = ?")
         .bind(now, now, OWNER_ID),
       R.stInsertEvent(db, { id: R.newId("ev"), booking_id: booking.id, type: BOOKING_EVENT.SYNC_OK,
@@ -565,8 +592,8 @@ export async function runOutboxJob(db, env, job) {
       db.prepare(`UPDATE calendar_outbox SET attempts = ?, next_attempt_at = ?, status = ?, last_error = ?, updated_at = ? WHERE id = ?`)
         .bind(attempts, now + backoff, giveUp ? OUTBOX_STATUS.FAILED : OUTBOX_STATUS.PENDING,
               String(e.code || e.message || "error").slice(0, 200), now, job.id),
-      db.prepare("UPDATE bookings SET sync_status = ? WHERE id = ?")
-        .bind(giveUp ? SYNC_STATUS.ERROR : SYNC_STATUS.PENDING, booking.id),
+      db.prepare("UPDATE bookings SET sync_status = ? WHERE id = ? AND version = ?")
+        .bind(giveUp ? SYNC_STATUS.ERROR : SYNC_STATUS.PENDING, booking.id, booking.version),
       db.prepare("UPDATE google_connections SET last_error = ?, updated_at = ? WHERE owner_id = ?")
         .bind(String(e.code || "error").slice(0, 200), now, OWNER_ID),
     ]);
