@@ -1,7 +1,43 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
+import { readFileSync } from 'node:fs'
 import react from '@vitejs/plugin-react'
+import { markWorkspace } from './src/shared/product/offlineShell.js'
 
-// https://vite.dev/config/
+function trainingOffline(): Plugin {
+  return {
+    name: 'tanmay-training-offline',
+    apply: 'build',
+    enforce: 'post',
+    generateBundle(_, bundle) {
+      const entry = bundle['index.html']
+      if (!entry || entry.type !== 'asset') return
+      entry.source = markWorkspace(String(entry.source), bundle, readFileSync('public/sw.js', 'utf8'))
+      // An inert URL for the idle cache warmup, never a startup modulepreload.
+      const training = Object.keys(bundle).find(file => /^assets\/trenink-data-[\w-]{8,}\.js$/.test(file))
+      if (training) entry.source = String(entry.source).replace('</head>',
+        '<meta name="tanmay-training-offline" content="/' + training + '">\n  </head>')
+    }
+  }
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), trainingOffline()],
+  build: {
+    rollupOptions: {
+      output: {
+        // Match the coach app. Keep only standalone catalogue data in the
+        // long-lived chunk so it cannot import the application back.
+        manualChunks(id) {
+          const file = id.replaceAll('\\', '/').split('?')[0]
+          // Keep the audit contexts and copy corrections in the lazy training chunk.
+          if (file.endsWith('/training/plainCopyData.js')) return
+          if (!/\/src\/training\/([^/]+Data|legacyCatalogSeeds)\.js$/.test(file)) return
+          try {
+            if (/^\s*import\s[^;]{0,400}?['"]|^\s*export\s+(\*|\{[^}]*\})\s*from\s/m.test(readFileSync(file, 'utf8'))) return
+          } catch { return }
+          return 'katalog-data'
+        },
+      },
+    },
+  },
 })

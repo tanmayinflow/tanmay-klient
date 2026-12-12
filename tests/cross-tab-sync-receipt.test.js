@@ -40,7 +40,7 @@ async function fixture() {
     setColl: value => { coll.current = value; }, setEdits: value => { edits.current = value; },
     setConflict: value => { conflict = value; }, setSyncPending: noop, setSyncErr: noop, setSyncOdlozeno: noop,
     setDocBytes: noop, setDocLimit: noop, saveColl: noop, saveEdits: noop, oznamSelhani: noop, tmSaveFailed: noop,
-    _shareOf: () => null, syncMarkSave: (version, sig) => { mark = { version, sig }; }, tmDocSig: value => value,
+    _shareFields: () => ({ share: null }), syncMarkSave: (version, sig) => { mark = { version, sig }; }, tmDocSig: value => value,
     setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout: noop,
     syncFetch: async (path, init = {}) => {
       if (offline) return { stav: 0, telo: null, druh: 'error' };

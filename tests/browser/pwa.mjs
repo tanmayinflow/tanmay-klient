@@ -49,7 +49,21 @@ try {
   });
   check("chybějící soubor se neuloží jako HTML pod svou adresou", !spatne.cached, JSON.stringify(spatne));
 
+  const training = await page.evaluate(() => document.querySelector('meta[name="tanmay-training-offline"]')?.content);
+  check("training chunk is identified without preloading it on startup", /^\/assets\/trenink-data-[\w-]{8,}\.js$/.test(training)
+    && await page.evaluate(path => !document.querySelector('link[rel="modulepreload"][href="' + path + '"]'), training));
+  if (training) {
+    const cached = await page.waitForFunction(async path => !!(await caches.match(path)), training, { timeout: 15000 }).then(() => true, () => false);
+    check("training chunk available before opening Training", cached);
+  }
   await ctx.setOffline(true);
+  if (training) {
+    const offline = await page.evaluate(async path => {
+      const response = await fetch(path);
+      return response.ok && /javascript/i.test(response.headers.get("content-type")) && (await response.blob()).size > 0;
+    }, training).catch(() => false);
+    check("training chunk available offline through the service worker", offline);
+  }
   const doslo = await page.goto(BASE, { waitUntil: "domcontentloaded" }).then(() => true).catch(() => false);
   await page.waitForTimeout(1500);
   const vykresleno = await page.evaluate(() => !!document.querySelector("#root") && document.querySelector("#root").children.length > 0).catch(() => false);

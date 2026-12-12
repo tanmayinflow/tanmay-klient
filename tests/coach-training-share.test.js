@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import worker from '../worker/index.js';
 import { makeEnv, req } from './helpers/env.js';
 import { storedCoachShare } from '../src/shared/product/coachShare.js';
+import { validateShareSnapshot } from '../src/shared/product/visibility.js';
 import { exportAccountRecords } from '../src/shared/product/accountBackup.js';
 import { fulfilmentFrom } from '../src/training/adapters.js';
 import { makeSession } from '../src/training/sessionModel.js';
@@ -93,4 +94,12 @@ test(main ? 'coach list and full backup redact historical unscoped member snapsh
     assert.deepEqual(JSON.parse(row.share).training.sessions, []);
     assert.doesNotMatch(row.share, /PRIVATE/);
   }
+});
+
+test('ordinary words in names do not disable sharing, private fields still do', () => {
+  const summary = { habits: { days: 2, window: 30, rows: [{ name: 'journal', done: 2 }] },
+    goals: [{ name: 'audio', status: 'active' }] };
+  assert.equal(validateShareSnapshot(summary).ok, true);
+  assert.equal(validateShareSnapshot({ ...summary, training: { sessions: [{ journal: 'private' }] } }).ok, false);
+  assert.equal(validateShareSnapshot({ goals: ['unexpected'] }).ok, false);
 });

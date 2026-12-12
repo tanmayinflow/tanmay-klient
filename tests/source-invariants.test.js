@@ -251,7 +251,9 @@ test("doručený plán se opravdu čte · půlka roury je horší než žádná"
 
 test("zpětný kanál se opravdu odesílá", () => {
   assert.match(app, /_shareOf/, "snímek pro trenéra musí vzniknout");
-  assert.equal((app.match(/share: _shareOf\(/g) || []).length, 2, "obě cesty odeslání ho nesou");
+  assert.match(app, /share: _shareOf\(c, e\)/, "běžné sdílení zachovává omezený souhrn");
+  assert.match(app, /share: preview\?\.snapshot \?\? null, trainingHistory: preview\?\.trainingHistory/, "historie doplňuje stejný souhrn");
+  assert.equal((app.match(/\.\.\._shareFields\(/g) || []).length, 2, "obě cesty odeslání ho nesou");
   assert.match(app, /TV\.fulfilmentFrom/);
 });
 

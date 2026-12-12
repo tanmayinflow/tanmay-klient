@@ -1,10 +1,17 @@
 // A delivered prescription is immutable. Dates and actual sessions belong to
 // the client and are joined here without changing the delivered plan.
+export function recordForPlanSession(sessions, plan, slot) {
+  // A replacement may reuse the slot. Keep earlier workouts in history, and
+  // keep matching old records created before templateId was recorded.
+  return sessions.find(s => s.planId === plan.id && s.planSessionId === slot.id &&
+    (s.templateId == null || slot.templateId == null || s.templateId === slot.templateId));
+}
+
 export function clientSchedule({plans=[],templates=[],schedule={},sessions=[]}={}) {
   const rows=[]; const seen=new Set();
   for(const plan of plans)for(const planned of plan.sessions||[]) {
     const template=templates.find(t=>t.id===planned.templateId);
-    const record=sessions.find(s=>s.planId===plan.id&&s.planSessionId===planned.id);
+    const record=recordForPlanSession(sessions, plan, planned);
     // A started session is a dated snapshot. Moving the current prescription
     // must never move an already recorded workout to a different calendar day.
     const date=record?.date || (schedule[plan.id]?.[planned.id]??planned.date??"");
@@ -50,7 +57,7 @@ export function suggestPlanDates({plans, schedule, sessions, planId, start, repl
       slot++;
     } while (occupied.has(next));
     occupied.add(next);
-    if (row.date !== next) changes.push({id: row.planned.id, before: row.date, override: schedule?.[planId]?.[row.planned.id], after: next});
+    if (row.date !== next) changes.push({id: row.planned.id, templateId: row.planned.templateId, before: row.date, override: schedule?.[planId]?.[row.planned.id], after: next});
   }
   return changes;
 }
@@ -66,6 +73,7 @@ export function applyPlanDates(input, proposal, undo = false) {
   for (const row of rows) {
     const change = row.plan?.id === planId && targets.get(row.planned.id);
     if (!change) continue;
+    if (change.templateId != null && change.templateId !== row.planned.templateId) return null;
     if (row.record || row.date !== (undo ? change.after : change.before)) return null;
     if (undo && change.override === undefined) delete forPlan[change.id];
     else forPlan[change.id] = undo ? change.override : change.after;

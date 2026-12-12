@@ -42,6 +42,19 @@ test('account backup exports only own private data and owned deliveries; no cred
   assert.equal(coach.sections.plans.length, 2);
   assert.doesNotMatch(JSON.stringify(coach), /FOREIGN PRIVATE|TOKEN NEVER|secret.*client:a|secret.*client:b/);
 });
+test('a client backup sees the same goal as the client screen, never a private coach annotation', async () => {
+  const db = makeD1();
+  await db.exec('CREATE TABLE goals(user_id TEXT PRIMARY KEY,doc TEXT NOT NULL,updated_at INTEGER NOT NULL)');
+  const goal = { id: 'g1', title: 'Shared goal', target: 'weekly', coachNote: 'PRIVATE COACH ANNOTATION' };
+  await db.prepare('INSERT INTO goals VALUES(?,?,?)').bind('a', JSON.stringify({v:1,at:1,goals:[goal]}), 7).run();
+  const client = await exportAccountRecords({db, actor:'client:a', userId:'a', role:'client'});
+  const coach = await exportAccountRecords({db, actor:'coach:tanmay', userId:'primary', role:'main'});
+  assert.equal(JSON.parse(client.sections.goals[0].doc).goals[0].title, goal.title);
+  assert.equal(client.sections.goals[0].updated_at, 7);
+  assert.doesNotMatch(JSON.stringify(client), /coachNote|PRIVATE COACH/);
+  assert.equal(JSON.parse(coach.sections.goals[0].doc).goals[0].coachNote, goal.coachNote);
+});
+
 test('failed account query rejects the whole backup rather than producing an empty section', async () => {
   const db = makeD1(); await ensurePersonalProfiles(db);
   db.batch = async () => { throw new Error('database unavailable'); };

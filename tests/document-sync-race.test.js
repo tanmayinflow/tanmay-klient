@@ -25,7 +25,7 @@ async function harness({ metaFailure = false, fullReadFailure = false, lostAckno
   let mark = { rev: 1, v: 1, sig: JSON.stringify({ coll: { draft: 'baseline' }, edits: {} }) };
   const gate = new Promise(resolve => { release = resolve; });
   const firstRead = new Promise(resolve => { started = resolve; });
-  const effects = [], timers = [], writes = [];
+  const effects = [], timers = [], writes = [], writeBases = [];
   const coll = { current: { draft: 'older draft' } }, edits = { current: {} };
   const localWriter = createLocalDocumentWriter({ getStorage: () => ({ getItem: () => null, setItem: noop }) });
   const ctx = {
@@ -38,7 +38,7 @@ async function harness({ metaFailure = false, fullReadFailure = false, lostAckno
     _lastSynced: { current: JSON.stringify({ coll: { draft: 'baseline' }, edits: {} }) },
     _ver: { current: 1 }, _rev: { current: 1 }, _dirty: { current: true }, _druhSelhani: { current: null },
     SYNC_OK: 'ok', conflict: null, syncErr: null, JSON, Math,
-    _shareOf: () => null, syncMarkSave: (version, sig) => { mark = { rev: version, v: version, sig }; }, syncMarkLoad: () => mark, tmDocSig: s => s,
+    _shareFields: () => ({ share: null }), syncMarkSave: (version, sig) => { mark = { rev: version, v: version, sig }; }, syncMarkLoad: () => mark, tmDocSig: s => s,
     setConflict: value => { conflict = value; }, setColl: value => { adopted++; coll.current = value; }, saveColl: noop, setEdits: value => { edits.current = value; }, saveEdits: noop,
     oznamSelhani: noop, setDocBytes: noop, setDocLimit: noop, setSyncErr: noop, setSyncPending: noop, setSyncOdlozeno: noop,
     setStateHydrated: noop, COLL_EMPTY: () => ({}),
@@ -53,6 +53,7 @@ async function harness({ metaFailure = false, fullReadFailure = false, lostAckno
       if (path === '/api/state' && (!init.method || init.method === 'GET') && readHook) { const hook = readHook; readHook = null; await hook(); }
       if (path === '/api/state' && (!init.method || init.method === 'GET') && fullReadFailure) return { stav: 503, druh: 'error', telo: null };
       if (init.method === 'PUT') {
+        writeBases.push(JSON.parse(init.body).baseVersion);
         writes.push(response.status);
         if (response.status === 200 && loseNextAcknowledgement) { loseNextAcknowledgement = false; return { stav: 0, druh: 'error', telo: null }; }
       }
@@ -82,7 +83,7 @@ async function harness({ metaFailure = false, fullReadFailure = false, lostAckno
   const foregroundEnd = source.indexOf('    document.addEventListener("visibilitychange", onVis);', foregroundStart);
   ctx.document = { visibilityState: 'visible' };
   const foreground = vm.runInNewContext(source.slice(foregroundStart, foregroundEnd) + ';onVis', ctx);
-  return { run, retry, coll, release, firstRead, writes, localWriter, reads: () => metadataReads, conflict: () => conflict, api,
+  return { run, retry, coll, release, firstRead, writes, writeBases, localWriter, reads: () => metadataReads, conflict: () => conflict, api,
     recover: () => client ? ctx._pushRef.current({ retry: true }) : retry(),
     foreground, beforeRead: hook => { readHook = hook; }, mark: () => mark, dirty: () => ctx._dirty.current, adopted: () => adopted,
     normalizeDuringRead: value => { readHook = () => { coll.current = value; ctx._dirty.current = true; }; },
@@ -90,6 +91,15 @@ async function harness({ metaFailure = false, fullReadFailure = false, lostAckno
     bootstrap: async () => { pendingSnapshot.current = null; ctx._syncReady.current = false; ctx._dirty.current = false; await bootstrap(); return ctx._syncReady.current; },
     adoptedRevision: value => { ctx._rev.current = value; ctx._ver.current = value; } };
 }
+
+for (const path of ['run', 'recover']) test(`${client ? 'Client' : 'Main'}: ${path} saves against the version it inspected`, async () => {
+  const h = await harness();
+  h.release();
+  await h[path]();
+  assert.deepEqual(h.writes, [200]);
+  // An absent baseVersion makes the transport do a second metadata read.
+  assert.deepEqual(h.writeBases, [1]);
+});
 
 for (const otherDevice of [false,true]) test(`${client ? 'Client' : 'Main'}: startup normalization ${otherDevice ? 'preserves a real remote conflict' : 'does not invent a conflict with the acknowledged server'}`, async () => {
   const h = await harness(); h.release();

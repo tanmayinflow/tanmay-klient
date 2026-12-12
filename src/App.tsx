@@ -23,22 +23,9 @@ import { readStoragePreferences } from "./shared/product/storageOverview.js";
 import { RecordingRecovery } from "./shared/ui/RecordingRecovery.jsx";
 import { createLandingRecordingUiBridge } from './shared/product/landingRecordingUiBridge.js';
 import { createLandingRecordingUI } from './shared/product/landingRecordingUI.jsx';
-import { LANDING_AUDIT_CONTEXT } from './data/landingAuditContext.js';
-import {COMPLEX_TASK_AUDIT_CONTEXT} from './data/complexTaskAuditContext.js';
-import {THROW_AUDIT_CONTEXT} from './data/throwAuditContext.js';
-import {BREATHING_AUDIT_CONTEXT} from './data/breathingAuditContext.js';
 import {priorAuditOwnsExercise} from './training/legacyExerciseSyncOwnership.js';
-import {POSITION_HOLD_AUDIT_CONTEXT} from './data/positionHoldAuditContext.js';
 import {createAccessoryFocus,hasElbowHandAccessoryFocus} from './training/elbowHandAccessoryFocus.js';
-import {ELBOW_HAND_AUDIT_CONTEXT} from './data/elbowHandAuditContext.js';
-import {SHOULDER_AUDIT_CONTEXT} from './data/shoulderAuditContext.js';
-import {HIP_AUDIT_CONTEXT} from './data/hipAuditContext.js';
 import {exerciseMotionFor as hipCurrentMotionFor} from './shared/product/exerciseMotion.js';
-import {LOWER_LEG_AUDIT_CONTEXT} from './data/lowerLegAuditContext.js';
-import {LOCOMOTION_AUDIT_CONTEXT} from './data/locomotionAuditContext.js';
-import {BALANCE_AUDIT_CONTEXT} from './data/balanceAuditContext.js';
-import {MOVEMENT_AUDIT_CONTEXT} from './data/movementAuditContext.js';
-import {TRUNK_AUDIT_CONTEXT} from './data/trunkAuditContext.js';
 import { ExerciseMotion } from './shared/ui/ExerciseMotion.jsx';
 import { ExerciseLibraryFilters, ExerciseLibraryRowContent, ExerciseTaxonomySummary, ExerciseTaxonomyEditor } from './shared/ui/exerciseLibrary.jsx';
 import { movementIllustrationExercise } from './training/exerciseMovementIllustrations.js';
@@ -76,15 +63,9 @@ import { writerFolders, addWriterFolder, moveWriterFolder, removeWriterFolder, r
 import { createVoiceRecorder } from "./shared/product/voiceRecorder.js";
 import { RecordingStatus } from "./shared/ui/recordingStatus.jsx";
 import { UnverifiedExerciseImage } from "./shared/ui/UnifiedExerciseImage.jsx";
-import { reviewLibraryCollection, isUnverifiedIllustration } from "./training/libraryReview.js";
 import { resolveMuscleMap as resolveBaseMuscleMap, muscleMapEdit as editBaseMuscleMap } from "./training/muscleMap.js";
 function resolveMuscleMap(ex,meta){return resolveBaseMuscleMap(ex,meta,MOVEMENT_AUDIT_CONTEXT);}
 function muscleMapEdit(ex,field,values,meta){return editBaseMuscleMap(ex,field,values,meta,MOVEMENT_AUDIT_CONTEXT);}
-import { UNIFIED_ART } from './library/unified-art.js';
-import { MOVEMENT_ATLAS } from './generated/movementAtlasManifest';
-import { SUPPLEMENT_ART } from './library/supplement-art.js';
-import { CREATOR_ART } from './library/creator-art.js';
-import { MOBILITY_ART } from './library/mobility-art.js';
 import { ExerciseAtlasImage, EmptyExerciseImage } from './shared/ui/ExerciseAtlasImage.jsx';
 import { TogetherPage, TogetherIcon } from "./shared/ui/together.jsx";
 import { AppGuide } from "./shared/ui/appGuide.jsx";
@@ -96,7 +77,10 @@ import { PersonalSettingsBridge, PersonalSettingsSections } from "./shared/ui/pe
 import { trainingSourceMetadata } from "./shared/product/sourceMetadata.js";
 import { CLIENT_ROOMS, navigationRooms, roomPlacement, navigationLabel } from "./shared/product/navigation.js";
 import { ClientTrainingCalendar } from "./shared/ui/clientTrainingCalendar.jsx";
-import { suggestPlanDates, applyPlanDates } from "./training/clientSchedule.js";
+import { suggestPlanDates, applyPlanDates, recordForPlanSession } from "./training/clientSchedule.js";
+import { clientTrainingFocus } from "./clientTrainingFocus.js";
+import { completedAssignment, feedbackForWorkouts, watchTrainingFeedback } from "./clientTrainingFeedback.js";
+import { ClientPlanResponses } from "./planResponses.jsx";
 import { TrainingGoals } from "./shared/ui/trainingGoals.jsx";
 import { editorInk, editorHighlight, EDITOR_INKS, EDITOR_CHOICES, EDITOR_NAMES, EDITOR_LABELS } from "./shared/ui/editorPalette.js";
 import { SidebarLines } from "./shared/ui/sidebarLines.jsx";
@@ -140,6 +124,7 @@ import {
 } from "./shared/product/roles.js";
 import { applyClientModuleCommands, moduleCommandRevisions } from "./shared/product/clientModules.js";
 import { assignedTrainingShare, isCoachAssignedSession } from "./training/coachShare.js";
+import { fitCoachShare } from "./coachShareBudget.js";
 import { habitSummary, goalSummary, validateShareSnapshot, SHARE_WINDOW_DAYS } from "./shared/product/visibility.js";
 
 import { useVrstva, createOverlay } from "./shared/ui/overlay.jsx";
@@ -240,8 +225,13 @@ let FONT_DISPLAY = LANG === "cs" ? FONT_DISPLAY_CS : FONT_DISPLAY_EN;
 // ve dvou světlech, Linen ve dne, Forest Night v noci, měď jako jediný akcent.
 // Nedá se odsud přebít; kdo ji chce změnit, mění ji pro oba domy naráz.
 
-const ThemeCtx = createContext(null);
-const useT = () => useContext(ThemeCtx);
+import type { ThemeContextValue } from "./shared/ui/themeContext";
+const ThemeCtx = createContext<ThemeContextValue | null>(null);
+const useT = () => {
+  const theme = useContext(ThemeCtx);
+  if (!theme) throw new Error("Missing theme provider");
+  return theme;
+};
 const TM_ICON_UI = createIconUI({ useT, L });
 const TM_SVALY = createMuscleFig({ useT, L, resolveMap:resolveMuscleMap });
 const TMuscleMap = TM_SVALY.TmSvalyFigura;
@@ -2099,7 +2089,7 @@ function useStranky(ref, on, opts) {
   return { strana: stav.i + 1, pocet: stav.n, jdi: (i) => { if (jdiRef.current) jdiRef.current(i); } };
 }
 
-function CisloStranky({ strana, pocet, t, style }) {
+function CisloStranky({ strana, pocet, t, style = {} }) {
   if (!pocet || pocet < 2) return null;
   return (
     <span aria-hidden="true" style={{ position: "absolute", right: 16, bottom: 4, zIndex: 3, pointerEvents: "none", fontFamily: FONT_TAG, letterSpacing: "0.12em", fontSize: 12, lineHeight: 1, color: hexA(t.textMuted, 0.7), fontVariantNumeric: "tabular-nums", ...style }}>
@@ -7507,7 +7497,52 @@ const TEX_ALL_ORIGINAL = [...TEX_SEED, ...TEX_SEED_2, ...TEX_SEED_3, ...TEX_SEED
 const TEX_SEED_V2 = TV.extensionFor(TEX_ALL_ORIGINAL.map((x) => x.id));
 const TEX_ALL = [...TEX_ALL_ORIGINAL, ...TEX_SEED_V2];
 // Jedna cesta k efektivnímu záznamu cviku, stejná jako na trenérské straně.
-const tvRec = TV.makeResolver(TEX_META, new Set(TEX_ALL_ORIGINAL.map((x) => x.id)), LOCOMOTION_AUDIT_CONTEXT, LOWER_LEG_AUDIT_CONTEXT, HIP_AUDIT_CONTEXT, SHOULDER_AUDIT_CONTEXT, ELBOW_HAND_AUDIT_CONTEXT, POSITION_HOLD_AUDIT_CONTEXT, BREATHING_AUDIT_CONTEXT, THROW_AUDIT_CONTEXT, COMPLEX_TASK_AUDIT_CONTEXT, LANDING_AUDIT_CONTEXT);
+// Only public defaults live across account changes. Never capture the store or a
+// collection here. Training mounts (and runs its seed effect) once all data is ready.
+type TrainingAudit = Readonly<{ role: "client"; version: number }>;
+type TrainingArt = Readonly<Record<string, { appId: string; atlasId: string; primary: object }>>;
+let LANDING_AUDIT_CONTEXT: TrainingAudit;
+let COMPLEX_TASK_AUDIT_CONTEXT: TrainingAudit;
+let THROW_AUDIT_CONTEXT: TrainingAudit;
+let BREATHING_AUDIT_CONTEXT: TrainingAudit;
+let POSITION_HOLD_AUDIT_CONTEXT: TrainingAudit;
+let ELBOW_HAND_AUDIT_CONTEXT: TrainingAudit;
+let SHOULDER_AUDIT_CONTEXT: TrainingAudit;
+let HIP_AUDIT_CONTEXT: TrainingAudit;
+let LOWER_LEG_AUDIT_CONTEXT: TrainingAudit;
+let LOCOMOTION_AUDIT_CONTEXT: TrainingAudit;
+let BALANCE_AUDIT_CONTEXT: TrainingAudit;
+let MOVEMENT_AUDIT_CONTEXT: TrainingAudit;
+let TRUNK_AUDIT_CONTEXT: TrainingAudit;
+let UNIFIED_ART: TrainingArt;
+let MOVEMENT_ATLAS: typeof import("./generated/movementAtlasManifest").MOVEMENT_ATLAS;
+let SUPPLEMENT_ART: TrainingArt;
+let CREATOR_ART: TrainingArt;
+let MOBILITY_ART: TrainingArt;
+let reviewLibraryCollection: <Collection>(collection: Collection) => Collection;
+let isUnverifiedIllustration: (exercise: unknown) => boolean;
+let tvRec: ReturnType<typeof TV.makeResolver>;
+let trainingDataRequest: Promise<void> | null = null;
+function loadTrainingData() {
+  if (!trainingDataRequest) {
+    trainingDataRequest = import("./trenink-data.js").then((data) => {
+      ({
+        LANDING_AUDIT_CONTEXT, COMPLEX_TASK_AUDIT_CONTEXT, THROW_AUDIT_CONTEXT,
+        BREATHING_AUDIT_CONTEXT, POSITION_HOLD_AUDIT_CONTEXT, ELBOW_HAND_AUDIT_CONTEXT,
+        SHOULDER_AUDIT_CONTEXT, HIP_AUDIT_CONTEXT, LOWER_LEG_AUDIT_CONTEXT,
+        LOCOMOTION_AUDIT_CONTEXT, BALANCE_AUDIT_CONTEXT, MOVEMENT_AUDIT_CONTEXT, TRUNK_AUDIT_CONTEXT,
+        UNIFIED_ART, MOVEMENT_ATLAS, SUPPLEMENT_ART,
+        CREATOR_ART, MOBILITY_ART,
+        reviewLibraryCollection, isUnverifiedIllustration,
+      } = data);
+      tvRec = TV.makeResolver(TEX_META, new Set(TEX_ALL_ORIGINAL.map((x) => x.id)), LOCOMOTION_AUDIT_CONTEXT, LOWER_LEG_AUDIT_CONTEXT, HIP_AUDIT_CONTEXT, SHOULDER_AUDIT_CONTEXT, ELBOW_HAND_AUDIT_CONTEXT, POSITION_HOLD_AUDIT_CONTEXT, BREATHING_AUDIT_CONTEXT, THROW_AUDIT_CONTEXT, COMPLEX_TASK_AUDIT_CONTEXT, LANDING_AUDIT_CONTEXT);
+    }).catch((error) => {
+      trainingDataRequest = null;
+      throw error;
+    });
+  }
+  return trainingDataRequest;
+}
 const tvOf = (ex) => (ex && ex.id ? tvRec(ex) : null);
 // Runtime-only locomotion capabilities. Never serialize them into the document.
 function tvLocoPolicy(row, block) {
@@ -8771,7 +8806,14 @@ const personalCalendar = createGoogleCalendar({role:"client",L,todayISO,BRAND,
   verifyAccount:()=>clientAccount.verify()});
 const {SetSection,SetSwitch,SetChoice,SetSub,SetText,SetHint,SetHow,SetAction}=createSettingsUI({useT,L});
 const {CalAuto,CalSettings}=createCalendarUI({useT,useStore,L,getLang:()=>LANG,fmtCZ,engine:personalCalendar,SetSection,SetSwitch,SetChoice,PersonalSettingsSections});
-const PageHabit = createPracticePage({useT,L,PageTitle,practiceArtKey:"praxe-client",TmIcPraxe,TmPasPrahu,DayView,PraxeOverview,CenterSheet,pProse,SourceMorning:()=> <MorningSpells items={ANTI_DOOM_SPELLS} L={L}/>});
+function ClientPracticeTitle(props: React.ComponentProps<typeof PageTitle>) {
+  const st = useStore();
+  return <>
+    <PageTitle {...props} />
+    {st.openTraining && <ClientTrainingNext onOpen={st.openTraining} />}
+  </>;
+}
+const PageHabit = createPracticePage({useT,L,PageTitle:ClientPracticeTitle,practiceArtKey:"praxe-client",TmIcPraxe,TmPasPrahu,DayView,PraxeOverview,CenterSheet,pProse,SourceMorning:()=> <MorningSpells items={ANTI_DOOM_SPELLS} L={L}/>});
 
 // ---- KOMPAS · sdílená orientace ------------------------------------------
 // Týž soubor jako v osobní aplikaci (src/shared/ui/compass.jsx). Klientský
@@ -11991,7 +12033,23 @@ const { TvPlanOverview: TvClientPlanOverview, TvGuide: TvClientGuidedSession } =
   blockName: (block, st) => tvName(tvClientRec(st, block.exId)) || TL(block.name),
 });
 
-function TvClientRunner({ sessionId, onClose, onOpenEx }) {
+type WorkoutReply = { message: string, updatedAt: number };
+function ClientCoachReply({ reply, compact = false }: { reply?: WorkoutReply, compact?: boolean }) {
+  const { t } = useT();
+  if (!reply) return null;
+  const date = new Date(reply.updatedAt).toLocaleDateString(tvCz() ? "cs-CZ" : "en-GB");
+  return <span style={{ display: "block", background: hexA(t.sage, 0.1), borderLeft: `3px solid ${t.sage}`, borderRadius: 6,
+    marginTop: compact ? 9 : 0, padding: compact ? "7px 10px" : "14px 16px", fontFamily: FONT_BODY, textAlign: "left" }}>
+    <span style={{ display: "block", fontSize: compact ? 12 : 13, fontWeight: 600, color: t.heading }}>
+      {L("Vzkaz od trenéra", "Message from your coach")} · {date}
+    </span>
+    <span style={{ color: t.text, marginTop: 4, fontSize: compact ? 14 : 16, lineHeight: 1.55, overflowWrap: "anywhere",
+      ...(compact ? { display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }
+        : { display: "block", whiteSpace: "pre-wrap" }) }}>{reply.message}</span>
+  </span>;
+}
+
+function TvClientRunner({ sessionId, onClose, onOpenEx, reply }: { sessionId: string, onClose: () => void, onOpenEx: (id: string) => void, reply?: WorkoutReply }) {
   const { t } = useT();
   const st = useStore();
   const ses = st.tvSessionOf(sessionId);
@@ -12009,6 +12067,7 @@ function TvClientRunner({ sessionId, onClose, onOpenEx }) {
   if (!ses) return null;
   const counts = TV.countSets(ses);
   const noSets = counts.completed === 0 && ses.state !== "done";
+  const assigned = done && isCoachAssignedSession(ses, st.tvDelivered());
   const patch = (fn) => st.tvEditSession(sessionId, fn);
   const finish = () => {
     st.tvEditSession(sessionId, (x) => TV.finishSession({...x,blocks:x.blocks.map(b=>({...b,techniqueFlagged:technique.includes(b.id)}))}, { effort: eff, note, painJoints: pain ? ["reported"] : [], now: ses.state === "done" && ses.endedAt ? ses.endedAt : Date.now() }));
@@ -12044,6 +12103,7 @@ function TvClientRunner({ sessionId, onClose, onOpenEx }) {
         {done ? (
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <div style={{ fontFamily: FONT_DISPLAY, fontSize: 28, color: t.heading }}>{L("Shrnutí tréninku", "Workout summary")}</div>
+            {reply && <ClientCoachReply reply={reply} />}
             <button onClick={() => setView("list")} style={{ ...tvQuiet(t), alignSelf: "flex-start" }}>{L("Zpět k sériím", "Back to sets")}</button>
             <div style={{ fontFamily: FONT_BODY, fontSize: 14, color: t.textSec }}>
               {counts.completed} {L("sérií zapsáno", "sets written down")} · {counts.skipped} {L("vynecháno", "skipped")}
@@ -12055,13 +12115,21 @@ function TvClientRunner({ sessionId, onClose, onOpenEx }) {
             <label style={{fontFamily:FONT_BODY,color:t.textSec}}><input type="checkbox" checked={pain} onChange={e=>{const value=e.target.checked;setPain(value);patch(s=>({...s,painJoints:value?["reported"]:[]}));}}/>{L("Při cvičení se objevila bolest", "I experienced pain while exercising")}</label>
             {pain?<p>{L("Bolestivý cvik neopakuj. Do poznámky napiš, kde a při čem se bolest objevila, a domluv úpravu s trenérem.", "Do not repeat the painful exercise. Note where and when it occurred and agree on an adjustment with your coach.")}</p>:null}
             <details><summary>{L("Technika k probrání", "Technique to discuss")}</summary>{ses.blocks.map(b=><label key={b.id} style={{display:"block",padding:"7px 0"}}><input type="checkbox" checked={technique.includes(b.id)} onChange={()=>{const next=technique.includes(b.id)?technique.filter(id=>id!==b.id):[...technique,b.id];setTechnique(next);patch(s=>({...s,blocks:s.blocks.map(x=>({...x,techniqueFlagged:next.includes(x.id)}))}));}}/>{tvName(tvClientRec(st, b.exId)) || TL(b.name)}</label>)}</details>
-            <textarea value={note} onChange={(e) => {const value=e.target.value;setNote(value);patch(s=>({...s,note:value}));}} rows={2} aria-label={L("Moje soukromá poznámka", "My private note")} placeholder={L("Moje soukromá poznámka", "My private note")}
-              style={{ width: "100%", background: "transparent", border: `1px solid ${t.borderSoft}`, borderRadius: 10, padding: 10, color: t.textSec, fontFamily: FONT_BODY, fontSize: 14 }} />
-            {st.coll.share?.training && isCoachAssignedSession(ses, st.tvDelivered()) && <label style={{ display: "grid", gap: 5, color: t.textSec, fontFamily: FONT_BODY, fontSize: 14 }}>
+            <label style={{ display: "grid", gap: 5, color: t.textSec, fontFamily: FONT_BODY, fontSize: 14 }}>
+              {L("Moje soukromá poznámka", "My private note")}
+              <textarea value={note} onChange={(e) => {const value=e.target.value;setNote(value);patch(s=>({...s,note:value}));}} rows={2} aria-label={L("Moje soukromá poznámka", "My private note")}
+                style={{ width: "100%", boxSizing: "border-box", background: "transparent", border: `1px solid ${t.borderSoft}`, borderRadius: 10, padding: 10, color: t.textSec, fontFamily: FONT_BODY, fontSize: 16 }} />
+            </label>
+            {assigned && st.coll.share?.training && <label style={{ display: "grid", gap: 5, color: t.textSec, fontFamily: FONT_BODY, fontSize: 14 }}>
               {L("Vzkaz trenérovi", "Message to your coach")}
               <textarea value={ses.coachMessage || ""} onChange={e => { const coachMessage = e.target.value; patch(s => ({ ...s, coachMessage })); }} rows={2}
-                style={{ width: "100%", background: "transparent", border: `1px solid ${t.borderSoft}`, borderRadius: 10, padding: 10, color: t.text, font: "inherit" }} />
+                aria-label={L("Vzkaz trenérovi", "Message to your coach")}
+                style={{ width: "100%", boxSizing: "border-box", background: "transparent", border: `1px solid ${t.borderSoft}`, borderRadius: 10, padding: 10, color: t.text, fontFamily: FONT_BODY, fontSize: 16 }} />
+              <span style={{color:t.textMuted,fontSize:13}}>{L("Vzkaz patří ke sdílenému výsledku tréninku.", "This message is part of the shared workout result.")}</span>
             </label>}
+            {assigned && !st.coll.share?.training && <span style={{color:t.textMuted,fontFamily:FONT_BODY,fontSize:13,lineHeight:1.55}}>
+              {L("Vzkazy jsou vypnuté. Sdílení tréninku najdeš v Nastavení pod „Sdílení s trenérem“.", "Messages are off. Find Training in Settings under Sharing with your coach.")}
+            </span>}
             <button onClick={finish} className="tm-cta" style={{ background: t.accent, color: t.onAccent, border: "none", borderRadius: 12, padding: "14px 22px", cursor: "pointer", fontFamily: FONT_BODY, fontSize: 16, minHeight: 50 }}>
               {noSets ? L("Dokončit bez zapsaných sérií", "Finish without logged sets") : L("Hotovo", "Done")}
             </button>
@@ -12084,17 +12152,76 @@ function TvClientRunner({ sessionId, onClose, onOpenEx }) {
     </div>, document.body);
 }
 
+// Practice offers a shortcut. Only the Training room can open an existing
+// session or change its schedule. Neither view starts a session automatically.
+type TrainingNextProps =
+  | { onOpen: () => void, onPlan?: never, onRun?: never, onProgress?: never }
+  | { onOpen?: never, onPlan: () => void, onRun: (id: string) => void, onProgress: () => void };
+function ClientTrainingNext({ onOpen, onPlan, onRun, onProgress }: TrainingNextProps) {
+  const { t } = useT();
+  const st = useStore();
+  const delivery = st.tvDelivered(), schedule = st.tvSched(), sessions = st.tvSessions();
+  const today = todayISO();
+  const { kind, row } = React.useMemo(
+    () => clientTrainingFocus({ delivery, schedule, sessions, today }),
+    [delivery, schedule, sessions, today],
+  );
+  const ink = t.accentInk || t.accent;
+  const text: React.CSSProperties = { fontFamily: FONT_BODY, color: t.textSec, fontSize: 14, lineHeight: 1.5, overflowWrap: "anywhere" };
+  if (!row) {
+    if (onOpen) return null;
+    if (kind === "complete") return <div style={text}>
+      <p>{L("Všechny tréninky z plánu máš hotové.", "You've completed all your planned workouts.")}</p>
+      <button style={{...tvQuiet(t),minHeight:44}} onClick={onProgress}>{L("Můj pokrok", "My progress")}</button>
+    </div>;
+    return <div style={{ ...text, textAlign: "center", paddingBlock: 12 }}>
+      <EmptyRoomArt room="trenink" size={104} color={t.sand} />
+      <p>{kind === "unavailable"
+        ? L("Zadání tréninku chybí. Zkus obnovit plán.", "The workout details are missing. Try refreshing your plan.")
+        : L("Až ti trenér pošle plán, objeví se tu automaticky.", "Your plan will appear here automatically when your coach sends it.")}</p>
+    </div>;
+  }
+  const title = L(row.record?.cz, row.record?.en) || L(row.template?.cz, row.template?.en) || row.template?.cz || row.template?.en || L("Trénink", "Workout");
+  const when = row.date ? new Date(row.date + "T12:00:00").toLocaleDateString(L("cs-CZ", "en-GB"), { day: "numeric", month: "short" }) : "";
+  const label = kind === "resume" ? L("Rozpracovaný trénink", "Workout in progress")
+    : kind === "today" ? L("Dnešní trénink", "Today's workout")
+    : kind === "next" ? L("Další trénink", "Next workout") + " · " + when
+    : kind === "reschedule" ? L("Trénink po termínu", "Past workout date") + " · " + when
+    : L("Plán od trenéra", "Plan from your coach");
+  if (onOpen) return <button type="button" data-training-shortcut="" onClick={onOpen} style={{
+    ...text, display: "flex", width: "100%", alignItems: "center", gap: 12, marginBottom: 8,
+    textAlign: "left", background: "transparent", border: 0, borderBottom: `1px solid ${t.borderSoft}`,
+    color: ink, padding: "8px 0 12px", cursor: "pointer", minHeight: 48,
+  }}>
+    <span style={{ flex: 1, minWidth: 0 }}>
+      <span style={{display:"block",fontSize:13}}>{label}</span>
+      <span style={{display:"block",color:t.heading,whiteSpace:"nowrap",textOverflow:"ellipsis",overflow:"hidden"}}>{title}</span>
+    </span>
+    <FamilyIcon id="forward" size={16}/>
+  </button>;
+  return <div data-training-next={kind} style={text}>
+    <div style={{color:ink,fontSize:13}}>{label}</div>
+    <div style={{fontFamily:FONT_DISPLAY,fontSize:21,color:t.heading,marginBottom:8}}>{title}</div>
+    <button type="button" style={{...tvQuiet(t),minHeight:44}} onClick={kind === "resume" ? () => onRun(row.record.id) : onPlan}>
+      {kind === "resume" ? L("Pokračovat", "Resume")
+        : kind === "schedule" ? L("Vybrat termíny", "Choose dates")
+        : kind === "reschedule" ? L("Upravit rozvrh", "Change schedule")
+        : L("Můj plán", "My plan")}
+    </button>
+  </div>;
+}
+
 // ---- plán od trenéra · jen ke čtení ----------------------------------------
 // Klient tu nemůže změnit ani jeden předepsaný údaj. Jediné, co je jeho, je
 // datum: kdy to udělá. Proto se termín ukládá vedle plánu, ne do něj.
-function TvClientPlan({ onRun }) {
+function TvClientPlan({ onRun, renderAnswer }: { onRun: (id: string) => void, renderAnswer?: (plan: { id: string }) => React.ReactNode }) {
   const { t } = useT();
   const st = useStore();
   const del = st.tvDelivered();
   const sched = st.tvSched();
   const sessions = st.tvSessions();
   const plans = (del && del.plans) || [];
-  const [open, setOpen] = useState(null);
+  const [open, setOpen] = useState<{ planId: string, slotId: string } | null>(null);
   const [weekOpen, setWeekOpen] = useState({}); // týdny plánu · otevřený je ten, kde právě jsi
   const [detailEx, setDetailEx] = useState(null);
   const [preview, setPreview] = useState(null);
@@ -12113,7 +12240,7 @@ function TvClientPlan({ onRun }) {
   }
 
   const dateOf = (p, s) => recordFor(p, s)?.date || (((sched[p.id] || {})[s.id]) ?? s.date ?? "");
-  const recordFor = (p, s) => sessions.find((x) => x.planId === p.id && x.planSessionId === s.id) || null;
+  const recordFor = (p, s) => recordForPlanSession(sessions, p, s) || null;
 
   const calendar = {plans, sessions, schedule: sched};
   const propose = (planId, replace) => {
@@ -12139,6 +12266,9 @@ function TvClientPlan({ onRun }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div style={{fontFamily:FONT_BODY,fontSize:14,lineHeight:1.55,color:t.textSec}}>
+        {L("Plán se přidal automaticky. Klepnutím na název tréninku zobrazíš cviky.", "Your plan was added automatically. Tap a workout name to see the exercises.")}
+      </div>
       {plans.map((p) => {
         const ss = p.sessions || [];
         const done = ss.filter((s) => { const r = recordFor(p, s); return r && r.state === "done"; }).length;
@@ -12150,6 +12280,7 @@ function TvClientPlan({ onRun }) {
               <div style={{ flex: 1 }}><ProgressBar value={ss.length ? done / ss.length : 0} /></div>
               <span style={{ fontFamily: FONT_TAG, fontSize: 11, color: t.textMuted }}>{done}/{ss.length}</span>
             </div>
+            {renderAnswer?.(p)}
             {ss.some(s => !recordFor(p, s)) && <div style={{ marginTop: 10, display: "flex", flexWrap: "wrap", gap: 8 }}>
               {ss.some(s => !recordFor(p, s) && !dateOf(p, s)) && <button data-tv-autoschedule onClick={() => propose(p.id, false)} style={tvQuiet(t)}>{L("Doplnit chybějící termíny", "Fill missing dates")}</button>}
               {ss.some(s => !recordFor(p, s) && dateOf(p, s)) && <button onClick={() => propose(p.id, true)} style={tvQuiet(t)}>{L("Přeplánovat od dneška", "Reschedule from today")}</button>}
@@ -12189,22 +12320,24 @@ function TvClientPlan({ onRun }) {
                 const tpl = st.tvTemplateOf(s.templateId);
                 const rec = recordFor(p, s);
                 const isDone = rec && rec.state === "done";
+                const expanded = open?.planId === p.id && open?.slotId === s.id;
                 const d = dateOf(p, s);
                 return (
                   <React.Fragment key={s.id}>
                   {head}
                   <div style={{ display: "grid", gridTemplateColumns: "26px minmax(0,1fr) auto", gap: 8, alignItems: "center", padding: "8px 2px", borderTop: `1px solid ${t.borderSoft}` }}>
                     <span style={{ fontFamily: FONT_TAG, fontSize: 10.5, color: t.textMuted }}>{s.w || i + 1}</span>
-                    <button onClick={() => setOpen(open === s.id ? null : s.id)} style={{ background: "transparent", border: "none", padding: 0, cursor: "pointer", textAlign: "left", color: isDone ? t.textMuted : t.heading, fontFamily: FONT_BODY, fontSize: 14.5, gridColumn:"2 / -1", textDecoration: isDone ? "line-through" : "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {tpl ? L(tpl.cz, tpl.en) : L("Trénink", "Workout")}
+                    <button disabled={!tpl} aria-expanded={expanded} onClick={() => setOpen(expanded ? null : {planId:p.id,slotId:s.id})} style={{ display:"flex", gap:8, alignItems:"center", minHeight:44, background: "transparent", border: "none", padding: 0, cursor: "pointer", textAlign: "left", color: isDone ? t.textMuted : t.heading, fontFamily: FONT_BODY, fontSize: 14.5, gridColumn:"2 / -1", textDecoration: isDone ? "line-through" : "none" }}>
+                      <span style={{flex:1,minWidth:0,overflowWrap:"anywhere"}}>{tpl ? L(tpl.cz, tpl.en) || tpl.cz || tpl.en : L("Zadání chybí. Obnov plán.", "Workout unavailable. Refresh your plan.")}</span>
+                      {tpl && <span aria-hidden="true" style={{display:"inline-flex",transform:expanded?"rotate(90deg)":"none"}}><FamilyIcon id="forward" size={14}/></span>}
                     </button>
                     <DateField type="date" value={d} disabled={!!rec} onChange={(e) => {if(!rec)st.tvSetSched(p.id, s.id, e.target.value);}}
                       aria-label={rec?L("Datum zaznamenaného tréninku", "Recorded workout date"):L("Kdy to uděláš", "When you will do it")}
-                      style={{ gridColumn:2,width:"100%",minWidth:0,boxSizing:"border-box", background: "transparent", border: `1px solid ${t.borderSoft}`, borderRadius: 7, padding: "6px", color: t.textSec, fontFamily: FONT_BODY, fontSize: 12.5, minHeight: 36 }} />
-                    <button onClick={() => start(p, s)} style={{ background: isDone ? "transparent" : t.accent, color: isDone ? t.textSec : t.onAccent, border: isDone ? `1px solid ${t.borderSoft}` : "none", borderRadius: 10, padding: "8px 14px", cursor: "pointer", fontFamily: FONT_BODY, fontSize: 13, minHeight: 38 }}>
-                      {isDone ? L("Otevřít", "Open") : L("Začít", "Begin")}
+                      style={{ gridColumn:2,width:"100%",minWidth:0,boxSizing:"border-box", background: "transparent", border: `1px solid ${t.borderSoft}`, borderRadius: 7, padding: "6px", color: t.textSec, fontFamily: FONT_BODY, fontSize: 12.5, minHeight: 44 }} />
+                    <button disabled={!rec&&!tpl} onClick={() => start(p, s)} style={{ background: isDone ? "transparent" : t.accent, color: isDone ? t.textSec : t.onAccent, border: isDone ? `1px solid ${t.borderSoft}` : "none", borderRadius: 10, padding: "8px 14px", cursor: "pointer", fontFamily: FONT_BODY, fontSize: 13, minHeight: 44 }}>
+                      {isDone ? L("Otevřít", "Open") : rec ? L("Pokračovat", "Resume") : L("Začít", "Begin")}
                     </button>
-                    {open === s.id && tpl ? (
+                    {expanded && tpl ? (
                       <div style={{ gridColumn: "1 / -1", padding: "6px 0 10px" }}>
                         {TL(tpl.intro) && <div style={{fontFamily:FONT_BODY,fontSize:13,color:t.textSec,marginBottom:12}}><TrainingSourceText text={TL(tpl.intro)} color={t.accentInk || t.accent}/></div>}
                         {(tpl.blocks || []).map((b) => {
@@ -12232,7 +12365,7 @@ function TvClientPlan({ onRun }) {
 }
 
 // ---- vlastní historie · jen tvoje ------------------------------------------
-function TvClientHistory({ onRun }) {
+function TvClientHistory({ onRun, replies }: { onRun: (id: string) => void, replies: ReadonlyMap<string, WorkoutReply> }) {
   const { t } = useT();
   const st = useStore();
   const sessions = st.tvSessions().filter((x) => x.state === "done").sort((a, b) => (b.endedAt || 0) - (a.endedAt || 0));
@@ -12291,6 +12424,7 @@ function TvClientHistory({ onRun }) {
               <span style={{ display: "block", fontFamily: FONT_TAG, fontSize: 10.5, letterSpacing: "0.08em", color: t.textMuted, marginTop: 3 }}>
                 {tmPocet(c.completed, "série", "série", "sérií", "set", "sets")}{s.effort ? " · " + s.effort + " %" : ""}
               </span>
+              {replies.has(s.id) && <ClientCoachReply reply={replies.get(s.id)} compact />}
             </button>
           );
         })}
@@ -12301,10 +12435,50 @@ function TvClientHistory({ onRun }) {
   );
 }
 
+function TrainingEntry() {
+  const { t } = useT();
+  const [status, setStatus] = useState(tvRec ? "ready" : "loading");
+  React.useEffect(() => {
+    if (status !== "loading") return;
+    let active = true;
+    loadTrainingData().then(
+      () => { if (active) setStatus("ready"); },
+      () => { if (active) setStatus("error"); },
+    );
+    return () => { active = false; };
+  }, [status]);
+  if (status === "ready") return <PageTrenink />;
+  return <div style={{ fontFamily: FONT_BODY, color: t.textSec, paddingBlock: 24 }}>
+    {status === "loading" ? <p role="status">{L("Načítám trénink…", "Loading training…")}</p> : <>
+      <p role="alert">{L("Trénink se nepodařilo načíst.", "Training could not be loaded.")}</p>
+      <button type="button" onClick={() => setStatus("loading")} style={{ ...tmButton(t), minHeight: 44 }}>{L("Zkusit znovu", "Try again")}</button>
+    </>}
+  </div>;
+}
+
 // ---- Trénink · čtyři věci, ne devět -----------------------------------------
 // Dnes je to, co máš udělat. Plán je, co ti trenér poslal. Záznam je, co jsi
 // opravdu udělal. Knihovna je slovník. Nic víc tu klient nepotřebuje — a co
 // tu není, nemůže si omylem rozbít.
+type FeedbackResponse = { feedback: unknown[], error?: never } | { error: true, feedback?: never };
+function useClientTrainingFeedback(st: { trainingFeedbackOwner: string | null, coll: unknown }, sessions: unknown[], delivery?: { plans?: unknown[] } | null) {
+  const [state, setState] = useState<(FeedbackResponse & { owner: string, revision: unknown }) | null>(null);
+  const owner = st.trainingFeedbackOwner && delivery?.plans?.length && sessions.some(completedAssignment)
+    ? st.trainingFeedbackOwner : null;
+  const revision = TV.trainingOf(st.coll)?.deliveredRevision;
+  React.useEffect(() => {
+    if (!owner) { setState(null); return; }
+    return watchTrainingFeedback({
+      owner, account: clientAccount, storedOwner: ownerLoad, request: clientFetch,
+      publish: (value: FeedbackResponse | null) => setState(value && { ...value, owner, revision }),
+    });
+  }, [owner, revision]);
+  const active = owner && state && state.owner === owner && state.revision === revision &&
+    clientAccount.isCurrent(owner) && ownerLoad() === owner ? state : null;
+  const index = React.useMemo(() => feedbackForWorkouts(active?.feedback, sessions, delivery), [active, sessions, delivery]);
+  return { ...index, error: active?.error };
+}
+
 function PageTrenink() {
   const { t } = useT();
   const st = useStore();
@@ -12315,7 +12489,7 @@ function PageTrenink() {
   React.useEffect(()=>{const fn=e=>setPlanStatus(e.detail);window.addEventListener("tm-plan-status",fn);window.dispatchEvent(new Event("tm-plan-refresh"));return ()=>window.removeEventListener("tm-plan-status",fn);},[]);
   const [run, setRun] = useState(null);
   const [clock, setClock] = useState(null);
-  const [openEx, setOpenEx] = useState(null);
+  const [openEx, setOpenEx] = useState<string | null>(null);
   const [newExercise, setNewExercise] = useState(false);
   const customPermission = useCustomExercisePermission(true, { request: clientFetch, captureScope: tmMediaScope });
   useClientCustomExercises();
@@ -12325,45 +12499,25 @@ function PageTrenink() {
   const del = st.tvDelivered();
   const sched = st.tvSched();
   const sessions = st.tvSessions();
+  const { byId: replies, latest, error: feedbackError } = useClientTrainingFeedback(st, sessions, del);
 
   // ---- knihovna · filtry ----
   const exerciseView = st.pageMetaOf("trenink").exerciseView === "grid" ? "grid" : "list";
   const setExerciseView = view => st.setPageMeta("trenink", { exerciseView: view });
   const [exerciseFilters, setExerciseFilters] = useState(createExerciseFilters);
   const [exerciseSort, setExerciseSort] = useState("recommended");
-  const exerciseIndex = React.useMemo(() => buildExerciseIndex(exs, {
+  const showExercises = tab === "knihovna";
+  const exerciseIndex = React.useMemo(() => !showExercises ? null : buildExerciseIndex(exs, {
     metaOf: tMetaOf, nameOf: tExName, searchTextOf: tExSearchText, levelOf: tLvlOf,
     statusOf: tStatusOf, tierOf: tTierOf, musclesOf: resolveMuscleMap, landingOrderOf:(row,meta)=>TV.landingLibraryOrderFor(row,meta,LANDING_AUDIT_CONTEXT), complexTaskOrderOf:(row,meta)=>TV.complexTaskLibraryOrderFor(row,meta,COMPLEX_TASK_AUDIT_CONTEXT), throwOrderOf:(row,meta)=>TV.throwLibraryOrderFor(row,meta,THROW_AUDIT_CONTEXT), breathingOrderOf:(row,meta)=>TV.breathingLibraryOrderFor(row,meta,BREATHING_AUDIT_CONTEXT), positionHoldOrderOf:(row,meta)=>TV.positionHoldLibraryOrderFor(row,meta,POSITION_HOLD_AUDIT_CONTEXT), elbowHandOrderOf:(row,meta)=>TV.elbowHandLibraryOrderFor(row,meta,ELBOW_HAND_AUDIT_CONTEXT), shoulderOrderOf:(row,meta)=>TV.shoulderLibraryOrderFor(row,meta,SHOULDER_AUDIT_CONTEXT), taxonomyOf:exerciseTaxonomy,
-  }), [exs, LANG]);
-  const { rows: sorted, hiddenCount } = selectExerciseLibrary(exerciseIndex, exerciseFilters, {
+  }), [showExercises, exs, LANG]);
+  const { rows: sorted, hiddenCount } = !exerciseIndex ? { rows: [], hiddenCount: 0 } : selectExerciseLibrary(exerciseIndex, exerciseFilters, {
     sort: exerciseSort, recentIds: TV.recentOf(st.coll), locale: LANG,
   });
   const EX_PAGE = 24;
   const [exShown, setExShown] = useState(EX_PAGE);
   React.useEffect(() => { setExShown(EX_PAGE); }, [exerciseFilters, exerciseSort]);
 
-  // ---- dnes ----
-  const today = todayISO();
-  const dateOf = (p, s) => ((sched[p.id] || {})[s.id]) || s.date || "";
-  const recordFor = (p, s) => sessions.find((x) => x.planId === p.id && x.planSessionId === s.id) || null;
-  const todays = [];
-  for (const p of (del && del.plans) || []) {
-    for (const s of p.sessions || []) {
-      if (dateOf(p, s) !== today) continue;
-      const rec = recordFor(p, s);
-      if (rec && rec.state === "done") continue;
-      const tpl = st.tvTemplateOf(s.templateId);
-      if (!tpl) continue;
-      todays.push({ p, s, tpl, rec });
-    }
-  }
-  const doneToday = sessions.filter((x) => x.date === today && x.state === "done").length;
-  const begin = (h) => {
-    if (h.rec) { onRunSession(h.rec.id); return; }
-    const ses = TV.startSession(h.tpl, { date: today, plan: h.p, planSession: h.s });
-    st.tvPutSession(ses);
-    onRunSession(ses.id);
-  };
   const onRunSession = (id) => setRun(id);
 
   const tabs = [
@@ -12396,11 +12550,44 @@ function PageTrenink() {
         <span style={{marginLeft:"auto"}}><TChip label={L("Knihovna", "Library")} active={tab === "knihovna"} onClick={()=>setTab("knihovna")} /></span>
       </div>
       <div role="status" style={{fontFamily:FONT_BODY,fontSize:12,color:t.textMuted,marginBottom:12,lineHeight:1.5}}>{planStatus.state==="error"?L("Aktualizaci se nepodařilo ověřit. Poslední uložený plán zůstává dostupný.", "Could not check updates. The last saved plan remains available."):planStatus.state==="loading"?L("Ověřuji plán…", "Checking plan…"):planStatus.at?L("Plán ověřen", "Plan checked")+" · "+new Date(planStatus.at).toLocaleTimeString():""}</div>
+      {(tab === "dnes" || tab === "zaznam") && feedbackError && (
+        <div role="status" style={{ fontFamily: FONT_BODY, color: t.textSec, fontSize: 14, marginBottom: 12, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          {L("Vzkazy od trenéra se nepodařilo načíst.", "Could not load messages from your coach.")}
+          <button type="button" style={{ ...tvQuiet(t), minHeight: 44 }} onClick={() => window.dispatchEvent(new Event("tm-plan-refresh"))}>
+            {L("Zkusit znovu", "Try again")}
+          </button>
+        </div>
+      )}
+      {tab === "dnes" && latest && (
+        <button type="button" data-tm-surface="row" onClick={() => onRunSession(latest.session.id)}
+          style={{ ...tvQuiet(t), display: "flex", flexWrap: "wrap", textAlign: "left", alignItems: "center", gap: "4px 12px",
+            width: "100%", minHeight: 52, padding: "10px 14px", marginBottom: 14, background: hexA(t.sage, 0.1) }}>
+          <span style={{ minWidth: 0, flex: "1 1 200px", overflowWrap: "anywhere" }}>
+            <strong style={{ display: "block", color: t.heading, fontSize: 15 }}>{L("Poslední vzkaz od trenéra", "Latest message from your coach")}</strong>
+            {L(latest.session.cz, latest.session.en) || L("Trénink", "Workout")} · {new Date(latest.session.endedAt).toLocaleDateString(tvCz() ? "cs-CZ" : "en-GB")}
+          </span>
+          <span style={{ color: t.accentInk || t.accent }}>{L("Otevřít shrnutí", "Open summary")}</span>
+        </button>
+      )}
       {(tab === "plan" || tab === "zaznam") && <TrainingGoals t={t} plans={del?.plans || []} sessions={sessions} />}
-      {tab === "dnes" && <ClientTrainingCalendar t={t} lang={LANG} resetKey={daysResetKey} plans={del?.plans||[]} templates={del?.templates||[]} schedule={sched} sessions={sessions} onPlan={()=>setTab("plan")} onRun={onRunSession} onStart={row=>{const next=TV.startSession(row.template,{date:row.date||todayISO(),plan:row.plan,planSession:row.planned});st.tvPutSession(next);onRunSession(next.id);}}/>}
+      {tab === "dnes" && <ClientTrainingCalendar t={t} lang={LANG} resetKey={daysResetKey}
+        plans={del?.plans||[]} templates={del?.templates||[]} schedule={sched} sessions={sessions}
+        emptyToday={<ClientTrainingNext onPlan={()=>setTab("plan")} onRun={onRunSession} onProgress={()=>setTab("zaznam")} />}
+        onPlan={()=>setTab("plan")} onRun={onRunSession}
+        onStart={row=>{const next=TV.startSession(row.template,{date:row.date||todayISO(),plan:row.plan,planSession:row.planned});st.tvPutSession(next);onRunSession(next.id);}}/>}
 
-      {tab === "plan" && <TvClientPlan onRun={onRunSession} />}
-      {tab === "zaznam" && <TvClientHistory onRun={onRunSession} />}
+      {tab === "plan" && (del?.plans?.length
+        ? <ClientPlanResponses owner={st.planAnswerOwner} revision={TV.trainingOf(st.coll)?.deliveredRevision}
+            request={clientFetch} account={clientAccount} storedOwner={ownerLoad} t={t}>
+            {(renderAnswer: (plan: { id: string }) => React.ReactNode) => <TvClientPlan onRun={onRunSession} renderAnswer={renderAnswer} />}
+          </ClientPlanResponses>
+        : <TvClientPlan onRun={onRunSession} />)}
+      {tab === "zaznam" && <TvClientHistory onRun={onRunSession} replies={replies} />}
+      {tab === "dnes" && st.openBooking && <div style={{maxWidth:760,margin:"4px auto"}}>
+        <button type="button" onClick={st.openBooking} style={{...tvQuiet(t),display:"inline-flex",gap:8,alignItems:"center",minHeight:44}}>
+          <TmIcTerminy size={18}/>{L("Termíny s trenérem", "Sessions with your coach")}
+        </button>
+      </div>}
       {tab === "casovac" && <TmHome onRun={setClock} />}
 
       {tab === "knihovna" && (
@@ -12438,7 +12625,7 @@ function PageTrenink() {
       )}
 
       {newExercise && <CustomExerciseEditor client onClose={() => setNewExercise(false)} onCreated={setOpenEx}/>}
-      {run && <TvClientRunner sessionId={run} onClose={() => setRun(null)} onOpenEx={setOpenEx} />}
+      {run && <TvClientRunner sessionId={run} onClose={() => setRun(null)} onOpenEx={setOpenEx} reply={replies.get(run)} />}
       {clock && <TmStage program={clock.program} name={clock.name} mode={clock.mode} onClose={() => setClock(null)} />}
       {openEx && (run ? <TvClientExerciseDetail exId={openEx} onClose={() => setOpenEx(null)} /> : <TExDetail exId={openEx} onClose={() => setOpenEx(null)} onOpen={(id) => setOpenEx(id)} />)}
     </>
@@ -12973,6 +13160,7 @@ function PageTerminy() {
   const [otevreny, setOtevreny] = useState(null);
   const [obnov, setObnov] = useState(0);
   const [creditHistoryOpen, setCreditHistoryOpen] = useState(false);
+  const [changedBooking, setChangedBooking] = useState<{ code: string } | null>(null);
   useGuideAction("terminy",()=>{setRezervuji(false);setOtevreny(null);});
   const ctx = useBkc("/booking/context", [obnov]);
   // A member may have training access before a booking account is linked.
@@ -12991,6 +13179,10 @@ function PageTerminy() {
       <PageTitle guide="terminy.bookings" pageKey="terminy" icon={<span style={{ color: t.sand, display: "inline-flex" }}><TmIcTerminy size={38} /></span>} kicker={L("Kdy se vidíme.", "When we meet.")}>{L("Termíny", "Sessions")}</PageTitle>
 
       {ctx.loading && !ctx.data && <p style={{ fontFamily: FONT_BODY, fontSize: 14, color: t.textMuted, fontStyle: "italic" }}>{L("Načítám…", "Loading…")}</p>}
+      {changedBooking && <div role="status" style={{ fontFamily: FONT_BODY, color: t.textSec, paddingBlock: 10 }}>
+        {L("Termín se mezitím změnil. Zkontroluj prosím nový čas a stav rezervace.", "The booking changed. Check its current time and status.")}
+        <button type="button" onClick={() => setChangedBooking(null)} style={{ ...bkcBtn(t), marginInlineStart: 8 }}>{L("Rozumím", "Got it")}</button>
+      </div>}
       {ctx.err && <BkcHlaska e={ctx.err} onRetry={znovu} />}
       {accountReady && moje.err && <BkcHlaska e={moje.err} onRetry={znovu} />}
 
@@ -13060,7 +13252,7 @@ function PageTerminy() {
         </div>
       )}
 
-      {accountReady && otevreny && <BkcDetail b={otevreny} canReschedule={c.reason !== "INACTIVE_CLIENT"} onClose={() => setOtevreny(null)} onChanged={() => { setOtevreny(null); znovu(); }} />}
+      {accountReady && otevreny && <BkcDetail b={otevreny} canReschedule={c.reason !== "INACTIVE_CLIENT"} onClose={() => setOtevreny(null)} onChanged={(conflict?: { code: string }) => { setChangedBooking(conflict?.code === "BOOKING_CHANGED" ? conflict : null); setOtevreny(null); znovu(); }} />}
     </>
   );
 }
@@ -13086,11 +13278,11 @@ function BkcRezervace({ ctx, onClose, onDone }) {
   const sluzby = ctx.services || [];
   const [sid, setSid] = useState(sluzby.length === 1 ? sluzby[0].id : "");
   const [lid, setLid] = useState("");
-  const [cas, setCas] = useState(null);
+  const [cas, setCas] = useState<{ startsAt: number, timezone: string, groupBookingId?: string } | null>(null);
   const [chyba, setChyba] = useState(null);
   const [posilam, setPosilam] = useState(false);
   const [slotRevision, setSlotRevision] = useState(0);
-  const klic = React.useRef("bk_" + Math.random().toString(36).slice(2));
+  const klic = React.useRef<{ selection: string, key: string } | null>(null);
   const sluzba = sluzby.find((s) => s.id === sid) || null;
   const mista = sluzba ? (sluzba.locations || []) : [];
   const misto = mista.find((m) => m.id === lid) || (mista.length === 1 ? mista[0] : null);
@@ -13099,8 +13291,13 @@ function BkcRezervace({ ctx, onClose, onDone }) {
   React.useEffect(() => { setCas(null); }, [lid]);
 
   const posli = () => {
+    if (posilam || !cas) return;
     setPosilam(true); setChyba(null);
-    bkcFetch("/bookings", { method: "POST", idempotencyKey: klic.current,
+    const selection = JSON.stringify([sid, misto?.id, cas.startsAt, cas.groupBookingId]);
+    if (klic.current?.selection !== selection) {
+      klic.current = { selection, key: "bk_" + Math.random().toString(36).slice(2) };
+    }
+    bkcFetch("/bookings", { method: "POST", idempotencyKey: klic.current.key,
       body: { serviceId: sid, locationId: misto ? misto.id : null, startsAt: cas.startsAt, groupBookingId: cas.groupBookingId || undefined } }).then(
       () => { setPosilam(false); onDone(); },
       (e) => {
@@ -13110,7 +13307,7 @@ function BkcRezervace({ ctx, onClose, onDone }) {
         if (e.code === "SLOT_TAKEN") {
           setCas(null);
           setSlotRevision(value => value + 1);
-          klic.current = "bk_" + Math.random().toString(36).slice(2);
+          klic.current = null;
         }
       });
   };
@@ -13186,7 +13383,7 @@ function BkcRezervace({ ctx, onClose, onDone }) {
 /* ---- sloty --------------------------------------------------------------
    Nejdřív dny, které něco mají. Potom časy. Žádná mřížka měsíce plná
    zašedlých buněk, které nikomu nic neřeknou. */
-function BkcSloty({ serviceId, locationId, vybrany, onPick, excludeBooking, revision = 0 }) {
+function BkcSloty({ serviceId, locationId, vybrany, onPick, excludeBooking = "", revision = 0 }) {
   const { t } = useT();
   const [from, setFrom] = useState(() => todayISO());
   const q = "/booking/slots?serviceId=" + encodeURIComponent(serviceId)
@@ -13258,7 +13455,7 @@ function BkcSloty({ serviceId, locationId, vybrany, onPick, excludeBooking, revi
 function BkcDetail({ b, onClose, onChanged, canReschedule = true }) {
   const { t } = useT();
   const [presun, setPresun] = useState(false);
-  const [cas, setCas] = useState(null);
+  const [cas, setCas] = useState<{ startsAt: number, timezone: string, groupBookingId?: string } | null>(null);
   const [rusim, setRusim] = useState(null);   // náhled zrušení
   const [slotRevision, setSlotRevision] = useState(0);
   const [chyba, setChyba] = useState(null);
@@ -13273,15 +13470,21 @@ function BkcDetail({ b, onClose, onChanged, canReschedule = true }) {
   };
   const zrus = () => {
     setPrace(true);
-    bkcFetch("/bookings/" + b.id + "/cancel", { method: "POST" }).then(
-      () => { setPrace(false); onChanged(); }, (e) => { setPrace(false); setChyba(e); });
+    bkcFetch("/bookings/" + b.id + "/cancel", { method: "POST", body: BK.bookingRevision(b) }).then(
+      () => { setPrace(false); onChanged(); }, (e) => {
+        setPrace(false);
+        if (e.code === "BOOKING_CHANGED") onChanged(e);
+        else setChyba(e);
+      });
   };
   const presunNa = () => {
     setPrace(true); setChyba(null);
-    bkcFetch("/bookings/" + b.id + "/reschedule", { method: "POST", body: { startsAt: cas.startsAt } }).then(
+    bkcFetch("/bookings/" + b.id + "/reschedule", { method: "POST", body: { startsAt: cas.startsAt, ...BK.bookingRevision(b) } }).then(
       () => { setPrace(false); onChanged(); },
       (e) => {
-        setPrace(false); setChyba(e);
+        setPrace(false);
+        if (e.code === "BOOKING_CHANGED") { onChanged(e); return; }
+        setChyba(e);
         if (e.code === "SLOT_TAKEN") { setCas(null); setSlotRevision(value => value + 1); }
       });
   };
@@ -13455,14 +13658,15 @@ function TmNovaVerze() {
       if (document.visibilityState !== "visible") return;
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       try {
-        const res = await fetch("/index.html", { cache: "no-store", credentials: "same-origin" });
-        if (!res.ok) return;
+        // Match the service worker's explicit network path for the live workspace.
+        const res = await fetch("/", { mode: "same-origin", credentials: "same-origin", cache: "reload", redirect: "manual" });
+        if (!res.ok || res.redirected) return;
         const ct = res.headers.get("content-type") || "";
         if (ct.indexOf("text/html") < 0) return;
         const html = await res.text();
-        const m = html.match(/\/assets\/[A-Za-z0-9._-]+\.js/);
-        // Bez rozpoznatelného bundlu radši mlč, než abys hlásil planý poplach.
-        if (zivy && m && m[0] !== TM_BEZICI_BUNDLE) setNova(true);
+        const page = new DOMParser().parseFromString(html, "text/html");
+        const entry = page.querySelector('script[type="module"][src^="/assets/"]')?.getAttribute("src");
+        if (zivy && entry && entry !== TM_BEZICI_BUNDLE) setNova(true);
       } catch { /* offline nebo Access — zkusí se příště */ }
     };
     const prvni = setTimeout(zkus, 5000);
@@ -13560,9 +13764,12 @@ function ModulePicker({ t, firstRun, current, initialName, initialShare, nahled,
   // Náhled před potvrzením · ne popis toho, co by odejít mohlo, ale přesně to,
   // co odejde ze skutečných dat. Kdo nevidí, co posílá, nesouhlasil.
   const [nahledOtevren, setNahledOtevren] = useState(false);
-  const snimek = nahledOtevren && typeof nahled === "function" ? nahled(share) : null;
+  const preview = nahledOtevren && typeof nahled === "function" ? nahled(share) : null;
+  const snimek = preview?.trainingHistory ? {
+    ...preview.snapshot, training: { ...preview.snapshot.training, sessions: preview.trainingHistory.sessions },
+  } : preview?.snapshot;
   const shareRow = (key, labelCs, labelEn, descCs, descEn) => (
-    <button onClick={() => setShare((s) => ({ ...s, [key]: !s[key] }))} aria-pressed={!!share[key]} style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", minHeight: 48, padding: "11px 14px", borderRadius: 10, cursor: "pointer", textAlign: "left", background: share[key] ? hexA(t.accent, 0.10) : t.callout, border: `1px solid ${share[key] ? t.accent : t.borderSoft}`, marginBottom: 8 }}>
+    <button onClick={() => setShare((s) => ({ ...s, [key]: !s[key], ...(key === "training" ? { trainingHistory: false } : {}) }))} aria-pressed={!!share[key]} style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", minHeight: 48, padding: "11px 14px", borderRadius: 10, cursor: "pointer", textAlign: "left", background: share[key] ? hexA(t.accent, 0.10) : t.callout, border: `1px solid ${share[key] ? t.accent : t.borderSoft}`, marginBottom: 8 }}>
       <span style={{ minWidth: 0, flex: 1 }}>
         <span style={{ display: "block", fontFamily: FONT_BODY, fontSize: 14, color: t.text }}>{L(labelCs, labelEn)}</span>
         <span style={{ display: "block", fontFamily: FONT_BODY, fontSize: 11.5, color: t.textMuted, marginTop: 2 }}>{L(descCs, descEn)}</span>
@@ -13645,7 +13852,10 @@ function ModulePicker({ t, firstRun, current, initialName, initialShare, nahled,
           </div>
           {shareRow("habits", "Návyky", "Habits", "Posledních 30 dní zaškrtnutí a jména návyků. Bez poznámek a bez textu.", "Last 30 days of checkmarks and habit names. No notes, no text.")}
           {shareRow("goals", "Cíle", "Goals", "Názvy cílů a jejich stav. Ne příští krok, ne poznámka.", "Goal names and their status. Not the next step, not the note.")}
-          {shareRow("training", "Trénink", "Training", "U plánu od trenéra sdílíš termíny, průběh sérií, úsilí a vzkazy, které mu napíšeš.", "For your coach’s plan, share scheduled dates, set results, effort and messages you write to your coach.")}
+          {shareRow("training", "Trénink", "Training", "U plánu od trenéra sdílíš termíny, průběh sérií, úsilí a vzkazy, které mu napíšeš. U delší historie mají přednost nejnovější celé tréninky.", "For your coach’s plan, share scheduled dates, set results, effort and messages you write to your coach. For longer histories, the newest complete workouts take priority.")}
+          {share.training && shareRow("trainingHistory", "I starší výsledky", "Include earlier results",
+            "Trenér si bude moct načíst i starší dokončené tréninky z aktuálně přidělených plánů a odpovědět u nich. Přístup ke starším výsledkům skončí po vypnutí a synchronizaci.",
+            "Allow your coach to load and reply to earlier completed workouts from currently assigned plans. Switch off and sync to stop sharing older results.")}
         </div>
         <div style={{ textAlign: "left", marginTop: 14 }}>
           <button onClick={() => setNahledOtevren((x) => !x)} aria-expanded={nahledOtevren}
@@ -13655,10 +13865,20 @@ function ModulePicker({ t, firstRun, current, initialName, initialShare, nahled,
           {nahledOtevren && (
             <div style={{ marginTop: 12, border: `1px solid ${t.border}`, borderRadius: 12, padding: "14px 16px", background: t.callout }}>
               {!snimek ? (
-                <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: t.textSec, lineHeight: 1.6 }}>{L("Zatím neodejde nic. Všechny přepínače jsou vypnuté.", "Nothing will be sent. All switches are off.")}</div>
+                <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: t.textSec, lineHeight: 1.6 }}>{share.training || share.goals || share.habits
+                  ? L("Souhrn se nepodařilo připravit. Trenér ho neuvidí.", "The summary could not be prepared. Your coach will not see it.")
+                  : L("Zatím neodejde nic. Všechny přepínače jsou vypnuté.", "Nothing will be sent. All switches are off.")}</div>
               ) : (
                 <>
                   <div style={{ fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.16em", fontSize: 11, color: t.sage, marginBottom: 8 }}>{L("Tohle odejde", "This is what goes")}</div>
+                  {preview.limited && !preview.trainingHistory && (
+                    <p role="status" style={{ fontFamily: FONT_BODY, fontSize: 13, lineHeight: 1.6, color: t.text }}>
+                      {L("Do souhrnu se nevešlo vše. Celá historie ti zůstává.", "Only part of your history fits in the summary. You keep the full history.")}
+                      {preview.totalSessions > snimek.training?.sessions.length && L(
+                        ` Trenér uvidí ${snimek.training.sessions.length} z ${preview.totalSessions} tréninků.`,
+                        ` Your coach will see ${snimek.training.sessions.length} of ${preview.totalSessions} workouts.`)}
+                    </p>
+                  )}
                   {snimek.habits && (
                     <div style={{ marginBottom: 10 }}>
                       <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: t.text }}>{L("Návyky", "Habits")} · {snimek.habits.days} {L("dní z posledních", "days out of the last")} {snimek.habits.window}</div>
@@ -13675,6 +13895,9 @@ function ModulePicker({ t, firstRun, current, initialName, initialShare, nahled,
                       ))}
                     </div>
                   )}
+                  {preview.trainingHistory && <p style={{ fontFamily: FONT_BODY, color: t.textSec, fontSize: 13 }}>
+                    {L("Včetně starších výsledků. Trenér si je může zobrazit po částech.", "Includes earlier results. Your coach can load them in pages.")}
+                  </p>}
                   {snimek.training && (
                     <div style={{ marginBottom: 10 }}>
                       <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: t.text }}>{L("Trénink", "Training")} · {Array.isArray(snimek.training.sessions) ? snimek.training.sessions.length : (snimek.training.sessions || 0)} {L("záznamů z plánu", "records from the plan")}</div>
@@ -13696,7 +13919,7 @@ function ModulePicker({ t, firstRun, current, initialName, initialShare, nahled,
         </div>
         </>}
         <div style={{ marginTop: 28, display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
-          <button onClick={() => onConfirm(ordered, name, firstRun && !customize ? { habits: false, goals: false, training: false } : { habits: !!share.habits, goals: !!share.goals, training: !!share.training })} style={{ background: t.accent, color: t.onAccent, border: "none", borderRadius: 100, minHeight: 48, padding: "13px 38px", cursor: "pointer", fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.24em", fontSize: 12.5 }}>
+          <button onClick={() => onConfirm(ordered, name, firstRun && !customize ? { habits: false, goals: false, training: false } : { habits: !!share.habits, goals: !!share.goals, training: !!share.training, trainingHistory: !!share.training && share.trainingHistory === true })} style={{ background: t.accent, color: t.onAccent, border: "none", borderRadius: 100, minHeight: 48, padding: "13px 38px", cursor: "pointer", fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.24em", fontSize: 12.5 }}>
             {firstRun && !customize ? L("Vstoupit bez sdílení", "Enter without sharing") : firstRun ? L("Vstoupit", "Enter") : L("Uložit", "Save")}
           </button>
           {!firstRun && (
@@ -14184,9 +14407,9 @@ export default function App() {
   // kdy, a jaké termíny si sám posunul. Deník, zápisník ani poznámky nikdy.
   // Odesílá se celý záznam podle svého id, takže dvojí odeslání po výpadku sítě
   // nemůže vyrobit druhý trénink — přepíše se tentýž.
-  const _shareOf = (c, e) => {
+  const _sharePreview = (c, e) => {
     const sh = c.share || {};
-    const snap = {};
+    let snap = {};
     // TRÉNINK · provozní kanál. Co klient z plánu odcvičil, kdy, s jakým RIR
     // a co k tomu napsal trenérovi. Odesílá se celý záznam podle svého id,
     // takže dvojí odeslání po výpadku sítě nevyrobí druhý trénink.
@@ -14220,11 +14443,26 @@ export default function App() {
       snap.goals = goalSummary(list);
     }
     if (!Object.keys(snap).length) return null;
+    const preview = fitCoachShare(snap);
+    const revision = sh.training && sh.trainingHistory === true && TV.trainingOf(c)?.deliveredRevision;
+    const history = snap.training?.sessions;
+    if (Number.isSafeInteger(revision) && revision > 0 && history?.length &&
+        history.every(row => Number.isSafeInteger(row.endedAt) && row.endedAt > 0)) {
+      preview.trainingHistory = { revision, sessions: [...history].sort((a,b) =>
+        (b.date || "").localeCompare(a.date || "") || b.endedAt - a.endedAt) };
+    }
+    snap = preview.snapshot;
     // Poslední brzda před odesláním. Když souhrn neprojde, neodejde nic —
     // radši ať trenér nevidí nic, než aby uviděl něco, co vidět nemá.
     const v = validateShareSnapshot(snap);
     if (!v.ok) { try { console.warn("share snapshot refused:", v.errors); } catch {} return null; }
-    return snap;
+    return preview;
+  };
+  const _shareOf = (c, e) => _sharePreview(c, e)?.snapshot ?? null;
+  const _shareFields = (c, e) => {
+    if (!c?.share?.trainingHistory) return { share: _shareOf(c, e) };
+    const preview = _sharePreview(c, e);
+    return { share: preview?.snapshot ?? null, trainingHistory: preview?.trainingHistory };
   };
   // Odeslání na server bylo jediná cesta, kterou práce opouští zařízení,
   // a selhalo beze slova — síťová chyba i odpověď 401 se zahodily stejně.
@@ -14347,7 +14585,7 @@ export default function App() {
     const v = await syncFetch("/api/state", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ doc: { coll: c, edits: e }, share: _shareOf(c, e), baseVersion }),
+      body: JSON.stringify({ doc: { coll: c, edits: e }, ..._shareFields(c, e), baseVersion }),
     });
     // Stav 200 sám o sobě není potvrzení zápisu: přihlašovací stránka Accessu
     // i SPA fallback ho vrací taky. Rozhoduje tělo odpovědi.
@@ -14447,7 +14685,7 @@ export default function App() {
             const pv0 = await syncFetch("/api/state", {
               method: "PUT",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ doc: { coll: _collRef.current, edits: _editsRef.current }, share: _shareOf(_collRef.current, _editsRef.current), baseVersion: sver }),
+              body: JSON.stringify({ doc: { coll: _collRef.current, edits: _editsRef.current }, ..._shareFields(_collRef.current, _editsRef.current), baseVersion: sver }),
             });
             if (dead || !clientAccount.isCurrent(ownerId)) return;
             if (pv0.stav === 409 && pv0.telo?.code === "conflict") {
@@ -14567,7 +14805,7 @@ export default function App() {
         if(dead||requestId!==sequence)return;
         if(TV.deliveryIssues(b.doc).length)throw Error();
         const old=TV.trainingOf(_collRef.current)||{};
-        if((old.deliveredRevision||0)>(b.updated_at||0))return;
+        if((old.deliveredRevision||0)>(b.updated_at||0)){announce({state:"error"});return;}
         if(TV.planContent(old.delivered)!==TV.planContent(b.doc)||old.deliveredRevision!==b.updated_at) persistColl(c=>TV.patchTraining(c,{delivered:b.doc||null,deliveredRevision:b.updated_at,deliveredAt:Date.now()}));
         announce({state:"ready",at:Date.now()});
         if(b.updated_at) clientFetch("/api/plan/received",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({revision:b.updated_at})}).catch(()=>{});
@@ -15914,6 +16152,7 @@ export default function App() {
   };
 
   const contentAvailable = isEnabled("socsite") && !roomPlacement(navConfig,"socsite",navDefaults).hidden;
+  const canOpenRoom = key => stateHydrated && !conflict && member === true && isEnabled(key) && !roomPlacement(navConfig,key,navDefaults).hidden;
   const loadContentLibrary = async () => {
     const owner=clientAccount.getSnapshot().owner;
     if(!owner||!stateHydrated||conflict||!clientAccount.isCurrent(owner))throw Error("content unavailable");
@@ -15942,6 +16181,12 @@ export default function App() {
   const store = { loadContentLibrary, contentLibraryReady:stateHydrated && !conflict && member === true, nbTagsFor, contentAvailable, journalAvailable: isEnabled("denik") && !roomPlacement(navConfig,"denik",navDefaults).hidden, readScale, setReadScale, uiCfg, setUiCfg, recentIds, pushRecent, nbFolders, addNbFolder, renameNbFolder, removeNbFolder, moveNbFolder, setEntriesFolder, restoreEntries, persistColl, undo, redo, canUndo: () => histRef.current.past.length > 0, canRedo: () => histRef.current.future.length > 0, caps, selDate, setSelDate, getDay, updateDay, has, edits, coll, addEntry, updateEntry, removeEntry, reorderEntry, allGoals, addGoal, removeUserGoal, trashBuiltinGoal, editGoal, pushGoalToDay, pullGoalFromDay, hasCoachGoals, listAreas, allSources, updateSourceNote, hasCoachSources, orphanSourceNotes, keepOrphanNote, forkCoachSource, addArea, removeArea, nbTags, addNbTag, renameNbTag, reorderNbTag, removeNbTag, importNotebook, importPractices, importContent, migrateContentSchema, jTags, addJTag, renameJTag, reorderJTag, removeJTag, importJournal, migrateCzJournal, migrateCzNotebook, removeEntries, setEntriesTag, trashList, restoreTrash, purgeTrash, purgeAllTrash, pomoSettings, setPomoSettings, pomoStats, addPomoTree, addPomoBlocks, monthsOf, setAreaMonth, goalNotes, addGoalNote, removeGoalNote, editMode, ask, setFinCfg, calCfg, setCalCfg, getCalendarDay, updateCalendarDays, setCalState, setCalendarAllDay, setMemento, setMandala, malaList, malaAdd, malaAddDeity, malaRemoveDeity, setKlCfg, goalMetaOf, setGoalMeta, areaMetaOf, setAreaMeta, areaVlqOf, setAreaVlq, openTarget, setOpenTarget, orderGoals, dragGoal, habitDefs, activeHabits, setHabitDefs, dayStatusLabels, setDayStatusLabel, areaIcon, setAreaIcon, setAreaIconId, reorderArea, renameArea, pageMetaOf, setPageMeta, seedTraining, tDayOf, setTDay, tRefs, removeTraining, removeTrainings,
     tvSessions, tvSessionOf, tvPutSession, tvEditSession, tvDropSession, tvPrefs, tvSetPrefs,
     tvDelivered, tvSetDelivered, tvTemplateOf, tvPlanOf, tvExerciseOf, tvSched, tvSetSched, tvApplyPlanDates, getClientTrainingCalendar, updateClientTrainingCalendar,
+    openTraining: canOpenRoom("trenink") ? () => go("trenink") : null,
+    openBooking: canOpenRoom("terminy") ? () => go("terminy") : null,
+    planAnswerOwner: stateHydrated && !conflict && member === true &&
+      (accountStatus === "ready" || accountStatus === "checking") ? ownerId : null,
+    trainingFeedbackOwner: stateHydrated && !conflict && member === true && coll.share?.training === true &&
+      (accountStatus === "ready" || accountStatus === "checking") ? ownerId : null,
     trainingSyncMessage: !saveErr && !conflict && (!syncErr || syncOdlozeno) && (dataPending || manualSyncBusy) ? syncStatusText : "",
     tmCfg, setTmCfg, tmSpecOf, setTmSpec,
     setSore, unsetSore, soreNow, tSaidBump };
@@ -15973,7 +16218,7 @@ export default function App() {
       case "__navigation": return <div><h1>{L("Stránky", "Pages")}</h1><button onClick={()=>setSetsOpen(true)}>{L("Otevřít nastavení", "Open settings")}</button></div>;
       case "kompas": return <PageDivine go={go} />;
       case "praxe": return <PageHabit go={go} />;
-      case "trenink": return <PageTrenink />;
+      case "trenink": return <TrainingEntry />;
       case "atomic": return <PageAtomic />;
       case "oblasti": return <PageAreas go={go} />;
       case "cile": return <PageGoals go={go} />;
@@ -15992,6 +16237,19 @@ export default function App() {
   };
 
   const workspaceScreen = clientWorkspaceScreen({ status: accountStatus, member, owner: clientAccount.documentOwner(), localOwner: ownerLoad(), device: readDeviceAccess() });
+  const canWarmTraining = workspaceScreen === "open" && stateHydrated && accountStatus === "ready" &&
+    member === true && !conflict && isEnabled("trenink") && page !== "trenink";
+  React.useEffect(() => {
+    if (stateHydrated && accountStatus === "ready" && member === true && !conflict && workspaceScreen === "open") {
+      window.dispatchEvent(new Event("tm-workspace-ready"));
+    }
+  }, [stateHydrated, accountStatus, member, conflict, workspaceScreen]);
+  const trainingWarmRequested = React.useRef(false);
+  React.useEffect(() => {
+    if (!canWarmTraining || trainingWarmRequested.current || trainingDataRequest) return;
+    trainingWarmRequested.current = true;
+    window.dispatchEvent(new Event("tm-training-idle"));
+  }, [canWarmTraining]);
   if (workspaceScreen === "invite") return <ThemeCtx.Provider value={{t,tags}}><InviteGate /></ThemeCtx.Provider>;
   if (workspaceScreen !== "open") {
     const retry = workspaceScreen === "locked" || ["offline", "storage"].includes(accountStatus);
@@ -16328,7 +16586,7 @@ export default function App() {
             current={enabledModules}
             initialName={memberName}
             initialShare={coll.share}
-            nahled={(sh) => _shareOf({ ...(_collRef.current || coll), share: sh }, _editsRef.current || edits)}
+            nahled={(sh) => _sharePreview({ ...(_collRef.current || coll), share: sh }, _editsRef.current || edits)}
             onConfirm={(list, name, share) => { const firstBuild = !enabledModules; persistColl((c) => ({ ...c, modules: list, share })); saveName(name); setPickerOpen(false); const ownerP = page === "atomic" ? "praxe" : (page === "oblasti" || page === "cile") ? "kompas" : page; if (MOD_KEYS.includes(ownerP) && list.indexOf(ownerP) === -1) setPage(list[0] || "praxe"); if (firstBuild) setGuideOpen(true); }}
             onClose={() => setPickerOpen(false)}
           />

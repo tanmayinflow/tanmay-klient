@@ -62,6 +62,34 @@ test('accent-insensitive aliases are searchable and an exact alias outranks part
   assert.deepEqual(ids(selectExerciseLibrary(index,{q:'vzad vypad'})).sort(),['exact','partial']);
 });
 
+test('one index supports Czech and English name sorting, numeric order and stable ties', () => {
+  const index = buildExerciseIndex([
+    row('ten', {}, { cz: 'Klik 10' }),
+    row('ch', {}, { cz: 'Chůze' }),
+    row('h', {}, { cz: 'Hod' }),
+    row('two', {}, { cz: 'Klik 2' }),
+    row('also-two', {}, { cz: 'KLIK 2' }),
+    row('c', {}, { cz: 'Cvik' }),
+  ]);
+  const names = locale => ids(selectExerciseLibrary(index, {}, { sort: 'name', locale }));
+  assert.deepEqual(names('cs'), ['c', 'h', 'ch', 'two', 'also-two', 'ten']);
+  assert.deepEqual(names('en'), ['ch', 'c', 'h', 'two', 'also-two', 'ten']);
+  assert.deepEqual(names('cs'), ['c', 'h', 'ch', 'two', 'also-two', 'ten']);
+});
+
+test('relevance is local to the query and never overrides manual order', () => {
+  const index = buildExerciseIndex([
+    row('rear', {}, { cz: 'Výpad vzad' }),
+    row('front', { aliases: ['Výpad'] }, { cz: 'Výpad vpřed' }),
+  ]).map(entry => Object.freeze(entry));
+  const search = (q, sort) => ids(selectExerciseLibrary(index, { q }, { sort }));
+  assert.deepEqual(search('  VÝPAD ', 'name'), ['front', 'rear']);
+  assert.deepEqual(search('výpad', 'custom'), ['rear', 'front']);
+  assert.deepEqual(search('výpad', 'vlastni'), ['rear', 'front']);
+  assert.deepEqual(search('vzad  výpad', 'name'), ['rear']);
+  assert.deepEqual(search('  ', 'name'), ['front', 'rear']);
+});
+
 test('custom order preserves the saved order and input arrays are never sorted in place', () => {
   const rows = Object.freeze([row('z',{priority:2}),row('a',{priority:0}),row('m',{priority:1})]);
   const index = Object.freeze(buildExerciseIndex(rows));

@@ -28,7 +28,7 @@ export function buildExerciseIndex(rows, options = {}) {
 }
 
 const overlaps = (wanted, values) => !array(wanted).length || wanted.some(value => array(values).includes(value));
-function matches(entry, filters) {
+function matches(entry, filters, words) {
   const { tax, muscles } = entry;
   const regions = filters.includeSecondary ? [...tax.regions, ...tax.secondaryRegions] : tax.regions;
   const selectedRegions = array(filters.regions), selectedMuscles = array(filters.muscles);
@@ -39,7 +39,6 @@ function matches(entry, filters) {
   if (filters.equipmentMode === 'available') {
     if (!matchesAvailableEquipment(entry.equipment, filters.equipment)) return false;
   } else if (!overlaps(filters.equipment, entry.equipment.items)) return false;
-  const words = normalizeExerciseSearch(filters.q).split(' ').filter(Boolean);
   return words.every(word => entry.search.includes(word));
 }
 
@@ -53,15 +52,25 @@ function searchRank(entry, query) {
 
 export function selectExerciseLibrary(index, value = {}, options = {}) {
   const filters = { ...createExerciseFilters(), ...value };
-  const candidates = index.filter(entry => matches(entry, filters));
+  const query = normalizeExerciseSearch(filters.q);
+  const words = query ? query.split(' ') : [];
+  const candidates = index.filter(entry => matches(entry, filters, words));
   const hiddenCount = filters.includeArchived ? 0 : candidates.filter(entry => entry.archived).length;
   const visible = candidates.filter(entry => filters.includeArchived || !entry.archived);
-  const recent = new Map(array(options.recentIds).map((id, i) => [id, i]));
-  const query = normalizeExerciseSearch(filters.q);
   const sort = options.sort || 'recommended';
+  const custom = sort === 'custom' || sort === 'vlastni';
+  const recent = sort === 'recent' ? new Map(array(options.recentIds).map((id, i) => [id, i])) : null;
+  // Keep the index reusable across keystrokes and languages. Prepare expensive
+  // ranking and collation once per selection, outside the sort comparator.
+  const ranks = new Map();
+  if (query && !custom) {
+    for (const entry of visible) ranks.set(entry, searchRank(entry, query));
+  }
+  const rankOf = entry => ranks.get(entry) ?? 0;
+  const collator = custom ? null : new Intl.Collator(options.locale || 'cs', { sensitivity: 'base', numeric: true });
   visible.sort((a, b) => {
-    if (sort === 'custom' || sort === 'vlastni') return a.order - b.order;
-    const relevance = searchRank(a, query) - searchRank(b, query);
+    if (custom) return a.order - b.order;
+    const relevance = rankOf(a) - rankOf(b);
     if (relevance) return relevance;
     if (sort === 'recent') {
       const delta = (recent.get(a.row.id) ?? Infinity) - (recent.get(b.row.id) ?? Infinity);
@@ -137,7 +146,7 @@ export function selectExerciseLibrary(index, value = {}, options = {}) {
       const difference = rank(a.row.id) - rank(b.row.id);
       if (difference) return difference;
     }
-    return a.name.localeCompare(b.name, options.locale || 'cs', { sensitivity: 'base', numeric: true }) || a.order - b.order;
+    return collator.compare(a.name, b.name) || a.order - b.order;
   });
   // Reorder only the two audited windmill slots after the total ordering.
   // Pair-only comparisons inside sort can create a cycle with a custom name.
@@ -145,7 +154,7 @@ export function selectExerciseLibrary(index, value = {}, options = {}) {
     const groups = new Map();
     visible.forEach((entry, slot) => {
       if (!Number.isInteger(entry.complexTaskOrders?.hinge)) return;
-      const key = entry.tax.priority + ':' + searchRank(entry, query);
+      const key = entry.tax.priority + ':' + rankOf(entry);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(slot);
     });
@@ -157,7 +166,7 @@ export function selectExerciseLibrary(index, value = {}, options = {}) {
   // Only audited slots change; unrelated entries keep the total native order.
   if(sort==='recommended'&&filters.movements.length===1){
     const movement=filters.movements[0],groups=new Map();
-    visible.forEach((entry,slot)=>{const rank=entry.landingOrders?.[movement];if(!rank||!Number.isInteger(rank.rank))return;const key=JSON.stringify([rank.group,entry.tax.priority,searchRank(entry,query)]);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(slot);});
+    visible.forEach((entry,slot)=>{const rank=entry.landingOrders?.[movement];if(!rank||!Number.isInteger(rank.rank))return;const key=JSON.stringify([rank.group,entry.tax.priority,rankOf(entry)]);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(slot);});
     for(const slots of groups.values()){const ordered=slots.map(slot=>visible[slot]).sort((a,b)=>a.landingOrders[movement].rank-b.landingOrders[movement].rank||a.order-b.order);slots.forEach((slot,i)=>{visible[slot]=ordered[i];});}
   }
   return { rows: visible.map(entry => entry.row), hiddenCount };

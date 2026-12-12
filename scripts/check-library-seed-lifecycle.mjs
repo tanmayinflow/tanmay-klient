@@ -18,7 +18,16 @@ const app = fs.readFileSync(appFile, 'utf8');
 const ts = (await imp('node_modules/typescript/lib/typescript.js')).default;
 const ast = ts.createSourceFile('App.tsx', app, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const vars = {};
-for (const statement of ast.statements) {
+// Main initializes the same declarations only after the training import.
+// Limit the nested scan to the two catalogue factories, never UI-local values.
+const declarations = [...ast.statements];
+if (role === 'main') {
+  for (const statement of ast.statements) {
+    if (ts.isFunctionDeclaration(statement) && ['initializeTraining', 'createTrainingLibrary'].includes(statement.name?.text))
+      declarations.push(...statement.body.statements);
+  }
+}
+for (const statement of declarations) {
   if (!ts.isVariableStatement(statement)) continue;
   for (const declaration of statement.declarationList.declarations) {
     vars[declaration.name.getText(ast)] = declaration.initializer?.getText(ast);
@@ -75,7 +84,10 @@ function loadConstant(name) {
   throw Error(`Declaration dependency limit for ${name}`);
 }
 for (const name of new Set(callback.getText(ast).match(/\b(?:TEX|TSER|TWO|TPL)_[A-Z0-9_]+\b/g) || [])) loadConstant(name);
-if (role === 'main') loadConstant('LIB_AUDIT_OPTIONS');
+if (role === 'main') {
+  loadConstant('LIB_AUDIT_OPTIONS');
+  environment.trainingLoader = { data: () => ({ ...lib.seeds, TEX_ALL: environment.TEX_ALL }) };
+}
 const auditFunction = ast.statements.find(n => ts.isFunctionDeclaration(n) && n.name?.text === 'tExAuditFix');
 if (!auditFunction) throw Error('Actual tExAuditFix function not found');
 vm.runInContext(auditFunction.getText(ast), sandbox);

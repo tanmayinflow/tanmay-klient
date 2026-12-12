@@ -1,0 +1,20 @@
+// Public exercise defaults and illustration maps only. Loaded on entry to Training.
+export { LANDING_AUDIT_CONTEXT } from './data/landingAuditContext.js';
+export { COMPLEX_TASK_AUDIT_CONTEXT } from './data/complexTaskAuditContext.js';
+export { THROW_AUDIT_CONTEXT } from './data/throwAuditContext.js';
+export { BREATHING_AUDIT_CONTEXT } from './data/breathingAuditContext.js';
+export { POSITION_HOLD_AUDIT_CONTEXT } from './data/positionHoldAuditContext.js';
+export { ELBOW_HAND_AUDIT_CONTEXT } from './data/elbowHandAuditContext.js';
+export { SHOULDER_AUDIT_CONTEXT } from './data/shoulderAuditContext.js';
+export { HIP_AUDIT_CONTEXT } from './data/hipAuditContext.js';
+export { LOWER_LEG_AUDIT_CONTEXT } from './data/lowerLegAuditContext.js';
+export { LOCOMOTION_AUDIT_CONTEXT } from './data/locomotionAuditContext.js';
+export { BALANCE_AUDIT_CONTEXT } from './data/balanceAuditContext.js';
+export { MOVEMENT_AUDIT_CONTEXT } from './data/movementAuditContext.js';
+export { TRUNK_AUDIT_CONTEXT } from './data/trunkAuditContext.js';
+export { UNIFIED_ART } from './library/unified-art.js';
+export { MOVEMENT_ATLAS } from './generated/movementAtlasManifest.ts';
+export { SUPPLEMENT_ART } from './library/supplement-art.js';
+export { CREATOR_ART } from './library/creator-art.js';
+export { MOBILITY_ART } from './library/mobility-art.js';
+export { reviewLibraryCollection, isUnverifiedIllustration } from './training/libraryReview.js';

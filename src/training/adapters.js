@@ -271,14 +271,15 @@ export function fulfilmentFrom(sessions, opts) {
   };
 }
 
-// Merge a fulfilment into a coach-side session list. Same id wins by
-// being newer, never by arriving twice.
+// IDs are generated inside each account. A retry may replace only a record
+// from that same account, never the coach's or another client's workout.
 export function mergeFulfilment(existing, fulfilment, who) {
-  const byId = new Map((existing || []).map((s) => [s.id, s]));
+  const key = s => JSON.stringify([s.who || "", s.id]);
+  const byId = new Map((existing || []).map((s) => [key(s), s]));
   for (const s of (fulfilment && fulfilment.sessions) || []) {
-    const cur = byId.get(s.id);
     const next = { ...s, who: who || "", state: "done", v: 2 };
-    if (!cur || (next.endedAt || 0) >= (cur.endedAt || 0)) byId.set(s.id, next);
+    const id = key(next), cur = byId.get(id);
+    if (!cur || (next.endedAt || 0) >= (cur.endedAt || 0)) byId.set(id, next);
   }
   return [...byId.values()];
 }
