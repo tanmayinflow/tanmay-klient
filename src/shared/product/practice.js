@@ -133,7 +133,7 @@ export function keepRestoredHabitTranslations(definitions) {
 // Reuse matching defaults, archive other definitions, and allocate beyond every
 // recorded slot (including orphaned/deleted definitions and Main's old flow).
 // Day records remain byte-for-byte intact. Repeating the action is a no-op.
-export function restorePracticeHabitDefaults(collection, days = {}, historicalDays = []) {
+export function restorePracticeHabitDefaults(collection, days = {}, historicalDays = [], date = todayISO()) {
   if (!habitRecord(collection)) return collection;
   const originalRows = Array.isArray(collection.habitDefs) ? collection.habitDefs : HABIT_DEFAULTS;
   const rows = resolvePracticeHabitLabels(originalRows);
@@ -160,7 +160,7 @@ export function restorePracticeHabitDefaults(collection, days = {}, historicalDa
   const archived = rows.filter(row => !selected.has(row)).map(row => row.archived ? row : { ...row, archived: true });
   const next = [...active, ...archived];
   if (next.length === originalRows.length && next.every((row, index) => row === originalRows[index])) return collection;
-  return { ...collection, habitDefs: next };
+  return withPracticeHabits(collection, next, date);
 }
 
 export function fmtCZ(iso) { const [y, m, d] = iso.split("-").map(Number); return d + ". " + m + ". " + y; }
@@ -241,64 +241,64 @@ export const PLAN_QS_STARE = [
   { key: "insights", cz: "Vhledy k zapamatování", en: "Insights to remember" },
 ];
 
-// Owner-supplied Czech prompts in the requested order; English translations for language switching.
-// The existing weekly rotation and alternate-prompt control use this replacement collection.
+// Deník · promptPick uses the Czech text as its key in both languages.
 export const TM_PROMPTS = [
-  {"k":"telo","cz":"Kde v těle nosíš tento týden? Najdi to místo a popiš, co tam je: teplo, tah, tíha, nebo prázdno.","en":"Where in your body are you carrying this week? Find the place and describe what is there: warmth, tension, heaviness, or emptiness."},
-  {"k":"praxe","cz":"Piš patnáct minut v kuse o tom, co tě teď nejvíc zaměstnává. Piš, co si o tom opravdu myslíš a co u toho cítíš. Nezastavuj se a nehlídej, jak to vypadá.","en":"Write for fifteen minutes without stopping about what is occupying you most right now. Write what you really think about it and how you feel. Keep going without worrying about how it looks."},
-  {"k":"praxe","cz":"Napiš tři věci, které se tento týden povedly. Ke každé napiš, proč se to stalo.","en":"Write down three things that went well this week. For each one, write why it happened."},
-  {"k":"odvraceni","cz":"Popiš jednu těžkou situaci z tohoto týdne ve třetí osobě. Piš o sobě jménem, jako o někom jiném. Co teď vidíš, co jsi předtím neviděl?","en":"Describe one difficult situation from this week in the third person. Use your name as if you were writing about someone else. What can you see now that you could not see before?"},
-  {"k":"odvraceni","cz":"Napiš, co si na sobě tento týden nejvíc vyčítáš. Pak napiš odpověď od někoho, kdo tě má rád bez podmínek.","en":"Write what you have blamed yourself for most this week. Then write a reply from someone who loves you unconditionally."},
-  {"k":"telo","cz":"Najdi pocit, který je teď v těle nejsilnější. Dej mu jedno přesné slovo. Zkus, jestli to slovo sedí. Když nesedí, hledej dál.","en":"Find the strongest feeling in your body right now. Give it one precise word. See whether the word fits. If it does not, keep looking."},
-  {"k":"odvraceni","cz":"Která myšlenka se ti tento týden vracela nejčastěji? Napiš, co mluví pro ni a co proti ní. Co jiného by mohlo být pravda?","en":"Which thought returned most often this week? Write what supports it and what goes against it. What else might be true?"},
-  {"k":"smer","cz":"Vyber jednu věc, na které ti opravdu záleží. Kdy naposledy rozhodla o tom, co uděláš?","en":"Choose one thing that truly matters to you. When did it last determine what you would do?"},
-  {"k":"druzi","cz":"Co jsi tento týden dostal? Co jsi dal? Komu jsi způsobil potíže? Odpověz na všechny tři otázky konkrétně, se jmény.","en":"What did you receive this week? What did you give? Who did you cause trouble for? Answer all three questions with specific details and names."},
-  {"k":"praxe","cz":"Projdi tento týden: co jsi udělal dobře, kde jsi uklouzl a co zůstalo nedodělané? Nesuď se, jen zapiš.","en":"Look back over this week: what did you do well, where did you slip, and what remains unfinished? Do not judge yourself; just write it down."},
-  {"k":"odvraceni","cz":"Čeho se teď nejvíc bojíš? Napiš, co nejhoršího by se mohlo stát. Pak napiš, co bys udělal den potom.","en":"What are you most afraid of right now? Write the worst thing that could happen. Then write what you would do the day after."},
-  {"k":"telo","cz":"Vzpomeň si na jednu příjemnou chvíli z tohoto týdne. Zůstaň u ní tři věty. Piš, co jsi viděl, slyšel a cítil v těle.","en":"Recall one pleasant moment from this week. Stay with it for three sentences. Write what you saw, heard, and felt in your body."},
-  {"k":"smer","cz":"Představ si, že za tři roky všechno dopadlo tak dobře, jak jen mohlo. Popiš jeden obyčejný den v tom životě.","en":"Imagine that three years from now everything has turned out as well as it possibly could. Describe one ordinary day in that life."},
-  {"k":"telo","cz":"Kdy ses tento týden cítil nejvíc živý? A kdy nejvíc vyčerpaný? Popiš obě chvíle. Co v nich bylo jinak?","en":"When did you feel most alive this week? And when most exhausted? Describe both moments. What was different about them?"},
-  {"k":"druzi","cz":"Co tě tento týden na druhých dráždilo? Podívej se, jestli to samé nenajdeš u sebe.","en":"What irritated you in others this week? See whether you can find the same thing in yourself."},
-  {"k":"druzi","cz":"Napiš dopis někomu, komu ho neodešleš. Začni tím, co je teď mezi vámi.","en":"Write a letter to someone you will not send it to. Begin with what is between you now."},
-  {"k":"odvraceni","cz":"Které téma tento týden obcházíš? Napiš první tři věty, které tě u něj napadnou, a nech je být.","en":"Which subject have you been avoiding this week? Write the first three sentences that come to mind about it, and leave them be."},
-  {"k":"telo","cz":"Kdy jsi tento týden zadržel dech? Napiš, co se kolem tebe dělo.","en":"When did you hold your breath this week? Write what was happening around you."},
-  {"k":"telo","cz":"Kde v těle je právě teď klid, i kdyby byl malý? Zůstaň tam tři nádechy. Pak napiš, co se změnilo.","en":"Where in your body is there calm right now, however small? Stay there for three breaths. Then write what changed."},
-  {"k":"telo","cz":"Každý večer si zapiš tři věci: jak jsi spal, jak dýcháš a kolik máš energie. Na konci týdne to porovnej s tím, co o sobě běžně říkáš.","en":"Each evening, write down three things: how you slept, how you are breathing, and how much energy you have. At the end of the week, compare this with what you usually say about yourself."},
-  {"k":"odvraceni","cz":"Jaký příběh o sobě opakuješ nejčastěji? Co by se změnilo, kdybys ho tento týden nikomu neřekl?","en":"What story about yourself do you repeat most often? What would change if you did not tell it to anyone this week?"},
-  {"k":"praxe","cz":"Na co jsi tento týden nejvíc upíral pozornost? Zesílilo to, nebo zesláblo?","en":"What did you give most of your attention to this week? Did it grow stronger or weaker?"},
-  {"k":"telo","cz":"Kdy ses tento týden smál? Co tomu předcházelo?","en":"When did you laugh this week? What came before it?"},
-  {"k":"druzi","cz":"Co ti tento týden někdo dal, aniž o tom věděl? Napiš mu to tak, jako bys mu to říkal do očí.","en":"What did someone give you this week without knowing it? Write it to them as if you were telling them face to face."},
-  {"k":"druzi","cz":"Co tento týden od tebe život chtěl? Kdo tě potřeboval a jak jsi to poznal?","en":"What did life ask of you this week? Who needed you, and how did you know?"},
-  {"k":"smer","cz":"Čemu bys tento týden mohl říct ne? Napiš, co by se ti tím uvolnilo.","en":"What could you say no to this week? Write what that would free up for you."},
-  {"k":"smrtelnost","cz":"Kdyby ti bylo osmdesát a díval ses na tento týden, co bys sám sobě řekl?","en":"If you were eighty and looking back at this week, what would you say to yourself?"},
-  {"k":"praxe","cz":"Kde ses tento týden křečovitě snažil? Co se stane, když tam povolíš o deset procent?","en":"Where were you trying too hard this week? What happens if you ease up by ten percent?"},
-  {"k":"praxe","cz":"Kdy jsi tento týden vypadl z režimu a vrátil se? Napiš, jak dlouho ti to trvalo a co pomohlo.","en":"When did you fall out of your routine this week and return to it? Write how long it took and what helped."},
-  {"k":"druzi","cz":"Komu bys věnoval to dobré, co jsi tento týden udělal? Napiš to jednou větou.","en":"To whom would you dedicate the good you did this week? Write it in one sentence."},
+  { k: "casti", cz: "Která část mé osobnosti tento týden nejvíce řídila moje jednání?",
+    en: "Which part of me had the most influence on how I acted this week?" },
+  { k: "duvera", cz: "Co se snažím kontrolovat, protože se bojím důvěřovat?",
+    en: "What am I trying to control because I’m afraid to trust?" },
+  { k: "pravda", cz: "Jakou pravdu o sobě už znám, ale stále podle ní nežiji?",
+    en: "What truth about myself do I already know but still struggle to live by?" },
+  { k: "disciplina", cz: "Kde zaměňuji disciplínu za strach ze selhání?",
+    en: "Where am I confusing discipline with fear of failure?" },
+  { k: "potreby", cz: "Kterou svou potřebu se snažím uspokojit prostřednictvím výkonu?",
+    en: "What need am I trying to meet through achievement?" },
+  { k: "svoboda", cz: "Jak by vypadal můj život, kdybych nemusel nikomu nic dokazovat?",
+    en: "What would my life look like if I had nothing to prove to anyone?" },
+  { k: "smer", cz: "Co ode mě v této fázi života žádá svět?",
+    en: "What is the world asking of me at this point in my life?" },
 ];
 
 export const TM_PROMPT_OKRUH = {
-  telo: { cz: "Tělo", en: "The body" },
-  praxe: { cz: "Praxe", en: "The practice" },
-  druzi: { cz: "Druzí", en: "Others" },
+  casti: { cz: "Části osobnosti", en: "Parts of myself" },
+  duvera: { cz: "Důvěra", en: "Trust" },
+  pravda: { cz: "Pravda", en: "Truth" },
+  disciplina: { cz: "Disciplína", en: "Discipline" },
+  potreby: { cz: "Potřeby", en: "Needs" },
+  svoboda: { cz: "Svoboda", en: "Freedom" },
   smer: { cz: "Směr", en: "Direction" },
-  odvraceni: { cz: "Odvrácení", en: "Looking away" },
-  smrtelnost: { cz: "Smrtelnost", en: "Mortality" },
+  telo: { cz: "Tělo", en: "The body" },
 };
 
-// ISO týden · pondělní týdny, týden 1 je ten se čtvrtkem. Stejný týden =
-// stejný podnět, letos i za pět let — proto ne náhoda.
-export function tmIsoWeek(iso) {
+// The Thursday of a Monday–Sunday week always belongs to its ISO week-year.
+function weekThursday(iso) {
   const p = String(iso || "").split("-");
   const d = new Date(Date.UTC(+p[0] || 2020, (+p[1] || 1) - 1, +p[2] || 1));
-  const dow = d.getUTCDay() || 7;
-  d.setUTCDate(d.getUTCDate() + 4 - dow);
-  const y0 = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-  return Math.ceil(((d - y0) / 86400000 + 1) / 7);
+  d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+  return d;
 }
 
-// posun je vlastní volba „jiný podnět" pro daný týden — nepřepisuje pořadí
-export function tmPromptFor(iso, shift) {
-  const i = (tmIsoWeek(iso) - 1 + (shift || 0) * 7) % TM_PROMPTS.length;
+function weekNumber(thursday) {
+  const y0 = Date.UTC(thursday.getUTCFullYear(), 0, 1);
+  return Math.ceil(((thursday - y0) / 86400000 + 1) / 7);
+}
+
+export function tmIsoWeek(iso) {
+  return weekNumber(weekThursday(iso));
+}
+
+// Keep the stored key format for manually picked and hidden prompts.
+export function tmJournalWeek(iso) {
+  const thursday = weekThursday(iso);
+  return thursday.getUTCFullYear() + "T" + weekNumber(thursday);
+}
+
+// The first question starts in the week of 7 December 2026. A continuous
+// count prevents skipped or repeated questions at each January boundary.
+const firstPromptThursday = Date.UTC(2026, 11, 10);
+export function tmPromptFor(iso, shift = 0) {
+  const weeks = (weekThursday(iso) - firstPromptThursday) / 604800000;
+  const i = (weeks + (Number.isInteger(shift) ? shift : 0)) % TM_PROMPTS.length;
   return TM_PROMPTS[(i + TM_PROMPTS.length) % TM_PROMPTS.length];
 }
 
@@ -333,50 +333,85 @@ export const tmPrahMa = (day, klic) => {
   return false;
 };
 
-/* PŘEHLED ČTE TO, CO SE ZAPISUJE.
-   Čísla nad Praxí se dřív počítala z `FLOW` — zmrazeného seznamu dnů, který
-   sem kdysi přišel z Notionu. Ten seznam je dnes prázdný, takže přehled
-   ukazoval nuly bez ohledu na to, kolik dnů měl člověk skutečně odškrtaných:
-   živé zápisy leží v `edits` pod klíčem dne a přehled do nich nesahal.
-   `flowBy` zůstává parametrem, aby se případný archiv dál počítal s sebou,
-   a `has()` ctí vynulovanou praxi.
+// A deliberate deferral (2) earns the same credit as completion (1).
+// The original marks remain available for the daily view and the matrix.
+const kept = mark => mark === 1 || mark === 2;
+const activeSlots = defs => [...new Set((defs || HABIT_DEFAULTS)
+  .filter(row => row && !row.archived && validHabitSlot(row.slot)).map(row => row.slot))];
 
-   Zaznamenaný den = den, ve kterém je aspoň jeden návyk odškrtnutý nebo
-   vědomě odložený. Den, na který se nikdo nepodíval, není nula — není. */
-export function tmPraxeDny(st, flowBy) {
-  const archiv = flowBy || {};
-  const klice = new Set([...Object.keys(archiv), ...Object.keys(st.edits || {})]);
-  const out = [];
-  klice.forEach((d) => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
-    if (!st.has(d)) return;
-    const den = st.getDay(d);
-    const h = den.h || EMPTY_H;
-    if (!h.some((x) => x === 1 || x === 2)) return;
-    out.push(den);
-  });
-  out.sort((a, b) => (a.d || "").localeCompare(b.d || ""));
-  return out;
+// A boundary keeps the last plan in force BEFORE the date of the edit.
+// The first change of each local day wins. No day records are migrated.
+export function withPracticeHabits(coll, habitDefs, date = todayISO()) {
+  const next = { ...coll, habitDefs };
+  if (Object.hasOwn(coll.habitSlotsBefore || {}, date)) return next;
+  const before = activeSlots(coll.habitDefs);
+  const after = new Set(activeSlots(habitDefs));
+  if (after.size === before.length && before.every(slot => after.has(slot))) return next;
+  return { ...next, habitSlotsBefore: { ...coll.habitSlotsBefore, [date]: before } };
 }
 
-export function tmHabitStats(dny, sloty) {
+export function practiceHabitDay(date, h, coll) {
+  const history = coll.habitSlotsBefore || {};
+  const change = Object.keys(history).filter(key => key > date && Array.isArray(history[key])).sort()[0];
+  const habitSlots = change ? history[change] : activeSlots(coll.habitDefs);
+  const n = habitSlots.length;
+  let c = 0, r = 0;
+  for (const slot of habitSlots) {
+    if (kept(h[slot])) c++;
+    if (h[slot] === 2) r++;
+  }
+  return { habitSlots, c, r, n, p: n ? Math.round(100 * c / n) : 0 };
+}
+
+export function tmPraxeDny(st, flowBy, end = todayISO()) {
+  const dates = new Set([...Object.keys(flowBy || {}), ...Object.keys(st.edits || {})]);
+  const out = [];
+  for (const d of dates) {
+    if (d > end || !/^\d{4}-\d{2}-\d{2}$/.test(d) || shiftISO(d, 0) !== d || !st.has(d)) continue;
+    const day = st.getDay(d);
+    if (day.c > 0) out.push(day);
+  }
+  return out.sort((a, b) => a.d.localeCompare(b.d));
+}
+
+export function practiceWindow(days, end, size) {
+  const byDate = new Map(days.map(day => [day.d, day]));
+  return Array.from({ length: size }, (_, i) => byDate.get(shiftISO(end, i + 1 - size)));
+}
+
+export function tmHabitStats(dny, sloty, end = todayISO()) {
   const days = dny.length;
   const splneno = dny.reduce((a, e) => a + (e.c || 0), 0);
   const zeVsech = dny.reduce((a, e) => a + (e.n || 0), 0);
   const avg = zeVsech ? Math.round((splneno / zeVsech) * 100) : 0;
-  const perfect = dny.filter((e) => (e.n || 0) > 0 && e.c === e.n).length;
+  const full = day => day.n > 0 && day.c === day.n;
+  const perfect = dny.filter(full).length;
+  // Today may still be in progress. A missing or unfinished past day breaks the run.
+  const currentRun = matches => {
+    let i = days - 1, expected = end, count = 0;
+    if (dny[i]?.d !== end || !matches(dny[i])) {
+      if (dny[i]?.d === end) i--;
+      expected = shiftISO(end, -1);
+    }
+    while (i >= 0 && dny[i].d === expected && matches(dny[i])) {
+      count++;
+      i--;
+      expected = shiftISO(expected, -1);
+    }
+    return count;
+  };
   const totals = {}, streaks = {};
-  (sloty || []).forEach((j) => {
-    totals[j] = dny.reduce((a, e) => a + (((e.h || [])[j] === 1) ? 1 : 0), 0);
-    let s = 0;
-    for (let i = dny.length - 1; i >= 0; i--) { if ((dny[i].h || [])[j] === 1) s++; else break; }
-    streaks[j] = s;
-  });
-  return { days, avg, perfect, totals, streaks };
+  for (const slot of sloty || []) {
+    const matches = day => kept(day.h?.[slot]) && (!day.habitSlots || day.habitSlots.includes(slot));
+    totals[slot] = dny.filter(matches).length;
+    streaks[slot] = currentRun(matches);
+  }
+  return { days, avg, perfect, perfectStreak: currentRun(full), totals, streaks };
 }
 
 /** Tělo · čtení dne z archivu i ze zápisů. `detailsBy` je archiv, může být prázdný. */
 export const tmWbOf = (st, d, detailsBy) => {
+  if (st.coll?.praxeStart && d < st.coll.praxeStart) return null;
   const archiv = detailsBy || {};
   const e = (st.edits[d] || {}).wb || null;
   const a = archiv[d] || null;
@@ -397,7 +432,7 @@ export const tmWbOf = (st, d, detailsBy) => {
 export const tmWbDates = (st, detailsBy) => Array.from(new Set([
   ...Object.keys(detailsBy || {}),
   ...Object.keys(st.edits).filter((d) => st.edits[d] && st.edits[d].wb),
-])).sort().reverse();
+])).filter(d => !st.coll?.praxeStart || d >= st.coll.praxeStart).sort().reverse();
 
 /** Tři pečetě. Kresby si dodá aplikace; uložené klíče zůstávají stejné. */
 export function makeWbZnameni(icons) {
@@ -415,11 +450,26 @@ export function makeWbZnameni(icons) {
 export function createPracticeStats({ React, useStore, flowBy }) {
   return function usePraxeStats() {
     const st = useStore();
-    const sloty = st.activeHabits().map((x) => x.slot);
+    // Update an open overview at local midnight and when a suspended tab wakes.
+    const [end, setEnd] = React.useState(todayISO);
+    React.useEffect(() => {
+      let timer;
+      const refresh = () => {
+        clearTimeout(timer);
+        setEnd(todayISO());
+        const midnight = new Date();
+        midnight.setHours(24, 0, 0, 0);
+        timer = setTimeout(refresh, Math.max(1, midnight.getTime() - Date.now()));
+      };
+      refresh();
+      document.addEventListener("visibilitychange", refresh);
+      return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", refresh); };
+    }, []);
     return React.useMemo(() => {
-      const dny = tmPraxeDny(st, flowBy);
-      return { dny, sloty, ...tmHabitStats(dny, sloty) };
+      const sloty = st.activeHabits().map((x) => x.slot);
+      const dny = tmPraxeDny(st, flowBy, end);
+      return { dny, sloty, end, ...tmHabitStats(dny, sloty, end) };
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [st.edits, st.coll]);
+    }, [st.edits, st.coll, end]);
   };
 }

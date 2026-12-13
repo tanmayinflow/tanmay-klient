@@ -9,6 +9,20 @@ const score = (value, key) => {
 };
 const average = values => values.length ? Math.round(values.reduce((a,b)=>a+b,0) / values.length * 10) / 10 : null;
 
+// Input slots are calendar days, including days with no measurements.
+// Use the exact score validation of the summary and never bridge unknown values.
+export function bodyChartRuns(days, key) {
+  const runs = [];
+  let run = null;
+  days.forEach((day, i) => {
+    const value = score(day?.wb?.[key], key);
+    if (value === null) { run = null; return; }
+    if (!run) { run = []; runs.push(run); }
+    run.push([i, value]);
+  });
+  return runs;
+}
+
 export function practiceReviewSummary(records, endDate, reflectionKeys) {
   const end = dayNumber(endDate);
   const unique = new Map();

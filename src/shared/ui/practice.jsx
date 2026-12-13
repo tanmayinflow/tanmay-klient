@@ -1,7 +1,8 @@
 import { TmIcon as FamilyIcon } from "./icons.jsx";
-import { tvar } from "../lang/lang.js";
+import { PracticeOverviewContent } from "./practiceOverview.jsx";
 import { CalendarTimedRow, calendarScheduleRows } from "./calendarTimed.jsx";
 import { toggleCalendarEventDone } from "../product/calendarTimed.js";
+import { openPracticeJournal, practiceJournalLink } from "../product/practiceLinks.js";
 // GENERATED · SHARED PRODUCT CORE — do not edit inside an application repository.
 // Canonical source: Work/web-application/Shared/product-core/ui/practice.jsx
 // Change it there, then run `npm run shared:sync` in the outer workspace.
@@ -26,15 +27,15 @@ import React, { useState } from "react";
 import { PracticeCalendarExport } from "./practiceCalendar.jsx";
 import { wellbeingPalette } from "./wellbeingPalette.js";
 import { TmIcon, tmIconId, createIconUI } from "./icons.jsx";
-import { restorePracticeHabitDefaults, keepRestoredHabitTranslations } from "../product/practice.js";
-import { practiceReviewSummary } from "../product/practiceReview.js";
+import { restorePracticeHabitDefaults, keepRestoredHabitTranslations, practiceWindow } from "../product/practice.js";
+import { bodyChartRuns, practiceReviewSummary } from "../product/practiceReview.js";
 
 export function createPracticeUI(deps) {
   const {
     useT, useStore, L, hexA, uid,
-    Bindu, Tag, Eyebrow, Callout, Check, DotMeter, Toggle, LinkPill, Prazdno,
+    Bindu, Tag, Eyebrow, Callout, Check, DotMeter, Toggle, LinkPill,
     BufferedInput, RichArea, RichText, AttachmentStrip,
-    BookIcon, PenIcon, TmWbMiska, TmWbDiamant, TmWbKruh,
+    PenIcon, TmWbMiska, TmWbDiamant, TmWbKruh,
     subLabel, metaLabel, calBtn, iconBtn, tmBuzz, tmPlain, jCanonTag,
     EMPTY_H, HABIT_DEFS, DAY_STATUS_DEFS, PLAN_QS, PLAN_QS_HLOUBKA, PLAN_QS_STARE,
     TM_PROMPT_OKRUH, tmPromptFor, TM_PRAHY, tmPrahKlic, tmPrahMa,
@@ -116,11 +117,12 @@ export function createPracticeUI(deps) {
   function DayTasks({ date, onOpenGoal }) {
     const { t } = useT();
     const st = useStore();
-    // název cíle je odkaz · Kompas ho otevře u sebe, jinde se do Cílů doskočí
+    // The client routes openTarget itself. The main app needs an explicit go.
+    const canOpenGoal = onOpenGoal || (st.compassAvailable !== false && (st.caps || caps)?.compass !== false && st.setOpenTarget);
     const openG = (name) => {
       if (onOpenGoal) { onOpenGoal(name); return; }
-      if (st.setOpenTarget) st.setOpenTarget({ kind: "goal", id: name });
-      st.go && st.go("cile");
+      st.setOpenTarget({ kind: "goal", id: name });
+      st.go?.("kompas");
     };
     /* Cíl dne je cíl. Dřív se na to ptalo: „tohle zatím není cíl v Kompasu,
        založit ho a otevřít?" — jenže odpověď byla vždycky ano, protože jinak
@@ -148,12 +150,12 @@ export function createPracticeUI(deps) {
         {tasks.map((task) => (
           <div key={task.id} className="tm-row" data-tm-surface="row" data-tm-surface-active={!!task.done} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 6px", margin: "0 -6px" }}>
             <button onClick={() => zmen((list) => list.map((x) => x.id === task.id ? { ...x, done: !x.done } : x))} aria-label={(task.done ? L("Odškrtnout ", "Uncheck ") : L("Zaškrtnout ", "Check ")) + task.text} aria-pressed={!!task.done} className="tm-tap-c" style={{ background: "transparent", border: "none", cursor: "pointer", padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center" }}><Check done={!!task.done} /></button>
-            {/* každý řádek je odkaz · cíl z Kompasu se otevře, ručně psaný se dá povýšit */}
-            <button onClick={() => (task.goal || goalNames.indexOf(task.text) >= 0) ? openG(task.text) : openOrMake(task.text)}
+            {/* A removed goal must not open an empty sheet or be silently recreated. */}
+            {canOpenGoal && (!task.goal || goalNames.includes(task.text)) ? <button onClick={() => openOrMake(task.text)}
               title={(task.goal || goalNames.indexOf(task.text) >= 0) ? L("Otevřít cíl", "Open the goal") : L("Založit z toho cíl v Kompasu", "Make this a goal in the Compass")}
               className="tm-goallink" style={{ flex: 1, minWidth: 0, minHeight: 34, display: "flex", alignItems: "center", textAlign: "left", background: "transparent", border: "none", padding: "4px 0", cursor: "pointer", fontFamily: "var(--tm-font-body)", fontSize: 13, color: task.done ? t.textMuted : t.text, textDecoration: task.done ? "line-through" : "none" }}>
               {(task.goal || goalNames.indexOf(task.text) >= 0) && <span style={{ color: t.accent, marginRight: 6 }}>◎</span>}<span className="tm-goallink-t">{task.text}</span>
-            </button>
+            </button> : <span style={{flex:1,minWidth:0,overflowWrap:"anywhere",fontFamily:"var(--tm-font-body)",fontSize:13,color:task.done?t.textMuted:t.text,textDecoration:task.done?"line-through":"none"}}>{task.text}</span>}
             <button title={L("Odebrat", "Remove")} aria-label={L("Odebrat ", "Remove ") + task.text} onClick={() => zmen((list) => list.filter((x) => x.id !== task.id))} style={{ background: "transparent", border: "none", color: t.textMuted, cursor: "pointer", fontSize: 13, width: 40, height: 40, margin: "-8px -10px -8px 0", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><FamilyIcon id="close" size={16} style={{ display: "inline-block", verticalAlign: "middle" }} /></button>
           </div>
         ))}
@@ -330,6 +332,9 @@ export function createPracticeUI(deps) {
     const archive = st.coll.jImported ? [] : (journalArchive || []).filter((e) => e.d === date && (e.b || (e.n && e.n !== "Untitled")));
     const mine = (st.coll.journal || []).filter((e) => e.date === date);
     const empty = archive.length === 0 && mine.length === 0;
+    const chosen = mine.some(entry => entry.id === sel) ? sel : null;
+    const readingArchive = archive.some((_, i) => sel === "a" + i);
+    const target = readingArchive ? null : practiceJournalLink(st, date, todayISO(), chosen);
     const preview = (txt) => tmPlain(txt).split("\n").map((x) => x.trim()).filter(Boolean)[0] || "";
     const row = (key, title, tags, text, isOpen, onToggle, body) => (
       <div key={key} data-tm-surface="row" data-tm-surface-active={!!isOpen} data-tm-surface-editor={!!isOpen} style={{ background: t.sheet, border: `1px solid ${t.borderSoft}`, borderRadius: 8, margin: "6px 0", boxShadow: isOpen ? t.shadow : "none" }}>
@@ -345,9 +350,9 @@ export function createPracticeUI(deps) {
 
     return (
       <div aria-label={L("Deník dne", "Journal for this day")} role="region" data-practice-journal style={{ marginTop: 14, paddingTop: 12 }}>
-        <div style={{ display: "flex", alignItems: "center", marginBottom: 6 }}>
-          <LinkPill icon={<span style={{ color: t.sand, display: "inline-flex" }}><PenIcon size={12} /></span>} label={L("Otevřít deník", "Open journal")} onClick={() => go("denik")} />
-        </div>
+        {target && <div style={{ display: "flex", alignItems: "center", marginBottom: 6 }}>
+          <LinkPill icon={<span style={{ color: t.sand, display: "inline-flex" }}><PenIcon size={12} /></span>} label={target.kind === "today" ? L("Otevřít deník", "Open journal") : L("Otevřít zápis v Deníku", "Open entry in journal")} onClick={() => openPracticeJournal(st, go, date, todayISO(), chosen)} />
+        </div>}
         {/* prázdný dnešek podává pero · založí TENTÝŽ zápis, který otevírá Deník — jedna entita dne */}
         {empty && date === todayISO() && (
           <button className="tm-dash" onClick={() => { const id = uid(); st.addEntry("journal", { id, date, title: "", tag: "Den", text: "" }); setSel(id); }} style={{ background: "transparent", border: `1px solid transparent`, borderRadius: 8, padding: "10px 14px", cursor: "pointer", color: t.inkSand, fontFamily: "var(--tm-font-body)", fontSize: 13, width: "100%", textAlign: "left" }}><FamilyIcon id="add" size={16} label={L("Přidat","Add")} style={{ display: "inline-block", verticalAlign: "middle" }} />{L("Zápis dne…", "Today's entry…")}</button>
@@ -498,40 +503,61 @@ export function createPracticeUI(deps) {
     const colors = wellbeingPalette(t, tags);
     const st = useStore();
     const date = st.selDate;
+    const end = todayISO();
     const wbOf = (d) => tmWbOf(st, d);
-    const dates = tmWbDates(st);
-    const recent = dates.slice(0, 10);
-    const last30 = dates.slice(0, 30).reverse();
+    const recent = tmWbDates(st).filter(d => d <= end && /^\d{4}-\d{2}-\d{2}$/.test(d) && shiftISO(d, 0) === d).slice(0, 10);
+    // Jeden sloupec na kalendářní den. Chybějící údaj přeruší jen vlastní řadu.
+    const days = Array.from({ length: 30 }, (_, i) => {
+      const d = shiftISO(end, i - 29);
+      return { date: d, wb: wbOf(d) };
+    });
+    const { metrics } = practiceReviewSummary(days, end, []);
+    const number = new Intl.NumberFormat(L("cs-CZ", "en-GB"), { maximumFractionDigits: 1 });
     const W = 600, H = 44;
-    const mkPts = (vals) => vals.map((v, i) => `${vals.length > 1 ? (i / (vals.length - 1)) * W : 0},${H - (Math.max(0, Math.min(5, v)) / 5) * (H - 4) - 2}`).join(" ");
-    const ptsWell = mkPts(last30.map((d) => { const w = wbOf(d); return w ? w.well : 0; }));
-    /* Průměr se počítá tady a teď. Dřív se bral z DETAIL_STATS — čísla
-       zamrzlá v importu, která po jeho vyprázdnění tvrdila „ø 3,6" nad
-       prázdným grafem. */
-    const prumer = (() => {
-      const v = dates.map((d) => { const w = wbOf(d); return w ? w.well : 0; }).filter((x) => x > 0);
-      return v.length ? (v.reduce((a, x) => a + x, 0) / v.length).toFixed(1) : null;
-    })();
-    const ptsEnergy = mkPts(last30.map((d) => { const w = wbOf(d); return w ? w.energy : 0; }));
+    const segments = key => bodyChartRuns(days, key).map(run => run.map(([i, value]) => ({
+      x: 5 + i * (W - 10) / 29, y: H - 4 - value * (H - 8) / 5,
+    })));
     const fmtShort = (iso) => { const [, m, d] = iso.split("-"); return (+d) + "." + (+m) + "."; };
+    const labels = { well: L("Potenciál", "Potential"), energy: L("Energie", "Energy") };
+    const period = L("Posledních 30 dní", "Last 30 days") + " · " + fmtShort(days[0].date) + " – " + fmtShort(end);
     return (
       <div>
-        {/* potential + energy over time */}
-        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" style={{ width: "100%", height: H, display: "block" }}>
-          <polyline points={`0,${H} ${ptsWell} ${W},${H}`} fill={hexA(colors.well, 0.10)} stroke="none" />
-          <polyline points={ptsEnergy} fill="none" stroke={colors.energy} strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round" strokeDasharray="4 3" />
-          <polyline points={ptsWell} fill="none" stroke={colors.well} strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" />
-        </svg>
+        {metrics.well.count || metrics.energy.count ? (
+          <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" style={{ width: "100%", height: H, display: "block" }}
+            role="img" aria-label={L("Potenciál a energie. Mezery označují chybějící údaje.", "Potential and energy. Gaps indicate missing readings.")}>
+            {["well", "energy"].map(key => (
+              <g key={key} data-body-series={key}>
+                {segments(key).map(run => {
+                  const first = run[0], last = run[run.length - 1];
+                  const dashed = key === "energy";
+                  if (run.length === 1) return <circle key={first.x} cx={first.x} cy={first.y} r={dashed ? 3 : 2}
+                    fill={dashed ? "none" : colors[key]} stroke={colors[key]} strokeWidth={dashed ? 1.4 : 0} />;
+                  const points = run.map(p => `${p.x},${p.y}`).join(" ");
+                  return (
+                    <g key={first.x}>
+                      {!dashed && <polygon points={`${first.x},${H} ${points} ${last.x},${H}`} fill={hexA(colors.well, 0.10)} />}
+                      <polyline points={points} fill="none" stroke={colors[key]} strokeWidth={dashed ? 1.4 : 1.6} strokeLinejoin="round" strokeLinecap="round" strokeDasharray={dashed ? "4 3" : undefined} />
+                    </g>
+                  );
+                })}
+              </g>
+            ))}
+          </svg>
+        ) : null}
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 14px", marginTop: 4, marginBottom: 12 }}>
-          <span style={{ ...subLabel(t), marginBottom: 0, display: "inline-flex", alignItems: "center", gap: 6 }}><span style={{ width: 14, height: 2, background: colors.well, display: "inline-block" }} />{L("Potenciál", "Potential")}{prumer ? " · ø " + prumer : ""}</span>
-          <span style={{ ...subLabel(t), marginBottom: 0, display: "inline-flex", alignItems: "center", gap: 6 }}><span style={{ width: 14, height: 0, borderTop: `2px dashed ${colors.energy}`, display: "inline-block" }} />{L("Energie", "Energy")}</span>
-          <span style={{ ...subLabel(t), marginBottom: 0 }}>{L("posledních", "last")} {last30.length} {L("zaznamenaných dní", "recorded days")}</span>
+          {["well", "energy"].map(key => (
+            <span key={key} style={{ ...subLabel(t), marginBottom: 0, display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <span style={{ width: 14, borderTop: `2px ${key === "well" ? "solid" : "dashed"} ${colors[key]}`, display: "inline-block" }} />
+              {labels[key]} · {metrics[key].average === null ? L("bez údajů", "no data") : "ø " + number.format(metrics[key].average)}
+            </span>
+          ))}
+          <span style={{ ...subLabel(t), marginBottom: 0 }}>{period}</span>
         </div>
 
         {/* recent days — horizontal scroll on narrow screens */}
         <div style={{ overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
         <div style={{ minWidth: 540 }}>
-        {recent.map((d, i) => {
+        {recent.map((d) => {
           const w = wbOf(d);
           return (
             <button key={d} data-tm-surface="row" data-tm-surface-active={d === date} onClick={() => st.setSelDate(d)} title={L("Otevřít den", "Open day")} style={{ width: "100%", textAlign: "left", background: d === date ? t.card : "transparent", border: "none", cursor: "pointer", display: "grid", gridTemplateColumns: "44px 44px auto auto auto auto 1fr", alignItems: "center", gap: 12, padding: "8px 6px", borderBottom: "none", borderRadius: 6 }}>
@@ -589,7 +615,6 @@ export function createPracticeUI(deps) {
     const curYM = todayISO().slice(0, 7);
     const [ym, setYm] = useState(curYM);
     const shiftYM = (m, k) => { const [y, mo] = m.split("-").map(Number); const d = new Date(y, mo - 1 + k, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
-    const HTOT = st.activeHabits().length;
     const [Y, Mo] = ym.split("-").map(Number);
     const first = new Date(Y, Mo - 1, 1);
     const startW = (first.getDay() + 6) % 7;
@@ -619,66 +644,78 @@ export function createPracticeUI(deps) {
             const iso = `${Y}-${String(Mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
             const day = st.getDay(iso);
             const tracked = st.has(iso);
-            const frac = day.c / Math.max(1, day.n != null ? day.n : st.activeHabits().length);
+            const frac = tracked && day.n ? day.c / day.n : 0;
+            const detail = tracked && day.n ? fmtCZ(iso) + " · " + day.c + "/" + day.n + (day.r ? L(" · odloženo ", " · set aside ") + day.r : "") : "";
             const sel = st.selDate === iso;
             return (
-              <button key={i} onClick={() => pick(iso)} title={tracked ? `${d}. ${Mo}. — ${day.c}/${HTOT}` : `${d}.`} className="tm-cal-day" style={{ aspectRatio: "1", borderRadius: 10, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3, fontFamily: "var(--tm-font-body)", fontSize: 12, cursor: "pointer", color: sel ? t.heading : tracked ? t.text : t.textMuted, background: sel ? t.activeNav : t.mode === "light" ? hexA(t.heading, 0.035) : "rgba(255,255,255,0.035)", border: sel ? `1.5px solid ${t.accent}` : iso === todayISO() ? `1px solid ${hexA(t.accent, 0.55)}` : "1px solid transparent", transition: "background .2s ease, border-color .2s ease" }}><span style={{ lineHeight: 1 }}>{d}</span><span style={{ width: 5, height: 5, borderRadius: "50%", background: tracked ? hexA(t.accent, 0.35 + frac * 0.65) : "transparent" }} /></button>
+              <button key={i} onClick={() => pick(iso)} title={detail || `${d}.`} aria-label={detail || iso} className="tm-cal-day" style={{ aspectRatio: "1", borderRadius: 10, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3, fontFamily: "var(--tm-font-body)", fontSize: 12, cursor: "pointer", color: sel ? t.heading : tracked ? t.text : t.textMuted, background: sel ? t.activeNav : t.mode === "light" ? hexA(t.heading, 0.035) : "rgba(255,255,255,0.035)", border: sel ? `1.5px solid ${t.accent}` : iso === todayISO() ? `1px solid ${hexA(t.accent, 0.55)}` : "1px solid transparent", transition: "background .2s ease, border-color .2s ease" }}><span style={{ lineHeight: 1 }}>{d}</span><span style={{ width: 5, height: 5, borderRadius: "50%", background: tracked ? hexA(t.accent, 0.35 + frac * 0.65) : "transparent" }} /></button>
             );
           })}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 12, justifyContent: "flex-end" }}>
           <span style={{ ...subLabel(t), marginBottom: 0 }}>{L("méně", "less")}</span>
           {[0.35, 0.55, 0.8, 1].map((o, i) => <span key={i} style={{ width: 6, height: 6, borderRadius: "50%", background: hexA(t.accent, o) }} />)}
-          <span style={{ ...subLabel(t), marginBottom: 0 }}>{HTOT}/{HTOT}</span>
+          <span style={{ ...subLabel(t), marginBottom: 0 }}>{L("vše", "all")}</span>
         </div>
       </div>
       </div>
     );
   }
 
-  function HabitMatrix() {
+  function HabitMatrix({ dny, end, streaks }) {
     const { t } = useT();
     const st = useStore();
     const N = 14;
-    const { dny, streaks, totals } = usePraxeStats();
-    const recent = dny.slice(-N);
+    const recent = practiceWindow(dny, end, N);
+    const dates = recent.map((_, i) => shiftISO(end, i + 1 - N));
+    const grid = { display: "grid", gridTemplateColumns: `174px repeat(${N}, 1fr) 44px`, alignItems: "center", gap: 4 };
     return (
-      <div style={{ overflowX: "auto" }}>
-        <div style={{ minWidth: 520 }}>
-          {st.activeHabits().map(({ icon, iconId, name, slot: j }) => (
-            <div key={name} style={{ display: "grid", gridTemplateColumns: `190px repeat(${N}, 1fr) 56px`, alignItems: "center", gap: 4, padding: "5px 0", borderBottom: `1px solid ${t.borderSoft}` }}>
-              <span style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: "var(--tm-font-body)", fontSize: 13, color: t.text }}>
-                <HabitGlyph slot={j} icon={icon} iconId={iconId} size={16} />{name}
-              </span>
-              {recent.map((e, i) => (
-                // odloženo z rozhodnutí není díra · vlásek místo prázdna
-                <span key={i} title={`${e.d} — ${e.h[j] === 1 ? "✓" : e.h[j] === 2 ? "—" : "·"}`} className="tm-cellpop" style={{ height: 16, borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center", background: e.h[j] === 1 ? t.success : (t.mode === "light" ? hexA(t.heading, 0.065) : hexA(t.text, 0.06)) }}>{e.h[j] === 2 ? <span style={{ width: 8, height: 1.5, borderRadius: 1, background: t.textMuted }} /> : null}</span>
-              ))}
-              <span style={{ textAlign: "right", fontFamily: "var(--tm-font-body)", fontSize: 12, color: t.textMuted }}>{(streaks[j] || 0) > 0 ? <span style={{ color: t.accent }}>{streaks[j]}</span> : (totals[j] || 0)}</span>
+      <div>
+        <div style={{ overflowX: "auto" }}>
+          <div style={{ minWidth: 520 }}>
+            <div style={{ ...grid, fontFamily: "var(--tm-font-body)", fontSize: 12, textAlign: "center", color: t.textMuted }}>
+              <span style={{ textAlign: "left" }}>{L("Posledních 14 dní", "Last 14 days")}</span>
+              {dates.map(d => <span key={d} title={fmtCZ(d)}>{Number(d.slice(-2))}</span>)}
+              <span style={{ textAlign: "right" }}>{L("Série", "Streak")}</span>
             </div>
-          ))}
-          <div style={{ ...subLabel(t), marginTop: 8 }}>{L("Posledních", "Last")} {Math.min(N, recent.length)} {L("zaznamenaných dní · měď = aktuální série", "recorded days · copper = current streak")}</div>
+            {st.activeHabits().map(({ icon, iconId, name, slot: j }) => (
+              <div key={j} style={{ ...grid, padding: "5px 0", borderBottom: `1px solid ${t.borderSoft}` }}>
+                <span style={{ display: "flex", alignItems: "center", gap: 8, fontFamily: "var(--tm-font-body)", fontSize: 13, color: t.text, overflowWrap: "anywhere" }}>
+                  <HabitGlyph slot={j} icon={icon} iconId={iconId} size={16} />{name}
+                </span>
+                {recent.map((e, i) => {
+                  const value = e?.habitSlots?.includes(j) ? e.h[j] : 0;
+                  const label = fmtCZ(dates[i]) + " · " + (value === 1 ? L("splněno", "done") : value === 2 ? L("vědomě odloženo", "set aside") : L("bez záznamu", "no entry"));
+                  return <span key={dates[i]} role="img" aria-label={label} title={label} className="tm-cellpop"
+                    style={{ height: 16, borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center", background: value === 1 ? t.success : value === 2 ? hexA(t.success, .24) : hexA(t.text, .065) }}>
+                    {value === 2 && <span style={{ width: 8, height: 1.5, borderRadius: 1, background: t.text }} />}
+                  </span>;
+                })}
+                <span style={{ textAlign: "right", fontFamily: "var(--tm-font-body)", fontSize: 12, color: t.accentInk || t.accent }}>{streaks[j] || 0}</span>
+              </div>
+            ))}
+          </div>
         </div>
+        <p style={{ margin: "8px 0 0", fontFamily: "var(--tm-font-body)", fontSize: 13, lineHeight: 1.55, color: t.textSec }}>
+          {L("Čárka značí vědomé odložení. Počítá se jako splnění návyku i do série.", "A dash marks a deliberate deferral. It counts towards completion and your streak.")}
+        </p>
       </div>
     );
   }
 
-  function MiniChart() {
+  function MiniChart({ dny, end }) {
     const { t } = useT();
-    const N = 30;
-    const { dny } = usePraxeStats();
-    const recent = dny.slice(-N);
-    // podíl, ne devítka · jmenovatel nese sám den (odložené návyky se nepočítají)
-    const podil = (e) => (e.n ? Math.max(0, Math.min(1, e.c / e.n)) : 0);
+    const recent = practiceWindow(dny, end, 30);
     return (
       <div>
         <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 90, padding: "0 2px" }}>
-          {recent.map((e, i) => (
-            // plný den je jediné měděné gesto v grafu · ostatní dny nese šalvěj
-            <div key={i} title={`${e.d} — ${e.c}/${e.n} (${e.p}%)`} style={{ flex: 1, height: `${podil(e) * 100}%`, minHeight: 2, borderRadius: 3, background: (e.n && e.c === e.n) ? t.accent : hexA(t.success, 0.4 + podil(e) * 0.5) }} />
-          ))}
+          {recent.map((e, i) => {
+            const date = fmtCZ(shiftISO(end, i - 29));
+            const label = e ? `${date} · ${e.c}/${e.n} (${e.p}%)` : date + " · " + L("bez záznamu", "no entry");
+            return <div key={date} role="img" aria-label={label} title={label} style={{ flex: 1, height: e ? `${e.c / e.n * 100}%` : 0, borderRadius: 3, background: !e ? "transparent" : e.c === e.n ? t.accent : hexA(t.success, .4 + e.c / e.n * .5) }} />;
+          })}
         </div>
-        <div style={{ ...subLabel(t), marginTop: 8 }}>{L("Splněné návyky / den · posledních", "Habits done / day · last")} {Math.min(N, recent.length)} {L("zaznamenaných dní", "recorded days")}</div>
+        <div style={{ ...subLabel(t), marginTop: 8 }}>{L("Splněné návyky · posledních 30 dní", "Habits kept · last 30 days")}</div>
       </div>
     );
   }
@@ -1039,13 +1076,15 @@ export function createPracticeUI(deps) {
     const date = st.selDate;
     const day = st.getDay(date);
     const tracked = st.has(date);
-    const HTOT = st.activeHabits().length;
-    const DEN = Math.max(0, HTOT - (day.r || 0));   // kolik jich dnes vůbec platí
+    const displayHabits = day.habitSlots
+      ? st.habitDefs().filter(habit => day.habitSlots.includes(habit.slot))
+      : st.activeHabits();
+    const DEN = day.n;
     // dvě rychlá klepnutí po sobě četla týž snímek `day.h` a druhé přepsalo první
     const uloz = (j, v) => {
       let vysl = null;
       st.updateDay(date, (d) => {
-        const h = (d.h || EMPTY_H).slice();
+        const h = (d.h || day.h || EMPTY_H).slice();
         while (h.length <= j) h.push(0);
         h[j] = v;
         vysl = h;
@@ -1076,9 +1115,8 @@ export function createPracticeUI(deps) {
       const h = uloz(j, day.h[j] === 1 ? 0 : 1);
       // jemný hmat · doknutí odpoví, plný den odpoví o něco hlouběji (řídí Vibrace v nastavení časovače)
       if (h[j] === 1) {
-        const done = st.activeHabits().reduce((a, x) => a + (h[x.slot] === 1 ? 1 : 0), 0);
-        const zbyva = st.activeHabits().reduce((a, x) => a + (h[x.slot] === 2 ? 0 : 1), 0);
-        tmBuzz(done >= zbyva ? [16, 70, 26] : [10], st.tmCfg().haptics);
+        const done = displayHabits.filter(x => h[x.slot] === 1 || h[x.slot] === 2).length;
+        tmBuzz(done >= DEN ? [16, 70, 26] : [10], st.tmCfg().haptics);
       }
     };
     return (
@@ -1112,17 +1150,21 @@ export function createPracticeUI(deps) {
 
         {st.editMode || editingHabits ? (
           <div><HabitInlineEditor />{editingHabits && !st.editMode && <button onClick={()=>setEditingHabits(false)} style={{...calBtn(t,false),minHeight:44,marginTop:8}}>{L("Hotovo", "Done")}</button>}</div>
-        ) : !st.activeHabits().length ? (
+        ) : !displayHabits.length && date < todayISO() ? (
+          <p style={{ color: t.textMuted }}>{L("Pro tento den nejsou nastavené návyky.", "No habits were set for this day.")}</p>
+        ) : !displayHabits.length ? (
           <div style={{padding:"10px 0 18px"}}>
             <p style={{fontFamily:"var(--tm-font-body)",fontSize:14,color:t.textSec,lineHeight:1.6}}>{L("Vyber si jednu maličkost, ke které se chceš pravidelně vracet.", "Choose one small thing you want to return to regularly.")}</p>
             <button data-guide="praxe.habits" onClick={()=>{const defs=st.habitDefs();st.setHabitDefs([...defs,{slot:defs.reduce((m,d)=>Math.max(m,d.slot),-1)+1,icon:"○",name:L("Nový návyk","New habit")}]);setEditingHabits(true);}} style={{...calBtn(t,false),minHeight:44,color:t.accentInk||t.accent}}>{L("Přidat návyk", "Add a habit")}</button>
           </div>
         ) : (
         <div className="tm-habitgrid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px,1fr))", gap: 8, marginTop: prah === "rano" ? 4 : 0 }}>
-          {st.activeHabits().map(({ icon, iconId, name, slot: j }, habitIndex) => (
+          {displayHabits.map(({ icon, iconId, name, slot: j }, habitIndex) => (
             <button data-guide={habitIndex===0?"praxe.habits":undefined} key={j} onClick={() => toggle(j)} onPointerDown={() => dolu(j)} onPointerUp={pust} onPointerLeave={pust} onPointerCancel={pust}
               onContextMenu={(e) => e.preventDefault()} className="tm-nav-item tm-hbtn"
-              title={day.h[j] === 2 ? L("Dnes ne, schválně · podrž a vrátí se", "Not today, on purpose · hold to undo") : L("Klepni · drž a odlož na dnešek", "Tap · hold to set aside for today")}
+              aria-pressed={day.h[j] === 1 || day.h[j] === 2}
+                aria-label={day.h[j] === 2 ? name + L(" · odloženo, počítá se jako splněné", " · set aside, counts as complete") : name}
+                title={day.h[j] === 2 ? L("Odloženo · počítá se jako splněné · podržením vrátíš", "Set aside · counts as complete · hold to undo") : L("Klepni · drž a odlož na dnešek", "Tap · hold to set aside for today")}
               style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", minHeight: 48, borderRadius: 8, background: "transparent", border: "none", cursor: "pointer", textAlign: "left" }}>
               {/* prázdné · drženo · odloženo z rozhodnutí — tři podoby, ne dvě */}
               {day.h[j] === 2 ? (
@@ -1161,6 +1203,7 @@ export function createPracticeUI(deps) {
           <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 9, margin: "16px 0 0", animation: "tmsettle .6s ease-out" }}>
             <Bindu size={6} />
             <span style={{ fontFamily: "var(--tm-font-display)", fontStyle: "italic", fontSize: 17, color: t.inkSand || t.sand }}>{L("Den držen.", "The day held.")}</span>
+            {day.r > 0 && <span style={{ fontSize: 12, color: t.textSec }}>{day.c}/{DEN} · {L("odloženo ", "set aside ")}{day.r}</span>}
           </div>
         )}
 
@@ -1199,76 +1242,14 @@ export function createPracticeUI(deps) {
     );
   }
 
-  function ReviewBodyOverview() {
-    const {t}=useT(),st=useStore();
-    const questions=[...PLAN_QS,...PLAN_QS_HLOUBKA,...PLAN_QS_STARE];
-    const dates=Array.from(new Set([...Object.keys(st.edits||{}),...tmWbDates(st)]));
-    const records=dates.map(date=>({date,wb:tmWbOf(st,date),plan:Object.fromEntries(questions.map(q=>[q.key,tmPlain(st.getDay(date).plan?.[q.key]||'')]))}));
-    const summary=practiceReviewSummary(records,todayISO(),questions.map(q=>q.key));
-    const metricNames={sleep:L("Spánek","Sleep"),mood:L("Nálada","Mood"),energy:L("Energie","Energy"),well:L("Potenciál dne","Daily potential")};
-    const number=value=>new Intl.NumberFormat(L("cs-CZ","en-GB"),{maximumFractionDigits:1}).format(value);
-    const energy=summary.metrics.energy;
-    return <section data-practice-review-overview style={{marginTop:30,fontFamily:"var(--tm-font-body)"}}>
-      <Eyebrow>{L("Ohlédnutí a tělo","Review and body")}</Eyebrow>
-      <p style={{fontFamily:"var(--tm-font-body)",fontSize:13,color:t.textSec,lineHeight:1.65}}>{L("Posledních 30 dní","Last 30 days")} · {L("ohlédnutí","reviews")} {summary.reflectionDays}/30 · {L("tělo","body")} {summary.bodyDays}/30</p>
-      <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:"16px 20px",margin:"20px 0"}}>{Object.entries(summary.metrics).map(([key,metric])=><div key={key}>
-        <div style={subLabel(t)}>{metricNames[key]}</div>
-        <div style={{fontFamily:"var(--tm-font-display)",fontSize:26,color:t.text}}>{metric.average===null?"—":number(metric.average)+(key==="sleep"?" h":" / 5")}</div>
-        <div style={{fontSize:12,color:t.textMuted}}>{metric.count?L(`Průměr · záznamů: ${metric.count}`,`Average · records: ${metric.count}`):L("Bez záznamu","No record")}</div>
-      </div>)}</div>
-      {energy.recentCount>=2&&energy.earlierCount>=2&&<p style={{fontSize:13,lineHeight:1.7,color:t.textSec}}>{L(`Průměr energie za posledních 15 dní je ${number(energy.recent)}/5 (${energy.recentCount} ${tvar(energy.recentCount, "záznam", "záznamy", "záznamů")}), v předchozích 15 dnech ${number(energy.earlier)}/5 (${energy.earlierCount} ${tvar(energy.earlierCount, "záznam", "záznamy", "záznamů")}).`,`Average energy in the last 15 days is ${number(energy.recent)}/5 (${energy.recentCount} records), compared with ${number(energy.earlier)}/5 in the preceding 15 days (${energy.earlierCount} records).`)}</p>}
-      {summary.bodyDays>0&&<div style={{display:"flex",gap:"8px 18px",flexWrap:"wrap",fontSize:13,color:t.textSec,marginBottom:16}}>{WB_ZNAMENI.map(({k,cz,en,Ic})=><span key={k} style={{display:"inline-flex",alignItems:"center",gap:6}}><Ic size={15}/>{L(cz,en)} {summary.seals[k]}</span>)}</div>}
-      <p style={{fontSize:13,lineHeight:1.7,color:t.textMuted}}>{L("Prázdné dny se nepočítají jako nula. Porovnej si energii a spánek se svými zápisy; samotná čísla neříkají, co změnu způsobilo.","Empty days do not count as zero. Compare energy and sleep with your notes; the numbers alone do not explain what caused a change.")}</p>
-      {summary.reflections.length>0?<div style={{marginTop:20}}><div style={subLabel(t)}>{L("Poslední ohlédnutí","Recent reviews")}</div>{summary.reflections.slice(0,5).map(row=><details key={row.date} style={{margin:"10px 0"}}><summary style={{cursor:"pointer",minHeight:44,display:"flex",alignItems:"center",gap:8,color:t.text}}><TmIcon id="forward" size={13}/>{fmtCZ(row.date)}<span style={{fontSize:12,color:t.textMuted}}>{row.answers.length} {L(row.answers.length===1?"odpověď":row.answers.length<5?"odpovědi":"odpovědí",row.answers.length===1?"answer":"answers")}</span></summary>{row.answers.map(answer=>{const q=questions.find(item=>item.key===answer.key);return <div key={answer.key} style={{margin:"8px 0 18px"}}><div style={{fontFamily:"var(--tm-font-display)",fontSize:18,color:t.accentInk||t.accent}}>{q?L(q.cz,q.en):answer.key}</div><p style={{fontFamily:"var(--tm-font-display)",fontStyle:"italic",fontSize:18,lineHeight:1.6,whiteSpace:"pre-wrap",overflowWrap:"anywhere",margin:"6px 0"}}>{answer.text}</p></div>;})}</details>)}</div>:<p style={{fontSize:13,color:t.textMuted}}>{L("Až vyplníš večerní Ohlédnutí, najdeš tu své odpovědi vedle přehledu těla.","When you fill in an evening review, your answers will appear here alongside your body overview.")}</p>}
-    </section>;
-  }
-
-  function PraxeOverview({ go }) {
+  function PraxeOverview({ go, onDay }) {
     const { t } = useT();
     const st = useStore();
-    const { dny, days, avg, perfect, streaks, sloty } = usePraxeStats();
-    const pocetNavyku = sloty.length;
-    const nejdelsi = sloty.length ? Math.max(...sloty.map((j) => streaks[j] || 0)) : 0;
-    if (!days) {
-      return (
-        <><Prazdno kind="prvni" plain
-          fakt={L("Zatím tu není zaznamenaný žádný návyk.", "No habit is recorded here yet.")}
-          pozvani={L("Odškrtni dnes první návyk. Přehled začne od něj.", "Tick your first habit today. The overview starts there.")} /><ReviewBodyOverview/></>
-      );
-    }
-    return (
-      <>
-        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "stretch", margin: "4px 0 8px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 16, background: t.card, border: `1px solid ${t.border}`, borderRadius: 10, padding: "14px 18px" }}>
-            <Ring value={avg / 100} label={avg + "%"} />
-            <div><div style={subLabel(t)}>{L("Podíl splněných", "Share of habits")}<br/>{L("návyků", "kept")}</div></div>
-          </div>
-          <StatCard value={days} label={L("Dní se záznamem", "Days with a record")} />
-          {/* Nejdelší řada z hlavní řady zmizela · výpočet zůstává uvnitř pro
-              starší funkce, ale přehled není známka u dveří. Dny s celou praxí
-              zůstávají jako popisný údaj, ne jako druhá pečeť. */}
-          <StatCard value={perfect} label={pocetNavyku ? L(`Dní ${pocetNavyku}/${pocetNavyku}`, `${pocetNavyku}/${pocetNavyku} days`) : L("Plných dní", "Full days")} />
-        </div>
-
-        <div style={{ height: 22 }} />
-        <Eyebrow>{L("Praxe podle dní", "Practice by day")}</Eyebrow>
-        <HabitMatrix />
-
-        <div style={{ height: 22 }} />
-        <Eyebrow>{L("Vývoj v čase", "Over time")}</Eyebrow>
-        <MiniChart />
-
-        <div style={{ height: 22 }} />
-        <Eyebrow>{L("Tělo v čase", "Body over time")}</Eyebrow>
-        <BodyHistory />
-
-        <div style={{ height: 18 }} />
-        <div style={{ display: "flex", gap: 10, alignItems: "center", margin: "4px 0 4px" }}>
-          <LinkPill icon={<span style={{ color: t.sand, display: "inline-flex" }}><BookIcon size={13} /></span>} label={L("Atomic Habits · výpisek", "Atomic Habits · notes")} onClick={() => go("atomic")} />
-        </div>
-        <ReviewBodyOverview/>
-      </>
-    );
+    const stats = usePraxeStats();
+    return <PracticeOverviewContent st={st} t={t} L={L} stats={stats}
+      questions={[...PLAN_QS,...PLAN_QS_HLOUBKA,...PLAN_QS_STARE]}
+      seals={WB_ZNAMENI} plain={tmPlain} wbOf={tmWbOf} wbDates={tmWbDates} go={go}
+      onDay={(date,phase)=>{st.setSelDate(date); onDay?.(phase);}}/>;
   }
 
   // ---- RYTINY NÁVYKŮ A OBLASTÍ · Vlna 2 (27. 7. 2026) --------------------------

@@ -134,6 +134,7 @@ import { prepareRetiredPracticeNotesV3 } from "./retiredNotebook.js";
 import { createPracticeUI } from "./shared/ui/practice.jsx";
 import { createPracticePage } from "./shared/ui/practicePage.jsx";
 import { createAtoms } from "./shared/ui/atoms.jsx";
+import { renameCompassFocus } from "./shared/product/areaReviews.js";
 import { createCompassUI } from "./shared/ui/compass.jsx";
 import { createListUI } from "./shared/ui/lists.jsx";
 import { createSourcesUI } from "./shared/ui/sources.jsx";
@@ -153,10 +154,10 @@ import {
   AREA_CZ, AREA_EN, areaClean, areaLabel, AREAS,
   HABIT_DEFS, HABIT_DEFAULTS, DAY_STATUS_DEFS, resolvePracticeHabitLabels,
   SKY_LAT, moonPhaseOf, moonName, sunsetOf,
-  PLAN_QS, PLAN_QS_HLOUBKA, PLAN_QS_STARE, TM_PROMPTS, TM_PROMPT_OKRUH, tmIsoWeek, tmPromptFor,
+  PLAN_QS, PLAN_QS_HLOUBKA, PLAN_QS_STARE, TM_PROMPTS, TM_PROMPT_OKRUH, tmJournalWeek, tmPromptFor,
   TM_PRAHY, tmPrahKlic, tmPrahMa,
   tmPraxeDny, tmHabitStats, tmWbOf as tmWbOfShared, tmWbDates as tmWbDatesShared,
-  makeWbZnameni, createPracticeStats,
+  makeWbZnameni, createPracticeStats, practiceHabitDay, withPracticeHabits,
 } from "./shared/product/practice.js";
 import { tokensCss } from "./shared/ui/tokens.js";
 import { TypographyChoice } from "./shared/ui/typography.jsx";
@@ -5757,7 +5758,7 @@ function PageJournal() {
      kdo chce psát rovnou, píše rovnou; podnět jen leží nad plochou. Vypnout
      jde natrvalo (nastavení) i jen na tenhle týden (×). Volba se drží podle
      čísla týdne, takže odmítnutí příští pondělí samo vyprší. */
-  const wk = today.slice(0, 4) + "T" + tmIsoWeek(today);
+  const wk = tmJournalWeek(today);
   const promptOn = jmeta.promptOff !== true;
   const promptHidden = jmeta.promptSkip === wk;
   const [promptPicker, setPromptPicker] = useState(false);
@@ -12863,8 +12864,8 @@ function TmGuide({ onClose }) {
     {
       kicker: L("Přes den", "Through the day"),
       title: L("Záznam, ne rozsudek", "A record, not a verdict"),
-      body: L("U návyku zaznamenáš jen to, zda se stal, nebo byl vědomě odložen. Nehodnotíš jeho dokonalost. Jedno vynechání nic neruší. Důležitý je návrat a obraz, který vzniká v čase.",
-              "For a habit you record only whether it happened or was deliberately set aside. You are not grading how well it went. One miss cancels nothing. What matters is the return, and the picture that builds over time."),
+      body: L("Klepnutím označíš návyk jako splněný. Podržením ho vědomě odložíš. Obojí se počítá do splnění dne i do série.",
+              "Tap a habit to complete it. Hold to deliberately set it aside. Both count towards the day and your streak."),
       tips: [L("Návyky jsou tvoje. Vezmi si z příkladů, nebo si založ vlastní.", "The habits are yours. Take from the examples or create your own.")],
     },
     {
@@ -12872,7 +12873,7 @@ function TmGuide({ onClose }) {
       title: L("Den držen", "The day held"),
       body: L("Když se podaří držet celou zvolenou praxi, objeví se tichá pečeť. Je to uznání tohoto konkrétního dne. Není to známka tvé hodnoty ani požadavek na zítřek.",
               "When the whole chosen practice is held, a quiet seal appears. It acknowledges this particular day. It is not a mark of your worth and not a demand on tomorrow."),
-      tips: [L("Nepočítá se z toho žádná nepřerušená řada. Zítra se začíná znovu.", "No unbroken run is counted from it. Tomorrow starts again.")],
+      tips: [L("Sérii perfektních dnů najdeš v Přehledu. Na dnešek máš čas do půlnoci.", "The overview shows your streak of perfect days. You have until midnight to finish today.")],
     },
     {
       kicker: L("Tělo", "Body"),
@@ -14228,10 +14229,16 @@ export default function App() {
   });
   const habitDefs = () => resolvePracticeHabitLabels(clientHabitDefinitions(coll, edits, HABIT_DEFAULTS)).map((x) => (x.name ? x : { ...x, name: L(x.cz || "", x.en || "") }));
   const activeHabits = () => habitDefs().filter((x) => !x.archived);
-  const setHabitDefs = (list) => persistColl((c) => ({ ...c, habitDefs: list }));
+  const setHabitDefs = (list) => persistColl((c) => withPracticeHabits(c, list));
   const dayStatusLabels = () => coll.dayStatusLabels || {};
   const setDayStatusLabel = (key, label) => persistColl((c) => ({ ...c, dayStatusLabels: { ...(c.dayStatusLabels || {}), [key]: label } }));
-  const getDay = (date) => { const base = FLOW_BY[date] || { d: date, s: "", h: EMPTY_H }; const e = edits[date] || {}; const h = e.h || base.h || EMPTY_H; const sVal = e.s != null ? e.s : (base.s || ""); const actSlots = activeHabits().map((x) => x.slot); const c = actSlots.reduce((a, sl) => a + (h[sl] === 1 ? 1 : 0), 0); const r = actSlots.reduce((a, sl) => a + (h[sl] === 2 ? 1 : 0), 0); const n = Math.max(0, actSlots.length - r); return { d: date, h, s: sVal, c, r, n, p: Math.round((c / Math.max(1, n)) * 100), sched: e.sched || {}, note: e.note || "", plan: e.plan || {}, tasks: e.tasks || [], wb: e.wb || null }; };
+  const getDay = (date) => {
+    const base = FLOW_BY[date] || {};
+    const e = edits[date] || {};
+    const h = e.h || base.h || EMPTY_H;
+    const sVal = e.s != null ? e.s : (base.s || "");
+    return { d: date, h, s: sVal, ...practiceHabitDay(date, h, coll), sched: e.sched || {}, note: e.note || "", plan: e.plan || {}, tasks: e.tasks || [], wb: e.wb || null };
+  };
   const has = (date) => !!(FLOW_BY[date] || edits[date]);
   // Kam se má otevřít, když se sem přišlo odjinud (z hledání, z dnešního cíle).
   const [openTarget, setOpenTarget] = useState(null); // { kind: "goal"|"area", id }
@@ -15011,6 +15018,7 @@ export default function App() {
     const moveKey = (obj) => { if (obj && obj[old] !== undefined) { const o = { ...obj }; o[nw] = o[old]; delete o[old]; return o; } return obj; };
     next.areaMeta = moveKey(coll.areaMeta);
     next.areaMonths = moveKey(coll.areaMonths);
+    next = renameCompassFocus(next, old, nw);
     next.areaVlq = moveKey(coll.areaVlq);
     if (coll.areaOrder) next.areaOrder = coll.areaOrder.map((n) => (n === old ? nw : n));
     persistColl(next);
@@ -16181,6 +16189,7 @@ export default function App() {
   const store = { loadContentLibrary, contentLibraryReady:stateHydrated && !conflict && member === true, nbTagsFor, contentAvailable, journalAvailable: isEnabled("denik") && !roomPlacement(navConfig,"denik",navDefaults).hidden, readScale, setReadScale, uiCfg, setUiCfg, recentIds, pushRecent, nbFolders, addNbFolder, renameNbFolder, removeNbFolder, moveNbFolder, setEntriesFolder, restoreEntries, persistColl, undo, redo, canUndo: () => histRef.current.past.length > 0, canRedo: () => histRef.current.future.length > 0, caps, selDate, setSelDate, getDay, updateDay, has, edits, coll, addEntry, updateEntry, removeEntry, reorderEntry, allGoals, addGoal, removeUserGoal, trashBuiltinGoal, editGoal, pushGoalToDay, pullGoalFromDay, hasCoachGoals, listAreas, allSources, updateSourceNote, hasCoachSources, orphanSourceNotes, keepOrphanNote, forkCoachSource, addArea, removeArea, nbTags, addNbTag, renameNbTag, reorderNbTag, removeNbTag, importNotebook, importPractices, importContent, migrateContentSchema, jTags, addJTag, renameJTag, reorderJTag, removeJTag, importJournal, migrateCzJournal, migrateCzNotebook, removeEntries, setEntriesTag, trashList, restoreTrash, purgeTrash, purgeAllTrash, pomoSettings, setPomoSettings, pomoStats, addPomoTree, addPomoBlocks, monthsOf, setAreaMonth, goalNotes, addGoalNote, removeGoalNote, editMode, ask, setFinCfg, calCfg, setCalCfg, getCalendarDay, updateCalendarDays, setCalState, setCalendarAllDay, setMemento, setMandala, malaList, malaAdd, malaAddDeity, malaRemoveDeity, setKlCfg, goalMetaOf, setGoalMeta, areaMetaOf, setAreaMeta, areaVlqOf, setAreaVlq, openTarget, setOpenTarget, orderGoals, dragGoal, habitDefs, activeHabits, setHabitDefs, dayStatusLabels, setDayStatusLabel, areaIcon, setAreaIcon, setAreaIconId, reorderArea, renameArea, pageMetaOf, setPageMeta, seedTraining, tDayOf, setTDay, tRefs, removeTraining, removeTrainings,
     tvSessions, tvSessionOf, tvPutSession, tvEditSession, tvDropSession, tvPrefs, tvSetPrefs,
     tvDelivered, tvSetDelivered, tvTemplateOf, tvPlanOf, tvExerciseOf, tvSched, tvSetSched, tvApplyPlanDates, getClientTrainingCalendar, updateClientTrainingCalendar,
+    compassAvailable: canOpenRoom("kompas"),
     openTraining: canOpenRoom("trenink") ? () => go("trenink") : null,
     openBooking: canOpenRoom("terminy") ? () => go("terminy") : null,
     planAnswerOwner: stateHydrated && !conflict && member === true &&

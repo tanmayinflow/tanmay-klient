@@ -8,6 +8,13 @@ export function createPracticePage({useT,L,PageTitle,TmIcPraxe,TmPasPrahu,DayVie
     const {t}=useT();
     const [prah,setPrah]=useState(tmPrahKlic),[calOpen,setCalOpen]=useState(false),[ovOpen,setOvOpen]=useState(false);
     useGuideAction("praxe",action=>{setOvOpen(false);setPrah(action==="praxe.evening"?"vecer":action==="praxe.habits"?"den":"rano");});
+    const openDay=phase=>{
+      setCalOpen(false);
+      setPrah(phase);
+      setOvOpen(false);
+      requestAnimationFrame(()=>document.getElementById("dayview")?.scrollIntoView?.({block:"start"}));
+    };
+    const leave=page=>{setOvOpen(false);go(page);};
     return <>
       <PageTitle pageKey="praxe" artKey={practiceArtKey} icon={<span style={{color:t.sand,display:"inline-flex"}}><TmIcPraxe size={42}/></span>} kicker={L("Drž svou praxi","Hold the practice")}
         caption={L("Ráno záměr. Přes den praxe. Večer ohlédnutí.","Intention in the morning. Practice through the day. Review at night.")} captionStyle={pProse(t)}>{L("Praxe","Practice")}</PageTitle>
@@ -16,9 +23,9 @@ export function createPracticePage({useT,L,PageTitle,TmIcPraxe,TmPasPrahu,DayVie
         <TmPasPrahu prah={prah} onPrah={setPrah}/>
         <DayView go={go} prah={prah} calOpen={calOpen} onCal={()=>setCalOpen(o=>!o)}/>
       </div>
-      <button data-pv="prehled" onClick={()=>setOvOpen(true)} className="tm-tap-c" style={{display:"block",marginLeft:"auto",marginTop:16,background:"transparent",border:"none",boxShadow:"none",padding:"8px 0",minHeight:34,cursor:"pointer",fontFamily:FONT_TAG,textTransform:"uppercase",letterSpacing:".22em",fontSize:12,color:t.accent}}>{L("Přehled","Overview")}</button>
+      <button data-pv="prehled" onClick={()=>setOvOpen(true)} className="tm-tap-c" style={{display:"block",marginLeft:"auto",marginTop:16,background:"transparent",border:"none",boxShadow:"none",padding:"8px 0",minHeight:44,cursor:"pointer",fontFamily:FONT_TAG,textTransform:"uppercase",letterSpacing:".22em",fontSize:12,color:t.accent}}>{L("Přehled","Overview")}</button>
       {prah==="rano"&&SourceMorning&&<SourceMorning/>}
-      {ovOpen&&<CenterSheet title={L("Přehled","Overview")} onClose={()=>setOvOpen(false)}><PraxeOverview go={go}/></CenterSheet>}
+      {ovOpen&&<CenterSheet title={L("Přehled","Overview")} onClose={()=>setOvOpen(false)}><PraxeOverview go={leave} onDay={openDay}/></CenterSheet>}
     </>;
   };
 }
