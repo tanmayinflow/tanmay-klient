@@ -82,6 +82,7 @@ import { clientTrainingFocus } from "./clientTrainingFocus.js";
 import { completedAssignment, feedbackForWorkouts, watchTrainingFeedback } from "./clientTrainingFeedback.js";
 import { ClientPlanResponses } from "./planResponses.jsx";
 import { TrainingGoals } from "./shared/ui/trainingGoals.jsx";
+import { editorBuffer, finishEditorText, editorBlockShortcut, editorRangeInside, focusEditorRange, editorMenuPosition, editorBookmark, restoreEditorBookmark } from "./shared/ui/editorInteraction.js";
 import { editorInk, editorHighlight, EDITOR_INKS, EDITOR_CHOICES, EDITOR_NAMES, EDITOR_LABELS } from "./shared/ui/editorPalette.js";
 import { SidebarLines } from "./shared/ui/sidebarLines.jsx";
 import { TmIcon as FamilyIcon } from "./shared/ui/icons.jsx";
@@ -2394,13 +2395,14 @@ function tmCaretOffset(block) {
 function tmSetCaret(block, off) {
   const s = window.getSelection(); if (!s || !block) return;
   const r = document.createRange();
-  let left = off == null ? Infinity : off, done = false;
+  let left = off == null ? Infinity : off, done = false, lastText = null;
   const walk = (n) => {
     if (done) return;
     if (n.nodeType === 3) {
       const len = n.nodeValue.length;
       if (len === 0) return;
       if (left <= len) { r.setStart(n, left); done = true; return; }
+      lastText = n;
       left -= len; return;
     }
     if (n.nodeType !== 1) return;
@@ -2408,6 +2410,11 @@ function tmSetCaret(block, off) {
     Array.prototype.slice.call(n.childNodes).forEach(walk);
   };
   Array.prototype.slice.call(block.childNodes).forEach(walk);
+  // null means the end of the last editable run, including nested formatting.
+  if (!done && off == null && lastText) {
+    r.setStart(lastText, lastText.nodeValue.length);
+    done = true;
+  }
   if (!done) {
     // prázdný blok · kurzor patří za značku, ne před ni
     if (off === 0 || off == null) { r.setStart(block, tmIsMarker(block.firstChild) ? 1 : 0); r.collapse(true); }
@@ -2753,7 +2760,7 @@ function tmHlasUprav(s, jazyk, zacatekVety) {
   let out = String(s || "");
   (TM_HLAS_FRAZE[j] || []).forEach(([fraze, zn]) => {
     // hranice slova jsou nutné — bez nich se „lineup" rozpadne na „line"+„up"
-    out = out.replace(new RegExp("(^|[ \\t\\n])[ \\t]*" + fraze.replace(/[.*+?^${}()|[\]\\]/g, "\\function richInline(") + "(?=$|[ \\t\\n.,!?:])", "gi"),
+    out = out.replace(new RegExp("(^|[ \\t\\n])[ \\t]*" + fraze.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?=$|[ \\t\\n.,!?:])", "gi"),
       (m, a) => (zn === "\n" ? "\n" : a + zn));
   });
   const slova = TM_HLAS_SLOVA[j] || {};
@@ -2778,12 +2785,23 @@ function TmIcZarovnat({ typ, size = 14 }) { return <FamilyIcon id={({l:"align-le
 function PsaciLista({ exec, onImage, imageInputId, attachmentInputId, onZen, zen, focused, blockOf, setBlock, insertHr, sazec, zeSouboru, undo, redo, canUndo, canRedo, naPrilohu, onZmensit, recordingStatus }) {
   const { t } = useT();
   const [, force] = useState(0);
-  const [sheet, setSheet] = useState(null);    // null | "styl" | "znak" | "seznam"
+  const [sheet, setSheet] = useState(null);
+  React.useEffect(() => {
+    if (!sheet) return;
+    const escape = e => {
+      if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); setSheet(null); }
+    };
+    document.addEventListener("keydown",escape,true);
+    return () => document.removeEventListener("keydown",escape,true);
+  },[sheet]);    // null | "styl" | "znak" | "seznam"
   const kl = useKlavesnice();
   React.useEffect(() => {
-    const h = () => force((x) => x + 1);
+    let frame;
+    const h = () => {
+      if (!frame) frame = requestAnimationFrame(() => { frame = null; force(x => x+1); });
+    };
     document.addEventListener("selectionchange", h);
-    return () => document.removeEventListener("selectionchange", h);
+    return () => { cancelAnimationFrame(frame); document.removeEventListener("selectionchange", h); };
   }, []);
 
   /* Editor dostane dole rezervu, aby šlo kurzor odrolovat nad lištu. */
@@ -2859,7 +2877,7 @@ function PsaciLista({ exec, onImage, imageInputId, attachmentInputId, onZen, zen
     background: on ? hexA(t.accent, 0.16) : "transparent",
     border: `1px solid ${on ? t.accent : "transparent"}`,
     borderRadius: 11, cursor: "pointer", color: on ? (t.accentInk || t.accent) : t.text,
-    flex: "0 1 44px", minWidth: 36, height: 44,
+    flex: "0 1 44px", minWidth: "min(36px, 9.5vw)", height: 44,
     display: "inline-flex", alignItems: "center", justifyContent: "center",
     padding: 0, touchAction: "manipulation", WebkitTapHighlightColor: "transparent",
   });
@@ -2890,6 +2908,7 @@ function PsaciLista({ exec, onImage, imageInputId, attachmentInputId, onZen, zen
     onPointerMove: (e) => { const t0 = tapRef.current.get(e.pointerId); if (t0 && t0.ok && (Math.abs(e.clientX - t0.x) > 9 || Math.abs(e.clientY - t0.y) > 9)) t0.ok = false; },
     onPointerUp: (e) => { e.preventDefault(); const t0 = tapRef.current.get(e.pointerId); tapRef.current.delete(e.pointerId); if (t0 && t0.ok) fn(); },
     onPointerCancel: (e) => { tapRef.current.delete(e.pointerId); },
+    onClick: (e) => { if (e.detail === 0) fn(); },
   });
   const NIC = { preventDefault() {} };
   const spust = (fn) => exec(fn)(NIC);
@@ -2935,8 +2954,15 @@ function PsaciLista({ exec, onImage, imageInputId, attachmentInputId, onZen, zen
         <div className="tm-sklo" style={{ position: "absolute", bottom: dnoListu, left: 20, right: 20, margin: "0 auto", maxWidth: 560,
           pointerEvents: kl.roluje ? "none" : "auto",
           border: `1px solid ${hexA(t.textMuted, 0.26)}`, borderRadius: 16, boxShadow: t.shadowLift,
-          maxHeight: Math.max(190, kl.vyska - TM_LISTA_V - 90), overflowY: "auto", overscrollBehavior: "contain",
+          maxHeight: Math.max(110, kl.vyska - TM_LISTA_V - 72), overflowY: "auto", overscrollBehavior: "contain",
           padding: "6px 8px 8px", WebkitUserSelect: "none", userSelect: "none" }}>
+          <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", paddingLeft:10, fontFamily:FONT_BODY, fontSize:13, fontWeight:500, color:t.textSec }}>
+            <span>{{styl:L("Styl odstavce","Paragraph style"), znak:L("Písmo a barvy","Text and colours"),
+              seznam:L("Seznamy","Lists"), zarov:L("Zarovnání","Alignment"), sazec:L("Nástroje","Tools"),
+              sponka:L("Vložit","Insert")}[sheet]}</span>
+            <button type="button" aria-label={L("Zavřít nabídku","Close menu")} {...drz(()=>setSheet(null))}
+              style={{...tl(false),flex:"0 0 44px"}}><FamilyIcon id="close" size={16}/></button>
+          </div>
           {sheet === "styl" && STYLY.map((x) => {
             const on = x.k === kind;
             return (
@@ -2975,21 +3001,23 @@ function PsaciLista({ exec, onImage, imageInputId, attachmentInputId, onZen, zen
                 {zvyr && <span aria-hidden="true"><FamilyIcon id="check" size={16} label={L("Hotovo","Done")} style={{ display: "inline-block", verticalAlign: "middle" }} /></span>}
               </button>
               <div style={{ height: 1, background: t.borderSoft, margin: "6px 8px" }} />
-              <div style={{display:"flex",alignItems:"center",gap:8,padding:"4px 8px",flexWrap:"wrap"}}>
-                <span>{L("Zvýraznění", "Highlight")}</span>
-                {inks.map(([name]) => <button key={name} type="button" aria-label={L("Zvýraznit: ", "Highlight: ")+L(INK_CZ[name][0],INK_CZ[name][1])} title={L(INK_CZ[name][0],INK_CZ[name][1])} {...drz(() => { spust(() => tmHilite(name,t)); setSheet(null); })} style={{width:44,height:44,borderRadius:8,border:`1px solid ${t.border}`,background:editorHighlight(name,t),color:t.text,cursor:"pointer"}}>Aa</button>)}
-              </div>
-              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "4px 8px 4px" }}>
-                <span style={{ fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.1em", fontSize: 12, color: t.textMuted, marginRight: 2 }}>{L("Barva", "Colour")}</span>
-                {inks.map((par) => (
-                  <button key={par[0]} type="button" aria-label={par[0]} title={INK_CZ[par[0]] ? L(INK_CZ[par[0]][0], INK_CZ[par[0]][1]) : par[0]}
-                    {...drz(() => { spust(() => document.execCommand("foreColor", false, par[1])); setSheet(null); })}
-                    style={{ width: 42, height: 42, borderRadius: "50%", cursor: "pointer", background: "transparent", border: "none", display: "inline-flex", alignItems: "center", justifyContent: "center", touchAction: "manipulation" }}>
-                    <span style={{ width: 24, height: 24, borderRadius: "50%", background: par[1], border: curInk === par[0] ? `2px solid ${t.text}` : `1px solid ${hexA(t.textMuted, 0.4)}` }} />
+              <div style={{ display:"grid", gridTemplateColumns:"repeat(4,minmax(0,1fr))", gap:6, padding:"0 8px 8px", fontFamily:FONT_BODY, fontSize:13, color:t.textSec }}>
+                <div style={{ gridColumn:"1/-1", display:"flex", alignItems:"center", justifyContent:"space-between" }}>
+                  <span>{L("Barva textu","Text colour")}</span>
+                  <button type="button" {...drz(()=>{ spust(()=>document.execCommand("foreColor",false,t.text)); setSheet(null); })}
+                    style={{ background:"transparent", color:t.accentInk || t.accent, font:"inherit", minHeight:44, border:"none", padding:"0 4px", cursor:"pointer" }}>
+                    {L("Výchozí barva","Default colour")}
                   </button>
-                ))}
-                <button type="button" {...drz(() => { spust(() => document.execCommand("foreColor", false, t.text)); setSheet(null); })}
-                  style={{ background: "transparent", border: `1px solid ${curInk === null ? t.accent : hexA(t.textMuted, 0.35)}`, color: curInk === null ? (t.accentInk || t.accent) : t.text, borderRadius: 12, minHeight: 40, padding: "0 14px", cursor: "pointer", fontFamily: FONT_BODY, fontSize: 15, touchAction: "manipulation" }}>{L("výchozí", "default")}</button>
+                </div>
+                {inks.map(([name,color])=><button key={name} type="button" aria-label={L(...INK_CZ[name])} aria-pressed={curInk===name}
+                  {...drz(()=>{ spust(()=>document.execCommand("foreColor",false,color)); setSheet(null); })}
+                  style={{ ...tl(curInk===name), border:"1px solid "+(curInk===name ? t.accent : t.borderSoft) }}>
+                  <span style={{ width:23, height:23, borderRadius:"50%", background:color }}/>
+                </button>)}
+                <span style={{ gridColumn:"1/-1", marginTop:8 }}>{L("Barva zvýraznění","Highlight colour")}</span>
+                {inks.map(([name])=><button key={name+"-highlight"} type="button" aria-label={L("Zvýraznit ","Highlight ")+L(...INK_CZ[name])}
+                  {...drz(()=>{ spust(()=>tmHilite(name,t)); setSheet(null); })}
+                  style={{ ...tl(false), background:editorHighlight(name,t), color:t.text, fontSize:16 }}>Aa</button>)}
               </div>
             </>
           )}
@@ -3067,7 +3095,7 @@ function PsaciLista({ exec, onImage, imageInputId, attachmentInputId, onZen, zen
           18 + linka), lišta sedí na 20 px — stejná šířka, o vlásek užší.
           Jeden řádek, nic neroluje — co se nevešlo, bydlí v listech nad ní. */}
       <div role="toolbar" aria-label={L("Sazba textu", "Text formatting")} className="tm-sklo"
-        style={{ position: "absolute", bottom: dnoCss, left: 20, right: 20, margin: "0 auto", maxWidth: 560,
+        style={{ position: "absolute", bottom: dnoCss, left: "min(4vw,20px)", right: "min(4vw,20px)", margin: "0 auto", maxWidth: 560,
           pointerEvents: kl.roluje ? "none" : "auto",
           display: "flex", alignItems: "center", justifyContent: "space-between", gap: 0,
           height: TM_LISTA_V, padding: "0 6px",
@@ -3643,7 +3671,7 @@ const klSmsUrl = (phone, text) => {
 
 function richInline(s, t) {
   const out = [];
-  const re = /\{c\|(copper|sage|sand|burgundy|slate|plum)\}([\s\S]*?)\{\/c\}|\[\[([^\]\[\n]+)\]\]|\*\*((?:[^*\n]|\*(?!\*))+?)\*\*|~~([^~\n]+)~~|==([^=\n]+)==|\*([^*\n]+)\*|\{h\|(copper|sage|sand|burgundy|slate|plum)\}([\s\S]*?)\{\/h\}/g;
+  const re = /\{c\|(copper|sage|sand|burgundy|slate|plum)\}([\s\S]*?)\{\/c\}|\[\[([^\]\[\n]+)\]\]|\*\*((?:[^*\n]|\*[^*\n]+\*)+|(?:[^*\n]|\*(?!\*))+?)\*\*|~~([^~\n]+)~~|==([^=\n]+)==|\*((?:[^*\n]|\*\*[^*\n]+\*\*)+)\*|\{h\|(copper|sage|sand|burgundy|slate|plum)\}([\s\S]*?)\{\/h\}/g;
   let last = 0, m, key = 0;
   while ((m = re.exec(String(s)))) {
     if (m.index > last) out.push(<React.Fragment key={key++}>{String(s).slice(last, m.index)}</React.Fragment>);
@@ -3728,7 +3756,7 @@ function mdToHtml(md, t) {
   const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const inline = (s) => {
     let html = "", last = 0, m;
-    const re = /\{c\|(copper|sage|sand|burgundy|slate|plum)\}([\s\S]*?)\{\/c\}|\[\[([^\]\[\n]+)\]\]|\*\*((?:[^*\n]|\*(?!\*))+?)\*\*|~~([^~\n]+)~~|==([^=\n]+)==|\*([^*\n]+)\*|\{h\|(copper|sage|sand|burgundy|slate|plum)\}([\s\S]*?)\{\/h\}/g;
+    const re = /\{c\|(copper|sage|sand|burgundy|slate|plum)\}([\s\S]*?)\{\/c\}|\[\[([^\]\[\n]+)\]\]|\*\*((?:[^*\n]|\*[^*\n]+\*)+|(?:[^*\n]|\*(?!\*))+?)\*\*|~~([^~\n]+)~~|==([^=\n]+)==|\*((?:[^*\n]|\*\*[^*\n]+\*\*)+)\*|\{h\|(copper|sage|sand|burgundy|slate|plum)\}([\s\S]*?)\{\/h\}/g;
     while ((m = re.exec(s))) {
       if (m.index > last) html += esc(s.slice(last, m.index));
       if (m[1] != null) html += '<span style="color:' + (inkHex(m[1], t) || "") + '">' + inline(m[2]) + "</span>";
@@ -3774,7 +3802,7 @@ function mdToHtml(md, t) {
   }).join("");
 }
 
-function htmlToMd(root) {
+function htmlToMd(root, index = null, rawLines = false) {
   const inline = (node) => {
     let out = "";
     node.childNodes.forEach((n) => {
@@ -3826,12 +3854,10 @@ function htmlToMd(root) {
       const al = ((n.style && n.style.textAlign) || "").toLowerCase();
       const zn = al === "center" ? "{^c}" : al === "right" ? "{^r}" : al === "justify" ? "{^j}" : "";
       if (zn) for (let i = od; i < lines.length; i++) if (lines[i] !== "") lines[i] = zn + lines[i];
+      if (index && lines.length === od+1 && /^(DIV|P|H1|H2|H3)$/.test(tag) && at("data-hr") == null && at("data-tg") == null) index.set(n,od);
     }
   });
-  // Prázdné řádky na konci si člověk nechává schválně (místo na pokračování).
-  // Ořezáváme proto jen ten poslední, ne všechny.
-  const vysledek = lines.join("\n");
-  return vysledek.trim() === "" ? "" : vysledek.replace(/\n+$/, (m) => m.slice(0, -1));
+  return rawLines ? lines : finishEditorText(lines);
 }
 
 function tmHilite(name, theme) {
@@ -3847,9 +3873,12 @@ function MdToolbar({ exec, onImage, imageInputId, attachmentInputId, naPrilohu, 
   const [parOpen, setParOpen] = useState(false);
   const rootRef = React.useRef(null);
   React.useEffect(() => {
-    const h = () => force((x) => x + 1);
+    let frame;
+    const h = () => {
+      if (!frame) frame = requestAnimationFrame(() => { frame = null; force(x => x+1); });
+    };
     document.addEventListener("selectionchange", h);
-    return () => document.removeEventListener("selectionchange", h);
+    return () => { cancelAnimationFrame(frame); document.removeEventListener("selectionchange", h); };
   }, []);
   // klepnutí mimo lištu zavře otevřenou nabídku
   React.useEffect(() => {
@@ -3861,8 +3890,12 @@ function MdToolbar({ exec, onImage, imageInputId, attachmentInputId, naPrilohu, 
   const state = (c) => { try { return document.queryCommandState(c); } catch { return false; } };
   const kind = (blockOf && blockOf()) || "p";
   const curInk = (() => { try { return inkName(document.queryCommandValue("foreColor"), t); } catch { return null; } })();
-  const btn = (on) => ({ background: on ? hexA(t.accent, 0.16) : "transparent", border: `1px solid ${on ? t.accent : t.borderSoft}`, borderRadius: 8, cursor: "pointer", color: on ? t.accent : t.textSec, padding: "2px 7px", minWidth: 28, height: 26, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 });
-  const sep = <span style={{ width: 1, height: 15, background: t.borderSoft, margin: "0 1px", flexShrink: 0 }} />;
+  const press = action => ({
+    onPointerDown:action,
+    onClick:e=>{ if (e.detail === 0) action(e); },
+  });
+  const btn = (on) => ({ background: on ? hexA(t.accent, 0.16) : "transparent", border: `1px solid ${on ? t.accent : t.borderSoft}`, borderRadius: 8, cursor: "pointer", color: on ? t.accent : t.textSec, padding: "2px 7px", minWidth: 32, height: 34, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 });
+  const sep = <span aria-hidden="true" style={{ width: 1, height: 15, background: t.borderSoft, margin: "0 1px", flexShrink: 0 }} />;
   const ICO = {ul: <FamilyIcon id="list-bullets" size={15} />,ol: <FamilyIcon id="list-numbers" size={15} />,chk: <FamilyIcon id="checklist" size={15} />,qt: <FamilyIcon id="quote" size={15} />,hr: <FamilyIcon id="divider" size={15} />};
   const PAR = [
     { k: "ul", label: L("Odrážky", "Bullets"), hint: "-" },
@@ -3883,6 +3916,17 @@ function MdToolbar({ exec, onImage, imageInputId, attachmentInputId, naPrilohu, 
   const curStyle = STYLES.find((x) => x.k === kind) || STYLES[0];
   const [styOpen, setStyOpen] = useState(false);
   React.useEffect(() => {
+    if (!palOpen && !parOpen && !styOpen) return;
+    const escape = e => {
+      if (e.key !== "Escape" || e.isComposing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setPalOpen(false); setParOpen(false); setStyOpen(false);
+    };
+    document.addEventListener("keydown",escape,true);
+    return () => document.removeEventListener("keydown",escape,true);
+  }, [palOpen,parOpen,styOpen]);
+  React.useEffect(() => {
     if (!styOpen) return;
     const h = (e) => { if (rootRef.current && !rootRef.current.contains(e.target)) setStyOpen(false); };
     document.addEventListener("pointerdown", h, true);
@@ -3894,10 +3938,11 @@ function MdToolbar({ exec, onImage, imageInputId, attachmentInputId, naPrilohu, 
      nečitelná a nešlo by to už nikdy opravit. */
   const inks = EDITOR_CHOICES.map(name => [name, inkHex(name, t)]);
   return (
-    <div ref={rootRef} style={{ display: "flex", gap: 4, alignItems: "center", marginBottom: 7 }}>
+    <div ref={rootRef} className="tm-format-tools" role="group" aria-label={L("Sazba textu","Text formatting")}
+      style={{ display:"flex", flexWrap:"wrap", gap:4, alignItems:"center", marginBottom:10 }}>
       <span style={{ position: "relative", display: "inline-flex" }}>
         <button type="button" title={L("Styl odstavce", "Paragraph style")} aria-haspopup="menu" aria-expanded={styOpen}
-          onPointerDown={(e) => { e.preventDefault(); setPalOpen(false); setParOpen(false); setStyOpen((x) => !x); }}
+          {...press((e) => { e.preventDefault(); setPalOpen(false); setParOpen(false); setStyOpen((x) => !x); })}
           style={{ ...btn(styOpen || kind !== "p"), padding: "2px 8px", gap: 5, minWidth: 62, justifyContent: "space-between", fontFamily: FONT_BODY, fontSize: 12 }}>
           <span style={{ whiteSpace: "nowrap" }}>{L(curStyle.cz, curStyle.en)}</span>
           <span style={{ fontSize: 12, opacity: 0.7 }}><FamilyIcon id="expand" size={12} style={{ display: "inline-block", verticalAlign: "middle" }} /></span>
@@ -3907,7 +3952,7 @@ function MdToolbar({ exec, onImage, imageInputId, attachmentInputId, naPrilohu, 
             {STYLES.map((x) => {
               const on = x.k === kind;
               return (
-                <button key={x.k} type="button" onPointerDown={(e) => { exec(() => (x.k === "hr" ? insertHr() : setBlock(x.k)))(e); setStyOpen(false); }}
+                <button key={x.k} type="button" {...press((e) => { exec(() => (x.k === "hr" ? insertHr() : setBlock(x.k)))(e); setStyOpen(false); })}
                   style={{ display: "flex", alignItems: "flex-start", gap: 9, width: "100%", textAlign: "left", background: on ? hexA(t.accent, 0.07) : "transparent", border: "none", borderRadius: 8, cursor: "pointer", padding: "7px 10px 8px", minHeight: 44, color: t.text }}>
                   {/* aktivní se značí tečkou, ne výplní · výplň by přebila ukázku písma */}
                   <span aria-hidden="true" style={{ width: 5, height: 5, borderRadius: "50%", flexShrink: 0, marginTop: 7, background: on ? t.accent : "transparent" }} />
@@ -3924,39 +3969,49 @@ function MdToolbar({ exec, onImage, imageInputId, attachmentInputId, naPrilohu, 
           </span>
         )}
       </span>
-      <button type="button" title={L("Tučně · Ctrl+B", "Bold · Ctrl+B")} onPointerDown={exec(() => document.execCommand("bold"))} style={{ ...btn(state("bold")), fontFamily: FONT_BODY, fontWeight: 700, fontSize: 12 }}>B</button>
-      <button type="button" title={L("Kurzíva · Ctrl+I", "Italic · Ctrl+I")} onPointerDown={exec(() => document.execCommand("italic"))} style={{ ...btn(state("italic")), fontFamily: FONT_BODY, fontStyle: "italic", fontSize: 12 }}>I</button>
-      <button type="button" title={L("Přeškrtnutí · Ctrl+Shift+X", "Strikethrough · Ctrl+Shift+X")} onPointerDown={exec(() => tmStrike())} style={{ ...btn(tmStrikeOn()), fontFamily: FONT_BODY, fontSize: 12, textDecoration: "line-through" }}>S</button>
-      <button type="button" title={L("Zvýraznit · Ctrl+Shift+H", "Highlight · Ctrl+Shift+H")} onPointerDown={exec(() => tmHilite())} style={{ ...btn(tmHiOn()), padding: "6px 8px", minHeight: 30 }}>
+      <button type="button" aria-pressed={state("bold")} aria-label={L("Tučně","Bold")} title={L("Tučně · Ctrl+B", "Bold · Ctrl+B")} {...press(exec(() => document.execCommand("bold")))} style={{ ...btn(state("bold")), fontFamily: FONT_BODY, fontWeight: 700, fontSize: 12 }}>B</button>
+      <button type="button" aria-pressed={state("italic")} aria-label={L("Kurzíva","Italic")} title={L("Kurzíva · Ctrl+I", "Italic · Ctrl+I")} {...press(exec(() => document.execCommand("italic")))} style={{ ...btn(state("italic")), fontFamily: FONT_BODY, fontStyle: "italic", fontSize: 12 }}>I</button>
+      <button type="button" aria-pressed={tmStrikeOn()} aria-label={L("Přeškrtnutí","Strikethrough")} title={L("Přeškrtnutí · Ctrl+Shift+X", "Strikethrough · Ctrl+Shift+X")} {...press(exec(() => tmStrike()))} style={{ ...btn(tmStrikeOn()), fontFamily: FONT_BODY, fontSize: 12, textDecoration: "line-through" }}>S</button>
+      <button type="button" aria-pressed={tmHiOn()} aria-label={L("Zvýraznit","Highlight")} title={L("Zvýraznit · Ctrl+Shift+H", "Highlight · Ctrl+Shift+H")} {...press(exec(() => tmHilite()))} style={{ ...btn(tmHiOn()), padding: "6px 8px", minHeight: 30 }}>
         <FamilyIcon id="highlight" size={15} />
       </button>
       {sep}
       <span style={{ position: "relative", display: "inline-flex" }}>
-        <button type="button" title={L("Barva textu", "Text colour")} onPointerDown={(e) => { e.preventDefault(); setParOpen(false); setPalOpen((x) => !x); }} style={{ ...btn(curInk !== null), padding: "6px 8px", minHeight: 30, gap: 4 }}>
+        <button type="button" title={L("Barva a zvýraznění", "Colour and highlight")} aria-expanded={palOpen} {...press((e) => { e.preventDefault(); setStyOpen(false); setParOpen(false); setPalOpen((x) => !x); })} style={{ ...btn(curInk !== null), padding: "6px 8px", minHeight: 30, gap: 4 }}>
           <span style={{ width: 13, height: 13, borderRadius: "50%", background: inkHex(curInk, t) || t.text, border: `1px solid ${t.borderSoft}` }} />
           <span style={{ fontSize: 12 }}><FamilyIcon id="expand" size={12} style={{ display: "inline-block", verticalAlign: "middle" }} /></span>
         </button>
         {palOpen && (
-          <span style={{ position: "absolute", top: "calc(100% + 5px)", left: 0, zIndex: 30, display: "inline-flex", flexWrap: "wrap", width: 270, gap: 6, alignItems: "center", background: t.card, border: `1px solid ${t.border}`, borderRadius: 10, padding: "6px 9px", boxShadow: t.shadow }}>
-            {inks.map(([name, hex]) => (
-              <button key={name} type="button" title={INK_CZ[name] ? L(INK_CZ[name][0], INK_CZ[name][1]) : name} aria-label={name} onPointerDown={(e) => { exec(() => document.execCommand("foreColor", false, hex))(e); setPalOpen(false); }} style={{ width: 20, height: 20, borderRadius: "50%", cursor: "pointer", background: hex, border: curInk === name ? `2px solid ${t.text}` : `1px solid ${t.borderSoft}`, padding: 0 }} />
+          <span className="tm-pop" style={{ position:"absolute", top:"calc(100% + 5px)", left:"50%", transform:"translateX(-50%)", zIndex:40,
+            display:"grid", gridTemplateColumns:"repeat(4, 38px)", gap:6, background:t.card, color:t.textSec,
+            border:"1px solid "+t.border, borderRadius:12, padding:12, boxShadow:t.shadowPop, fontFamily:FONT_BODY, fontSize:13 }}>
+            <span style={{ gridColumn:"1/-1" }}>{L("Barva textu","Text colour")}</span>
+            {inks.map(([name,hex])=>(
+              <button key={name} type="button" title={L(...INK_CZ[name])} aria-label={L(...INK_CZ[name])} aria-pressed={curInk===name}
+                {...press(e=>{ exec(()=>document.execCommand("foreColor",false,hex))(e); setPalOpen(false); })}
+                style={{ ...btn(curInk===name), height:38, padding:5 }}>
+                <span style={{ width:21, height:21, borderRadius:"50%", background:hex }}/>
+              </button>
             ))}
-            <span>{L("Zvýraznit", "Highlight")}</span>
-            {inks.map(([name]) => <button key={"h-"+name} type="button" title={L("Zvýraznit: ", "Highlight: ")+name} aria-label={L("Zvýraznit: ", "Highlight: ")+name} onPointerDown={exec(() => tmHilite(name,t))} style={{width:32,height:32,borderRadius:5,border:`1px solid ${t.border}`,background:editorHighlight(name,t),color:t.text,cursor:"pointer"}}>Aa</button>)}
-            <span style={{ width: 1, height: 16, background: t.borderSoft }} />
-            <button type="button" onPointerDown={(e) => { exec(() => document.execCommand("foreColor", false, t.text))(e); setPalOpen(false); }} style={{ ...btn(curInk === null), fontFamily: FONT_BODY, fontSize: 12, minWidth: 30, padding: "2px 8px" }}>{L("výchozí", "default")}</button>
+            <span style={{ gridColumn:"1/-1", marginTop:5 }}>{L("Zvýraznění","Highlight")}</span>
+            {inks.map(([name])=><button key={name+"-highlight"} type="button"
+              title={L("Zvýraznit ","Highlight ")+L(...INK_CZ[name])} aria-label={L("Zvýraznit ","Highlight ")+L(...INK_CZ[name])}
+              {...press(e=>{ exec(()=>tmHilite(name,t))(e); setPalOpen(false); })}
+              style={{ ...btn(false), height:38, background:editorHighlight(name,t), color:t.text }}>Aa</button>)}
+            <button type="button" {...press(e=>{ exec(()=>document.execCommand("foreColor",false,t.text))(e); setPalOpen(false); })}
+              style={{ ...btn(curInk===null), gridColumn:"1/-1", fontFamily:FONT_BODY, fontSize:13, marginTop:5 }}>{L("Výchozí barva","Default colour")}</button>
           </span>
         )}
       </span>
       <span style={{ position: "relative", display: "inline-flex" }}>
-        <button type="button" title={L("Seznamy", "Lists")} onPointerDown={(e) => { e.preventDefault(); setPalOpen(false); setParOpen((x) => !x); }} style={{ ...btn(parActive || parOpen), padding: "6px 8px", minHeight: 30, gap: 3 }}>
+        <button type="button" title={L("Seznamy a zarovnání", "Lists and alignment")} aria-expanded={parOpen} {...press((e) => { e.preventDefault(); setStyOpen(false); setPalOpen(false); setParOpen((x) => !x); })} style={{ ...btn(parActive || parOpen), padding: "6px 8px", minHeight: 30, gap: 3 }}>
           {ICO[parActive ? kind : "ul"]}
           <span style={{ fontSize: 12 }}><FamilyIcon id="expand" size={12} style={{ display: "inline-block", verticalAlign: "middle" }} /></span>
         </button>
         {parOpen && (
           <span style={{ position: "absolute", top: "calc(100% + 5px)", right: 0, zIndex: 30, display: "flex", flexDirection: "column", gap: 1, background: t.card, border: `1px solid ${t.border}`, borderRadius: 11, padding: 5, boxShadow: t.shadow, minWidth: 196 }}>
             {PAR.map((p) => (
-              <button key={p.k} type="button" onPointerDown={(e) => { exec(() => setBlock(p.k))(e); setParOpen(false); }}
+              <button key={p.k} type="button" {...press((e) => { exec(() => setBlock(p.k))(e); setParOpen(false); })}
                 style={{ display: "flex", alignItems: "center", gap: 9, width: "100%", background: kind === p.k ? hexA(t.accent, 0.14) : "transparent", border: "none", borderRadius: 8, cursor: "pointer", color: kind === p.k ? t.accent : t.textSec, padding: "7px 9px", textAlign: "left", fontFamily: FONT_BODY, fontSize: 13, minHeight: 34 }}>
                 {ICO[p.k]}
                 <span style={{ flex: 1 }}>{p.label}</span>
@@ -3964,26 +4019,29 @@ function MdToolbar({ exec, onImage, imageInputId, attachmentInputId, naPrilohu, 
               </button>
             ))}
 
+            {zarovnej && <span style={{ display:"flex", gap:6, justifyContent:"space-between", margin:4, paddingTop:8, borderTop:"1px solid "+t.borderSoft }}>
+              {[["l","Doleva","Align left"],["c","Na střed","Align centre"],["r","Doprava","Align right"],["j","Do bloku","Justify"]].map(([k,cz,en])=>{
+                const on = state(({l:"justifyLeft",c:"justifyCenter",r:"justifyRight",j:"justifyFull"})[k]);
+                return <button key={k} type="button" title={L(cz,en)} aria-label={L(cz,en)} aria-pressed={on}
+                  {...press(e=>{ exec(()=>zarovnej(k))(e); setParOpen(false); })}
+                  style={{ ...btn(on), minWidth:38, height:38 }}><TmIcZarovnat typ={k}/></button>;
+              })}
+            </span>}
           </span>
         )}
       </span>
-      {zarovnej && <>{sep}
-      {[["l", "Doleva", "Align left"], ["c", "Na střed", "Align centre"], ["r", "Doprava", "Align right"], ["j", "Do bloku", "Justify"]].map(([k, cz, en]) => (
-        <button key={k} type="button" title={L(cz, en)} onPointerDown={exec(() => zarovnej(k))}
-          style={{ ...btn(k !== "l" && state(k === "c" ? "justifyCenter" : k === "r" ? "justifyRight" : "justifyFull")), padding: "6px 8px", minHeight: 30 }}><TmIcZarovnat typ={k} /></button>
-      ))}</>}
       {sazec && <>{sep}
-      <button type="button" title={L("Sazeč · rozsadí celý text podle významu (offline)", "Typesetter · lays the text out by meaning (offline)")} onPointerDown={(e) => { e.preventDefault(); sazec(); }}
+      <button type="button" title={L("Sazeč · rozsadí celý text podle významu (offline)", "Typesetter · lays the text out by meaning (offline)")} {...press((e) => { e.preventDefault(); sazec(); })}
         style={{ ...btn(false), padding: "2px 9px", fontFamily: FONT_BODY, fontSize: 12 }}>{L("Sazeč", "Typeset")}</button>
       {zeSouboru && <FilePickerLabel inputId={zeSouboru} title={L("Ze souboru · převede PDF, Word nebo text na poznámku (čte se v tomhle zařízení)", "From a file · turns a PDF, Word file or text into the note (read on this device)")}
         style={{ ...btn(false), padding: "2px 9px", fontFamily: FONT_BODY, fontSize: 12 }}>{L("Ze souboru", "From file")}</FilePickerLabel>}
       </>}
       {canRedo && redo && <>{sep}
-      <button type="button" title={L("Znovu", "Redo")} aria-label={L("Znovu", "Redo")} onPointerDown={(e) => { e.preventDefault(); redo(); }}
+      <button type="button" title={L("Znovu", "Redo")} aria-label={L("Znovu", "Redo")} {...press((e) => { e.preventDefault(); redo(); })}
         style={{ ...btn(false), padding: "2px 7px" }}><TmIcHistorie znovu size={14} /></button></>}
       {undo && <>{sep}
       <button type="button" title={L("Zpět", "Undo")} aria-label={L("Zpět", "Undo")} disabled={!canUndo}
-        onPointerDown={(e) => { e.preventDefault(); if (canUndo) undo(); }}
+        {...press((e) => { e.preventDefault(); if (canUndo) undo(); })}
         style={{ ...btn(false), padding: "2px 7px", cursor: canUndo ? "pointer" : "default", opacity: canUndo ? 1 : 0.3 }}><TmIcHistorie size={14} /></button></>}
       {onImage && <>{sep}
       <FilePickerLabel inputId={imageInputId} title={L("Vložit obrázek", "Insert image")} onClick={onImage} style={{ ...btn(false), padding: "2px 7px" }}><FamilyIcon id="image" size={14} /></FilePickerLabel></>}
@@ -3991,7 +4049,7 @@ function MdToolbar({ exec, onImage, imageInputId, attachmentInputId, naPrilohu, 
       {attachmentInputId && <FilePickerLabel inputId={attachmentInputId} title={L("Soubor v příloze", "File as an attachment")} aria-label={L("Soubor v příloze", "File as an attachment")} style={{ ...btn(false), padding: "2px 7px" }}><ClipIcon size={14} /></FilePickerLabel>}
       {naPrilohu && <button type="button" title={L("Zvuková nahrávka", "Voice recording")} aria-label={L("Zvuková nahrávka", "Voice recording")} onPointerDown={(e) => e.preventDefault()} onClick={() => naPrilohu("nahravka")} style={{ ...btn(false), padding: "2px 7px" }}><FamilyIcon id="mic" size={14} /></button>}
       {onZen && <>{sep}
-      <button type="button" title={zen ? L("Zpět do stránky", "Back to the page") : L("Klidné psaní · jen text", "Quiet writing · text only")} onPointerDown={(e) => { e.preventDefault(); onZen(); }} style={{ ...btn(zen), padding: "2px 7px" }}><FamilyIcon id={zen ? "shrink" : "fullscreen"} size={14} /></button></>}
+      <button type="button" title={zen ? L("Zpět do stránky", "Back to the page") : L("Klidné psaní · jen text", "Quiet writing · text only")} {...press((e) => { e.preventDefault(); onZen(); })} style={{ ...btn(zen), padding: "2px 7px" }}><FamilyIcon id={zen ? "shrink" : "fullscreen"} size={14} /></button></>}
     </div>
   );
 }
@@ -4008,15 +4066,28 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
   const richLockedRef = React.useRef(!!zamek);
   richLockedRef.current = !!zamek;
   const last = React.useRef(null);
+  const buffer = React.useRef(null);
+  const composing = React.useRef(false);
+  const plainPaste = React.useRef(false);
+  const suggestionBox = React.useRef(null);
+  const blurTimer = React.useRef(null);
+  const menuId = React.useId();
+  const [zen, setZen] = useState(false);
+  React.useLayoutEffect(() => () => {
+    clearTimeout(blurTimer.current);
+    buffer.current?.close();
+    buffer.current = null;
+    composing.current = false;
+  }, [zen, zamek]);
   // KLIDNÉ PSANÍ · tentýž editor, jen přestěhovaný do prázdné obrazovky.
   // Přesun do portálu znamená pro React nové připojení uzlu, takže si po
   // přepnutí necháme text natéct znovu (last.current = null).
-  const [zen, setZen] = useState(false);
   React.useEffect(() => attachInlineImageControls(ref.current, { isLocked: () => richLockedRef.current, label: L("Upravit obrázek", "Edit image") }), [zen, zamek]);
   const imgRef = React.useRef(null);
   const imageInputId = React.useId();
   const attachmentInputId = React.useId();
   const [focused, setFocused] = useState(false);
+  const [toolsFocused,setToolsFocused] = useState(false);
   /* PSANÍ PO STRÁNKÁCH
      Sloupce potřebují pevnou výšku, jinak se text nemá kam zalomit. Bere
      se ta, která zbývá od horní hrany pole k dolní hraně displeje — pole
@@ -4066,30 +4137,53 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
   }, []);
   React.useEffect(() => {
     if (!strankyOn) return;
-    const h = () => window.setTimeout(naKurzor, 0);
+    let frame;
+    const h = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(naKurzor); };
     document.addEventListener("selectionchange", h);
-    return () => document.removeEventListener("selectionchange", h);
+    return () => { cancelAnimationFrame(frame); document.removeEventListener("selectionchange", h); };
   }, [strankyOn, naKurzor]);
-  const updEmpty = (el) => el.setAttribute("data-empty", el.textContent.trim() === "" && !el.querySelector("b,i,span,img") ? "true" : "false");
+  const updEmpty = (el) => {
+    const state = !el.textContent.trim() && !el.querySelector("b,i,span,img,figure") ? "true" : "false";
+    if (el.getAttribute("data-empty") !== state) el.setAttribute("data-empty",state);
+  };
   React.useEffect(() => {
     const el = ref.current; if (!el) return;
-    if ((value || "") !== (last.current || "")) {
+    if (last.current !== null && (value || "") !== last.current) {
       el.innerHTML = mdToHtml(value, t);
       last.current = value || "";
       updEmpty(el);
     }
   }, [value]);
-  // po přestěhování do klidného psaní (a zpět) je uzel nový — natáhni text znovu
-  React.useEffect(() => {
+  // A portal remounts the editable element. Keep both selection endpoints as
+  // block indices and editable character offsets, never as detached DOM ranges.
+  const bookmark = React.useRef(null);
+  const toggleWriting = () => {
+    const el = ref.current;
+    const selection = window.getSelection();
+    const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+    const saved = editorRangeInside(el,range) ? range : rozsahRef.current;
+    bookmark.current = editorBookmark(el,saved,tmBlockOfNode);
+    setZen(z=>!z);
+  };
+  React.useLayoutEffect(() => {
     const el = ref.current; if (!el) return;
     el.innerHTML = mdToHtml(value, t);
     last.current = value || "";
     updEmpty(el);
-    if (zen) el.focus();
+    if (bookmark.current || zen) {
+      el.focus({preventScroll:true});
+      const saved = bookmark.current;
+      bookmark.current = null;
+      if (saved) {
+        restoreEditorBookmark(el,saved);
+        const block = el.children[saved.end.index];
+        if (block) requestAnimationFrame(()=>{ if (block.isConnected) block.scrollIntoView({block:"nearest"}); });
+      }
+    }
   }, [zen]);
   React.useEffect(() => {
     if (!zen) return;
-    const k = (e) => { if (e.key === "Escape") setZen(false); };
+    const k = (e) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing && !composing.current) toggleWriting(); };
     window.addEventListener("keydown", k);
     tmZamkniStranku();
     return () => { window.removeEventListener("keydown", k); tmOdemkniStranku(); };
@@ -4107,25 +4201,33 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
       if (n.closest && n.closest("figure.tm-fig")) return;
       const stAttr = n.getAttribute("style") || "";
       const keepB = /font-weight:\s*(bold|[6-9]00)/i.test(stAttr);
+      const keepS = /text-decoration[^;]*line-through/i.test(stAttr);
       const keepI = /font-style:\s*italic/i.test(stAttr);
       const keepAl = (stAttr.match(/text-align:\s*(center|right|justify)/i) || [])[1];
       const cName = inkName(n.style && n.style.color, t);
       n.removeAttribute("style");
       if (keepB) n.style.fontWeight = "700";
       if (keepI) n.style.fontStyle = "italic";
+      if (keepS) n.style.textDecoration = "line-through";
       if (keepAl) n.style.textAlign = keepAl.toLowerCase();
       if (cName) n.style.color = inkHex(cName, t);
       if (n.tagName === "MARK" && EDITOR_NAMES.includes(n.getAttribute("data-highlight"))) n.style.background = editorHighlight(n.getAttribute("data-highlight"), t);
     });
   };
-  const sync = () => {
+  const sync = (typing = false) => {
     if (richLockedRef.current) return;
     const el = ref.current; if (!el) return;
-    cleanup(el);
-    tmNormalize(el);
-    const md = htmlToMd(el);
-    last.current = md;
+    if (buffer.current?.root !== el) {
+      buffer.current?.close();
+      buffer.current = editorBuffer(el, htmlToMd);
+    }
+    const md = buffer.current.read(typing === true, root => {
+      cleanup(root);
+      tmNormalize(root);
+    });
     updEmpty(el);
+    if (md === last.current) return;
+    last.current = md;
     onChange(md);
   };
   /* KDE STÁL KURZOR, KDYŽ SE SÁHLO NA LIŠTU.
@@ -4142,25 +4244,24 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
       const sel = window.getSelection();
       if (!sel || !sel.rangeCount) return;
       const r = sel.getRangeAt(0);
-      if (el.contains(r.startContainer)) rozsahRef.current = r.cloneRange();
+      if (editorRangeInside(el,r)) rozsahRef.current = r.cloneRange();
     };
     document.addEventListener("selectionchange", zapamatuj);
     return () => document.removeEventListener("selectionchange", zapamatuj);
   }, []);
-  const vratKurzor = () => {
+  const exec = (fn) => (e) => {
+    e.preventDefault();
+    if (richLockedRef.current || composing.current) return;
     const el = ref.current; if (!el) return;
-    const sel = window.getSelection();
-    if (sel && sel.rangeCount && el.contains(sel.anchorNode)) return;
-    const r = rozsahRef.current;
-    if (!sel || !r || !el.contains(r.startContainer)) return;
-    try { sel.removeAllRanges(); sel.addRange(r); } catch {}
+    focusEditorRange(el,rozsahRef.current,window.getSelection());
+    fn();
+    sync();
   };
-  const exec = (fn) => (e) => { e.preventDefault(); if (richLockedRef.current) return; const el = ref.current; if (!el) return; el.focus(); vratKurzor(); fn(); sync(); };
   // blok pod kurzorem · lišta se podle něj rozsvěcí
   const curBlock = () => {
     const el = ref.current; if (!el) return null;
     const s = window.getSelection(); if (!s || !s.rangeCount) return null;
-    if (!el.contains(s.anchorNode)) return null;
+    if (!editorRangeInside(el, s.getRangeAt(0))) return null;
     return tmBlockOfNode(el, s.anchorNode);
   };
   const blockOf = () => tmBlockKind(curBlock());
@@ -4248,6 +4349,15 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
   React.useEffect(() => () => { try { if (rozRef.current) rozRef.current.abort(); } catch {} }, []);
 
   // ——— SAZEČ · offline agent nad celou poznámkou · Vrátit drží snímek ———
+  // Full-note undo is safe only while the result is still the same document.
+  // Read HTML at explicit actions, never to compare on every keystroke.
+  const undoSnapshot = (el, before) => ({ el, before, after:el.innerHTML, md:last.current });
+  const sameDraft = snap => !!snap && ref.current === snap.el && last.current === snap.md;
+  const restoreSnapshot = snap => {
+    if (!sameDraft(snap) || richLockedRef.current || snap.el.innerHTML !== snap.after) return;
+    snap.el.innerHTML = snap.before;
+    sync();
+  };
   const [sazecZpet, setSazecZpet] = React.useState(null);
   const sazecTm = React.useRef(null);
   React.useEffect(() => () => { if (sazecTm.current) clearTimeout(sazecTm.current); }, []);
@@ -4258,14 +4368,13 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
     const md = htmlToMd(el);
     const po = tmSazec(md);
     if (po === md) setSazecZpet("nic");
-    else { el.innerHTML = mdToHtml(po, t); sync(); setSazecZpet(pred); }
+    else { el.innerHTML = mdToHtml(po, t); sync(); setSazecZpet(undoSnapshot(el, pred)); }
     if (sazecTm.current) clearTimeout(sazecTm.current);
     sazecTm.current = setTimeout(() => setSazecZpet(null), 20000);
   };
   const sazecVratit = () => {
     if (richLockedRef.current) return;
-    const el = ref.current;
-    if (el && sazecZpet && sazecZpet !== "nic") { el.innerHTML = sazecZpet; sync(); }
+    if (sazecZpet && sazecZpet !== "nic") restoreSnapshot(sazecZpet);
     setSazecZpet(null);
   };
   const zarovnej = (k) => {
@@ -4323,25 +4432,25 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
   // Jedna klávesa místo hledání v liště. Píšeš dál, nabídka se sama zúží.
   const [sl, setSl] = useState(null);   // { items, i, x, y, n }
   const slRef = React.useRef(null); slRef.current = sl;
-  const caretXY = () => {
-    let x = 20, y = 120;
-    try {
-      const r = window.getSelection().getRangeAt(0).getClientRects()[0] || ref.current.getBoundingClientRect();
-      x = Math.min(Math.max(8, r.left), window.innerWidth - 250);
-      y = r.bottom + 6;
-    } catch {}
-    return [x, y];
+  const cursorText = () => {
+    const blk = curBlock();
+    if (!blk) return "";
+    const off = tmCaretOffset(blk);
+    return off == null ? "" : tmBlockText(blk).slice(0, off);
   };
-  const checkSlash = () => {
-    const blk = curBlock(); if (!blk) { setSl(null); return; }
-    const off = tmCaretOffset(blk); if (off == null) { setSl(null); return; }
-    const m = tmBlockText(blk).slice(0, off).match(/(?:^|\s)\/([^\s/]{0,18})$/);
+  const menuPosition = () => {
+    const sel = window.getSelection();
+    const r = sel?.rangeCount && sel.getRangeAt(0).getClientRects()[0] || ref.current.getBoundingClientRect();
+    const viewport = window.visualViewport || { width:window.innerWidth, height:window.innerHeight };
+    return editorMenuPosition(r, viewport, siroko ? 0 : TM_LISTA_V + 8);
+  };
+  const checkSlash = (text = cursorText()) => {
+    const m = text.match(/(?:^|\s)\/([^\s/]{0,18})$/);
     if (!m) { setSl(null); return; }
     const q = tmNorm(m[1]);
     const items = TM_SLASH.filter((x) => !q || tmNorm(L(x.cz, x.en)).indexOf(q) >= 0 || tmNorm(x.k).indexOf(q) === 0);
     if (!items.length) { setSl(null); return; }
-    const xy = caretXY();
-    setSl({ items, i: 0, x: xy[0], y: xy[1], n: m[1].length + 1 });
+    setSl({ items, i:0, position:menuPosition(), n:m[1].length+1 });
   };
   // smaže n znaků před kurzorem · nabídka po sobě uklidí vlastní „/"
   // (přes textový uzel, ne přes deleteFromDocument — ten umí blok rozpustit)
@@ -4384,22 +4493,36 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
     else tmSetBlock(el, it.k, true);
     sync();
   };
-  const checkLink = () => {
-    const blk = curBlock(); if (!blk) { setLk(null); return; }
-    const off = tmCaretOffset(blk); if (off == null) { setLk(null); return; }
-    const m = tmBlockText(blk).slice(0, off).match(/\[\[([^\]\[\n]{0,48})$/);
+  const checkLink = (text = cursorText()) => {
+    const m = text.match(/\[\[([^\]\[\n]{0,48})$/);
     if (!m) { setLk(null); return; }
     const q = tmNorm(m[1]);
     const items = tmTitles().filter((x) => x && (!q || tmNorm(x).indexOf(q) >= 0)).slice(0, 6);
     if (!items.length) { setLk(null); return; }
-    let x = 20, y = 120;
-    try {
-      const r = window.getSelection().getRangeAt(0).getClientRects()[0] || ref.current.getBoundingClientRect();
-      x = Math.min(Math.max(8, r.left), window.innerWidth - 250);
-      y = r.bottom + 6;
-    } catch {}
-    setLk({ items, i: 0, x, y });
+    setLk({ items, i:0, position:menuPosition() });
   };
+  const menu = sl || lk;
+  React.useLayoutEffect(() => {
+    const box = suggestionBox.current;
+    const item = box?.querySelector('[aria-selected="true"]');
+    if (!item) return;
+    if (item.offsetTop < box.scrollTop) box.scrollTop = item.offsetTop;
+    else if (item.offsetTop + item.offsetHeight > box.scrollTop + box.clientHeight)
+      box.scrollTop = item.offsetTop + item.offsetHeight - box.clientHeight;
+  }, [menu]);
+  React.useEffect(() => {
+    if (!menu) return;
+    const close = () => { setSl(null); setLk(null); };
+    const away = e => { if (!suggestionBox.current?.contains(e.target)) close(); };
+    window.addEventListener("resize",close);
+    window.visualViewport?.addEventListener("resize",close);
+    document.addEventListener("pointerdown",away,true);
+    return () => {
+      window.removeEventListener("resize",close);
+      window.visualViewport?.removeEventListener("resize",close);
+      document.removeEventListener("pointerdown",away,true);
+    };
+  }, [!!menu]);
   const pickLink = (title) => {
     if (richLockedRef.current) return;
     const el = ref.current; if (!el) return;
@@ -4425,7 +4548,31 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
     el.focus();
     sync();
   };
-  const onInput = () => { if (richLockedRef.current) return; let did = false; try { did = autoFormat(); } catch {} if (!did) lastAuto.current = null; sync(); try { checkLink(); } catch {} try { checkSlash(); } catch {} if (strankyOn) requestAnimationFrame(naKurzor); };
+  const finishComposition = () => {
+    if (!composing.current) return;
+    composing.current = false;
+    lastAuto.current = null;
+    sync();
+  };
+  const onInput = e => {
+    if (richLockedRef.current) return;
+    if (e?.nativeEvent?.isComposing || composing.current) { composing.current = true; return; }
+    const inputType = e?.nativeEvent?.inputType;
+    const typed = !inputType || inputType === "insertText";
+    let did = false;
+    if (typed && !plainPaste.current) try { did = autoFormat(); } catch {}
+    if (!did) lastAuto.current = null;
+    sync(!did && (typed || inputType === "deleteContentBackward" || inputType === "deleteContentForward"));
+    if (plainPaste.current || did || (inputType && !typed && !inputType.startsWith("delete"))) {
+      setSl(null); setLk(null); return;
+    }
+    const prefix = cursorText();
+    if (prefix.lastIndexOf("[[") >= 0 && !prefix.slice(prefix.lastIndexOf("[[")).includes("]")) {
+      checkLink(prefix); setSl(null);
+    } else {
+      checkSlash(prefix); setLk(null);
+    }
+  };
   // VLOŽENÍ ZE SCHRÁNKY · text si přinese tvar, který měl jinde.
   //   schránka s formátem (web, Word, Dokumenty, jiná poznámka) → nadpisy,
   //     seznamy, tučné a kurzíva se převedou na bloky poznámky
@@ -4445,6 +4592,15 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
     const cd = e.clipboardData; if (!cd) return;
     const holy = Date.now() - holyVloz.current < 1500;
     holyVloz.current = 0;
+    const plain = (cd.getData("text/plain") || "").replace(/\r\n?/g, "\n");
+    if (holy && plain) {
+      plainPaste.current = true;
+      try { document.execCommand("insertText",false,plain); }
+      finally { plainPaste.current = false; }
+      lastAuto.current = null;
+      sync();
+      return;
+    }
     const files = Array.from(cd.files || []);
     if (!files.length) {
       for (const item of Array.from(cd.items || [])) {
@@ -4458,7 +4614,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
       void pasteEditorFiles(files);
       return;
     }
-    const raw = (cd.getData("text/plain") || "").replace(/\r\n?/g, "\n");
+    const raw = plain;
     // Bloky se vkládají vlastní rukou, ne přes execCommand("insertHTML"):
     // ten je v prohlížeči zanoří do bloku pod kurzorem (nadpis v odstavci)
     // a z vložené stavby zbude jeden slitý řádek.
@@ -4470,7 +4626,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
       if (!nove.length) return;
       const s = window.getSelection();
       let r = s && s.rangeCount ? s.getRangeAt(0) : null;
-      if (r && !el.contains(r.startContainer)) r = null;
+      if (r && !editorRangeInside(el,r)) return;
       if (r && !r.collapsed) {
         r.deleteContents();
         // po smazání výběru zbydou úplně prázdné obaly bloků · ven s nimi
@@ -4504,7 +4660,6 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
       sync();
       return uzly;
     };
-    if (holy) { if (raw) vloz(raw, false); return; }
     // Odkaz na Google Drive / Dokumenty vložený samotný → rovnou vestavěný náhled
     const jedno = raw.trim();
     if (/^https?:\/\/(?:drive|docs)\.google\.com\/\S+$/.test(jedno) && tmGdEmbed(jedno)) {
@@ -4539,11 +4694,11 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
       nabidni = viceRadku && !html && jedno.length >= 80;
     }
     if (!md) return;
-    const elP = ref.current; const predP = elP ? elP.innerHTML : null;
+    const elP = ref.current; const predP = zPdf && elP ? elP.innerHTML : null;
     const uzly = vloz(md, nabidni || /\n/.test(md) || /^(#{1,3}\s|[-•]\s|\d{1,3}\.\s|>\s|-{3,}$|!img\(|!gd\()/.test(md));
-    if (zPdf && uzly && predP != null) prevodHlas({ stav: "hotovo", text: L(`Formát je doplněný podle „${zPdf.jmeno}“.`, `The format was filled in from "${zPdf.jmeno}".`), zpet: predP }, 20000);
+    if (zPdf && uzly && predP != null) prevodHlas({ stav: "hotovo", text: L(`Formát je doplněný podle „${zPdf.jmeno}“.`, `The format was filled in from "${zPdf.jmeno}".`), zpet: undoSnapshot(elP, predP) }, 20000);
     else if (nabidni && uzly) {
-      pdfCeka.current = { raw, uzly };
+      pdfCeka.current = { raw, uzly, el:elP, md:last.current, markup:uzly.map(n=>n.outerHTML) };
       prevodHlas({ stav: "nabidka", text: L("Schránka z PDF nese jen holý text. Vyber to PDF a doplním nadpisy, tučné a odstavce.", "A PDF's clipboard carries plain text only. Pick that PDF and I will fill in headings, bold and paragraphs.") }, 30000);
     }
   };
@@ -4636,16 +4791,25 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
   const [prevod, setPrevod] = React.useState(null);     // { stav: "cte" | "hotovo" | "chyba" | "nabidka", text, zpet }
   const prevodZije = React.useRef(true);
   const prevodTm = React.useRef(null);
+  const importRun = React.useRef(0);
+  const currentImport = run => prevodZije.current && !richLockedRef.current && importRun.current === run;
+  const importChanged = () => prevodHlas({ stav:"chyba", text:L("Text se mezitím změnil. Nic jsem nepřepsal. Vyber soubor znovu.", "The text changed. Nothing was overwritten. Choose the file again.") });
   React.useEffect(() => { prevodZije.current = true; return () => { prevodZije.current = false; if (prevodTm.current) clearTimeout(prevodTm.current); }; }, []);
   // hlášení pod lištou · s časem samo zmizí, bez času čeká na zavření
   const prevodHlas = (h, ms) => {
+    importRun.current++;
+    if (h?.stav !== "nabidka") pdfCeka.current = null;
     if (prevodTm.current) { clearTimeout(prevodTm.current); prevodTm.current = null; }
     setPrevod(h);
-    if (ms) prevodTm.current = setTimeout(() => { if (prevodZije.current) setPrevod(null); }, ms);
+    if (ms) prevodTm.current = setTimeout(() => { if (prevodZije.current) prevodHlas(null); }, ms);
   };
-  const pdfDeps = (hlaska) => ({
+  React.useEffect(() => {
+    if (sazecZpet && (zamek || (sazecZpet !== "nic" && !sameDraft(sazecZpet)))) setSazecZpet(null);
+    if (zamek || (prevod?.zpet && !sameDraft(prevod.zpet)) || (pdfCeka.current && !sameDraft(pdfCeka.current))) prevodHlas(null);
+  }, [value, zen, zamek]);
+  const pdfDeps = (hlaska, run) => ({
     pdfPages: async (buffer, onProgress) => (await import("./pdfText.js")).tmPdfPages(buffer, onProgress),
-    onProgress: (n, z) => { if (prevodZije.current && z > 3) setPrevod({ stav: "cte", text: hlaska(n, z) }); },
+    onProgress: (n, z) => { if (currentImport(run) && z > 3) setPrevod({ stav: "cte", text: hlaska(n, z) }); },
   });
   const ctuStranku = (n, z) => L(`Čtu stránku ${n} z ${z}…`, `Reading page ${n} of ${z}…`);
   // DOPLNĚNÍ FORMÁTU Z PDF · vložený holý text se v souboru najde a vymění
@@ -4654,14 +4818,15 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
     const ceka = pdfCeka.current;
     if (!file || !ceka || richLockedRef.current) return;
     prevodHlas({ stav: "cte", text: L("Čtu PDF…", "Reading the PDF…") });
+    const run = importRun.current;
     try {
-      const m = await tmPdfFileModel(file, pdfDeps(ctuStranku));
-      if (!prevodZije.current || richLockedRef.current) return;
+      const m = await tmPdfFileModel(file, pdfDeps(ctuStranku, run));
+      if (!currentImport(run)) return;
       const md = tmPdfFragmentToMd(m, ceka.raw);
       if (!md) { prevodHlas({ stav: "chyba", text: L("Vložený text jsem v tomhle PDF nenašel. Zůstal, jak byl.", "I did not find the pasted text in this PDF. It stays as it was.") }); return; }
-      const el = ref.current; if (!el) return;
-      const uzly = (ceka.uzly || []).filter((n) => n.parentNode === el);
-      if (!uzly.length) { prevodHlas({ stav: "chyba", text: L("Vložený text už není na svém místě. Vlož ho znovu, formát se teď doplní sám.", "The pasted text is no longer in place. Paste it again, the format will now fill in by itself.") }); return; }
+      const el = ref.current;
+      const { uzly, markup } = ceka;
+      if (!sameDraft(ceka) || !uzly.length || !uzly.every((n,i) => n.parentNode === el && n.outerHTML === markup[i] && (!i || uzly[i-1].nextSibling === n))) { prevodHlas({ stav: "chyba", text: L("Vložený text už není na svém místě. Vlož ho znovu, formát se teď doplní sám.", "The pasted text is no longer in place. Paste it again, the format will now fill in by itself.") }); return; }
       const pred = el.innerHTML;
       const tmp = document.createElement("div");
       tmp.innerHTML = mdToHtml(md, t);
@@ -4671,9 +4836,9 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
       pdfCeka.current = null;
       lastAuto.current = null;
       sync();
-      prevodHlas({ stav: "hotovo", text: L(`Formát je doplněný podle „${m.jmeno}“. Další kusy z něj už vložím rovnou s formátem.`, `The format was filled in from "${m.jmeno}". Further pieces from it will paste with their format.`), zpet: pred });
+      prevodHlas({ stav: "hotovo", text: L(`Formát je doplněný podle „${m.jmeno}“. Další kusy z něj už vložím rovnou s formátem.`, `The format was filled in from "${m.jmeno}". Further pieces from it will paste with their format.`), zpet: undoSnapshot(el, pred) });
     } catch (err) {
-      if (prevodZije.current) prevodHlas({ stav: "chyba", text: prevodChyba(err) });
+      if (currentImport(run)) prevodHlas({ stav: "chyba", text: prevodChyba(err) });
     }
   };
   const prevodChyba = (err) => {
@@ -4694,11 +4859,13 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
   const prevedSoubor = async (file) => {
     if (!file || richLockedRef.current) return;
     prevodHlas({ stav: "cte", text: L("Čtu soubor…", "Reading the file…") });
+    const run = importRun.current;
+    const el = ref.current; if (!el) return;
+    const pred = el.innerHTML;
     try {
-      const { md } = await tmFileToMd(file, pdfDeps(ctuStranku));
-      if (!prevodZije.current || richLockedRef.current) return;
-      const el = ref.current; if (!el) return;
-      const pred = el.innerHTML;
+      const { md } = await tmFileToMd(file, pdfDeps(ctuStranku, run));
+      if (!currentImport(run)) return;
+      if (ref.current !== el || el.innerHTML !== pred) { importChanged(); return; }
       if ((el.textContent || "").trim() === "" && !el.querySelector("figure,[data-hr]")) el.innerHTML = mdToHtml(md, t);
       else {
         // za blok, ve kterém naposledy stál kurzor · jinak na konec textu
@@ -4713,15 +4880,14 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
       }
       lastAuto.current = null;
       sync();
-      prevodHlas({ stav: "hotovo", text: L("Soubor je převedený na text poznámky.", "The file is now text in the note."), zpet: pred });
+      prevodHlas({ stav: "hotovo", text: L("Soubor je převedený na text poznámky.", "The file is now text in the note."), zpet: undoSnapshot(el, pred) });
     } catch (err) {
-      if (prevodZije.current) prevodHlas({ stav: "chyba", text: prevodChyba(err) });
+      if (currentImport(run)) prevodHlas({ stav: "chyba", text: prevodChyba(err) });
     }
   };
   const prevodVratit = () => {
     if (richLockedRef.current) return;
-    const el = ref.current;
-    if (el && prevod && prevod.zpet != null) { el.innerHTML = prevod.zpet; sync(); }
+    if (prevod?.zpet) restoreSnapshot(prevod.zpet);
     prevodHlas(null);
   };
   const figTap = React.useRef({ down: null, fired: 0 });
@@ -4764,21 +4930,24 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
     sync();
   };
   // kolik už toho je · v klidném psaní vlevo dole, jinak pod textem, oboje šeptem
+  const statsValue = React.useDeferredValue(focused || zen ? value : "");
   const stats = React.useMemo(() => {
-    const txt = tmPlain(value || "").replace(/\s+/g, " ").trim();
+    const txt = tmPlain(statsValue || "").replace(/\s+/g, " ").trim();
     const w = txt ? txt.split(" ").length : 0;
-    return { w, c: (value || "").length, min: Math.max(1, Math.round(w / 200)) };
-  }, [value]);
+    return { w, c: txt.length, min: Math.max(1, Math.round(w / 200)) };
+  }, [statsValue]);
   const body = (
-    <div className={zen ? "tm-inner" : undefined}>
+    <div className={zen ? "tm-inner" : undefined}
+      onFocus={e=>{ if(e.target.closest?.(".tm-format-tools")) setToolsFocused(true); }}
+      onBlur={e=>setToolsFocused(!!e.relatedTarget?.closest?.(".tm-format-tools"))}>
       {/* Dělba podle působnosti, ne zdvojení. Na telefonu je při psaní jediná
           lišta — ta nad klávesnicí; horní by se stejně odscrollovala pryč.
           Na širokém plátně zůstává lišta nad textem, protože tam nikam
           neuteče a klávesnice nic nezakrývá. */}
       {siroko && recordingStatus}
-      {!zamek && (focused || zen || recordingStatus) && (siroko
-        ? <MdToolbar exec={exec} imageInputId={imageInputId} attachmentInputId={onPasteFiles ? attachmentInputId : undefined} naPrilohu={naPrilohu} onImage={openImage} onZen={zenAllowed ? () => setZen((z) => !z) : null} zen={zen} blockOf={blockOf} setBlock={setBlock} insertHr={insertHr} sazec={sazec} zeSouboru={souborInputId} zarovnej={zarovnej} undo={stx && stx.undo} redo={stx && stx.redo} canUndo={!!(stx && stx.canUndo)} canRedo={!!(stx && stx.canRedo)} />
-        : <PsaciLista recordingStatus={recordingStatus} exec={exec} imageInputId={imageInputId} attachmentInputId={onPasteFiles ? attachmentInputId : undefined} onImage={openImage} naPrilohu={naPrilohu} onZmensit={onZmensit} onZen={zenAllowed ? () => setZen((z) => !z) : null} zen={zen} focused={focused} blockOf={blockOf} setBlock={setBlock} insertHr={insertHr} sazec={sazec} zeSouboru={souborInputId} undo={stx && stx.undo} redo={stx && stx.redo} canUndo={!!(stx && stx.canUndo)} canRedo={!!(stx && stx.canRedo)} />)}
+      {!zamek && (focused || toolsFocused || zen || recordingStatus) && (siroko
+        ? <MdToolbar exec={exec} imageInputId={imageInputId} attachmentInputId={onPasteFiles ? attachmentInputId : undefined} naPrilohu={naPrilohu} onImage={openImage} onZen={zenAllowed ? toggleWriting : null} zen={zen} blockOf={blockOf} setBlock={setBlock} insertHr={insertHr} sazec={sazec} zeSouboru={souborInputId} zarovnej={zarovnej} undo={stx && stx.undo} redo={stx && stx.redo} canUndo={!!(stx && stx.canUndo)} canRedo={!!(stx && stx.canRedo)} />
+        : <PsaciLista recordingStatus={recordingStatus} exec={exec} imageInputId={imageInputId} attachmentInputId={onPasteFiles ? attachmentInputId : undefined} onImage={openImage} naPrilohu={naPrilohu} onZmensit={onZmensit} onZen={zenAllowed ? toggleWriting : null} zen={zen} focused={focused} blockOf={blockOf} setBlock={setBlock} insertHr={insertHr} sazec={sazec} zeSouboru={souborInputId} undo={stx && stx.undo} redo={stx && stx.redo} canUndo={!!(stx && stx.canUndo)} canRedo={!!(stx && stx.canRedo)} />)}
       {posloucham && (
         <div style={{ display: "flex", alignItems: "center", gap: 9, background: t.callout, border: `1px solid ${hexA(t.accent, 0.35)}`, borderRadius: 8, padding: "6px 12px", margin: "6px 0" }}>
           <span aria-hidden="true" className="tm-pulz" style={{ width: 8, height: 8, borderRadius: "50%", background: t.accent, flexShrink: 0 }} />
@@ -4832,6 +5001,12 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
         className="tm-rich"
         contentEditable={!zamek}
         suppressContentEditableWarning
+        role="textbox"
+        aria-label={placeholder || L("Text","Text")}
+        aria-multiline="true"
+        aria-readonly={!!zamek}
+        aria-controls={menu ? menuId : undefined}
+        aria-activedescendant={menu ? menuId+"-"+menu.i : undefined}
         data-placeholder={placeholder}
         spellCheck={zen && spellOn}
         onMouseDown={(e) => { if (e.target?.closest?.(".tm-fig-tools,.tm-chk")) e.preventDefault(); }}
@@ -4850,19 +5025,20 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
           if (Date.now() - figTap.current.fired < 800 && tmFigTlacitko(e.target)) { e.preventDefault(); e.stopPropagation(); return; }
           figAction(e);
         }}
+        onCompositionStart={() => { composing.current=true; setLk(null); setSl(null); }}
+        onCompositionEnd={finishComposition}
         onInput={onInput}
-        onFocus={() => { setFocused(true); try { document.execCommand("styleWithCSS", false, true); } catch {} }}
-        onBlur={() => { setFocused(false); setTimeout(() => { setLk(null); setSl(null); }, 120); }}
+        onFocus={() => { clearTimeout(blurTimer.current); setFocused(true); try { document.execCommand("styleWithCSS", false, true); } catch {} }}
+        onBlur={() => { finishComposition(); setFocused(false); blurTimer.current = setTimeout(() => { setLk(null); setSl(null); }, 120); }}
         onPaste={onPaste}
         onKeyDown={(e) => {
-          if (e.target?.closest?.(".tm-fig-tools")) return;
           if (richLockedRef.current) return;
+          if (e.target?.closest?.(".tm-fig-tools") || e.defaultPrevented || composing.current || e.nativeEvent?.isComposing || e.keyCode === 229) return;
           const el = ref.current; if (!el) return;
           // zkratky pro bloky · stejná řada jako v jiných editorech
-          if ((e.ctrlKey || e.metaKey) && e.shiftKey) {
+          if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey) {
             if (e.key === "V" || e.key === "v") holyVloz.current = Date.now();   // vložit bez formátu · řeší onPaste
-            const K = { "1": "h1", "2": "h2", "3": "h3", "0": "p", "8": "ul", "7": "ol", "9": "chk" };
-            const k = K[e.key];
+            const k = editorBlockShortcut(e);
             if (k) { e.preventDefault(); tmSetBlock(el, k, true); sync(); return; }
             if (e.key === "X" || e.key === "x") { e.preventDefault(); tmStrike(); sync(); return; }
             if (e.key === "H" || e.key === "h") { e.preventDefault(); tmHilite(); sync(); return; }
@@ -4874,7 +5050,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
             if (e.key === "ArrowDown") { e.preventDefault(); setSl({ ...S0, i: (S0.i + 1) % S0.items.length }); return; }
             if (e.key === "ArrowUp") { e.preventDefault(); setSl({ ...S0, i: (S0.i - 1 + S0.items.length) % S0.items.length }); return; }
             if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); pickSlash(S0.items[S0.i]); return; }
-            if (e.key === "Escape") { e.preventDefault(); setSl(null); return; }
+            if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setSl(null); return; }
           }
           // našeptávač si bere šipky, Enter a Escape dřív než editor
           const L0 = lkRef.current;
@@ -4882,8 +5058,9 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
             if (e.key === "ArrowDown") { e.preventDefault(); setLk({ ...L0, i: (L0.i + 1) % L0.items.length }); return; }
             if (e.key === "ArrowUp") { e.preventDefault(); setLk({ ...L0, i: (L0.i - 1 + L0.items.length) % L0.items.length }); return; }
             if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); pickLink(L0.items[L0.i]); return; }
-            if (e.key === "Escape") { e.preventDefault(); setLk(null); return; }
+            if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setLk(null); return; }
           }
+          if (S0 || L0) { setSl(null); setLk(null); }
           if (e.key === "Enter" && !e.shiftKey) {
             const blk = curBlock(); if (!blk) return;
             const kind = tmBlockKind(blk);
@@ -4948,7 +5125,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
       {strankyOn && <CisloStranky strana={str.strana} pocet={str.pocet} t={t} />}
       </div>
       {(focused || zen) && stats.w > 0 && (
-        <div style={{ marginTop: 6, display: "flex", gap: 10, alignItems: "center", fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.13em", fontSize: 12, color: t.textMuted, opacity: 0.85 }}>
+        <div style={{ marginTop: 6, display: "flex", flexWrap:"wrap", gap: "4px 10px", alignItems: "center", fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.13em", fontSize: 12, color: t.textMuted, opacity: 0.85 }}>
           <span>{tmPocet(stats.w, "slovo", "slova", "slov", "word", "words")}</span>
           <span style={{ width: 1, height: 9, background: t.borderSoft }} />
           <span>{L("čtení ~", "read ~")}{stats.min} min</span>
@@ -4956,11 +5133,12 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
         </div>
       )}
       {!zamek && sl && createPortal(
-        <div className="tm-pop" style={{ position: "fixed", left: sl.x, top: sl.y, zIndex: 500, background: t.card, border: `1px solid ${t.border}`, borderRadius: 12, padding: 5, boxShadow: t.shadowPop, minWidth: 226, maxWidth: 280, maxHeight: 292, overflowY: "auto" }}>
+        <div className="tm-pop" ref={suggestionBox} id={menuId} role="listbox" aria-label={L("Vložit","Insert")}
+          style={{ ...sl.position, position:"fixed", boxSizing:"border-box", overflowY:"auto", overscrollBehavior:"contain", zIndex:500, background:t.card, border:"1px solid "+t.border, borderRadius:12, padding:5, boxShadow:t.shadowPop }}>
           <div style={{ fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.1em", fontSize: 12, color: t.textMuted, padding: "3px 9px 5px" }}>{L("Vložit…", "Insert…")}</div>
           {sl.items.map((x, i) => (
-            <button key={x.k} onMouseDown={(ev) => { ev.preventDefault(); pickSlash(x); }}
-              style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", textAlign: "left", background: i === sl.i ? hexA(t.accent, 0.14) : "transparent", border: "none", borderRadius: 8, cursor: "pointer", color: i === sl.i ? t.accent : t.textSec, padding: "7px 9px", minHeight: 34, fontFamily: FONT_BODY, fontSize: 13 }}>
+            <button key={x.k} type="button" role="option" id={menuId+"-"+i} aria-selected={i===sl.i} onMouseDown={ev=>ev.preventDefault()} onClick={()=>pickSlash(x)}
+              style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", textAlign: "left", background: i === sl.i ? hexA(t.accent, 0.14) : "transparent", border: "none", borderRadius: 8, cursor: "pointer", color: i === sl.i ? t.accent : t.textSec, padding: "7px 9px", minHeight: siroko ? 36 : 44, fontFamily: FONT_BODY, fontSize: 13 }}>
               <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{L(x.cz, x.en)}</span>
               {x.hint && <span style={{ fontSize: 12, color: t.textMuted, fontFamily: FONT_TAG, letterSpacing: "0.04em" }}>{x.hint}</span>}
             </button>
@@ -4969,11 +5147,12 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
         document.body
       )}
       {!zamek && lk && createPortal(
-        <div className="tm-pop" style={{ position: "fixed", left: lk.x, top: lk.y, zIndex: 500, background: t.card, border: `1px solid ${t.border}`, borderRadius: 12, padding: 5, boxShadow: t.shadowPop, minWidth: 210, maxWidth: 260 }}>
+        <div className="tm-pop" ref={suggestionBox} id={menuId} role="listbox" aria-label={L("Odkaz na","Link to")}
+          style={{ ...lk.position, position:"fixed", boxSizing:"border-box", overflowY:"auto", overscrollBehavior:"contain", zIndex:500, background:t.card, border:"1px solid "+t.border, borderRadius:12, padding:5, boxShadow:t.shadowPop }}>
           <div style={{ fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.1em", fontSize: 12, color: t.textMuted, padding: "3px 9px 5px" }}>{L("Odkaz na…", "Link to…")}</div>
           {lk.items.map((x, i) => (
-            <button key={x} onMouseDown={(e) => { e.preventDefault(); pickLink(x); }}
-              style={{ display: "block", width: "100%", textAlign: "left", background: i === lk.i ? hexA(t.accent, 0.14) : "transparent", border: "none", borderRadius: 8, cursor: "pointer", color: i === lk.i ? t.accent : t.textSec, padding: "7px 9px", minHeight: 32, fontFamily: FONT_BODY, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{x}</button>
+            <button key={x} type="button" role="option" id={menuId+"-"+i} aria-selected={i===lk.i} onMouseDown={e=>e.preventDefault()} onClick={()=>pickLink(x)}
+              style={{ display: "block", width: "100%", textAlign: "left", background: i === lk.i ? hexA(t.accent, 0.14) : "transparent", border: "none", borderRadius: 8, cursor: "pointer", color: i === lk.i ? t.accent : t.textSec, padding: "7px 9px", minHeight: siroko ? 36 : 44, fontFamily: FONT_BODY, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{x}</button>
           ))}
         </div>,
         document.body
@@ -4983,7 +5162,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
   if (!zen) return body;
   return createPortal(
     <>
-      <button className="tm-zenout" onClick={() => setZen(false)} title="Esc"><FamilyIcon id="close" size={16} style={{ display: "inline-block", verticalAlign: "middle" }} /></button>
+      <button className="tm-zenout" type="button" aria-label={L("Zavřít klidné psaní","Leave quiet writing")} onMouseDown={e=>e.preventDefault()} onClick={toggleWriting} title="Esc"><FamilyIcon id="close" size={16} style={{ display: "inline-block", verticalAlign: "middle" }} /></button>
       <div className="tm-zen" onMouseDown={(e) => { if (e.target === e.currentTarget && ref.current) ref.current.focus(); }}>{body}</div>
     </>,
     document.body
@@ -16322,6 +16501,8 @@ export default function App() {
           @media (prefers-reduced-motion: reduce) { .tm-pulz { animation: none; } }
           .tm-rich mark, .tm-rich .tm-hl { background: ${hexA(t.sand, 0.26)}; color: inherit; border-radius: 3px; padding: 0 2px; }
           .tm-rich s { color: ${t.textMuted}; }
+          .tm-format-tools button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+          .tm-rich[contenteditable="true"] { --tm-fs: max(16px, calc(15px * var(--tm-read, 1))); }
           .tm-rich { --tm-fs: calc(15px * var(--tm-read, 1)); --tm-lh: 1.6; --tm-gap: calc(12px * var(--tm-read, 1)); font-family: ${FONT_BODY}; font-size: var(--tm-fs); line-height: var(--tm-lh); color: ${t.textSec}; outline: none; min-height: 26px; caret-color: ${t.accent}; white-space: pre-wrap; overflow-wrap: break-word; max-width: calc(460px * var(--tm-read, 1)); font-optical-sizing: auto; }
           /* TŘI ÚROVNĚ NADPISU · každá na jiné ose, ne jen o kus menší.
              Nadpis nese velikost a serif, Podnadpis verzálky a barvu,
