@@ -2,7 +2,7 @@
 const cinemeta = 'https://v3-cinemeta.strem.io';
 const imdbId = /^tt\d{7,10}$/;
 const clean = value => String(value ?? '').trim();
-const normalize = value => clean(value).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+export const normalize = value => clean(value).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 export function safeSourceUrl(raw) {
   try {
@@ -11,7 +11,7 @@ export function safeSourceUrl(raw) {
   } catch { return ''; }
 }
 
-function catalogueLink(raw, type) {
+export function catalogueLink(raw, type) {
   const match = safeSourceUrl(raw);
   if (!match) return null;
   const url = new URL(match);
@@ -19,8 +19,12 @@ function catalogueLink(raw, type) {
     const id = url.pathname.match(/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?title\/(tt\d{7,10})(?:\/|$)/i)?.[1];
     if (id) return { id, url: 'https://www.imdb.com/title/' + id + '/' };
   }
+  if (type === 'Movie' && /^(?:www\.|m\.)?csfd\.(?:cz|sk)$/.test(url.hostname)) {
+    const id = url.pathname.match(/^\/film\/([1-9]\d{0,9})(?:-[^/]+)?(?:\/|$)/i)?.[1];
+    if (id) return { csfdId: id, url: 'https://www.csfd.cz/film/' + id + '/' };
+  }
   if (type === 'Book' && /^(?:www\.|m\.)?goodreads\.com$/.test(url.hostname)) {
-    const book = url.pathname.match(/^\/(?:[a-z]{2}\/)?book\/show\/(\d+)(?:[.-]([^/]+))?\/?$/i);
+    const book = url.pathname.match(/^\/(?:[a-z]{2}\/)?book\/show\/([1-9]\d{0,11})(?:[.-]([^/]+))?\/?$/i);
     if (book) {
       let slug = '';
       try { slug = decodeURIComponent(book[2] || '').replace(/[-_]+/g, ' '); } catch { /* use the ID */ }
@@ -35,11 +39,12 @@ export function sourceQuery(entry) {
   const link = catalogueLink(entry.url, entry.type) || catalogueLink(raw, entry.type);
   const bareId = entry.type === 'Movie' && imdbId.test(raw);
   const title = safeSourceUrl(raw) || bareId ? '' : raw;
-  return { id: link?.id || (bareId ? raw : ''), title: (link?.slug || title).slice(0, 250), url: link?.url || '' };
+  return { id: link?.id || (bareId ? raw : ''), csfdId: link?.csfdId || '', title: (link?.slug || title).slice(0, 250), url: link?.url || '' };
 }
 
 export function sourceSearchLink(entry) {
-  const { url, id, title } = sourceQuery(entry);
+  const { url, id, title, csfdId } = sourceQuery(entry);
+  if (csfdId) return { label: 'ČSFD', url };
   return entry.type === 'Movie'
     ? { label: 'IMDb', url: url || (id ? 'https://www.imdb.com/title/' + id + '/' : 'https://www.imdb.com/find/?q=' + encodeURIComponent(title)) }
     : { label: 'Goodreads', url: url || 'https://www.goodreads.com/search?q=' + encodeURIComponent([title, entry.author].filter(Boolean).join(' ')) };
@@ -48,7 +53,7 @@ export function sourceSearchLink(entry) {
 export function metadataPatch(entry, result) {
   const patch = { externalMeta: result };
   const titleWasLink = catalogueLink(entry.title, entry.type);
-  if (!clean(entry.title) || titleWasLink || (entry.type === 'Movie' && imdbId.test(clean(entry.title)))) {
+  if (clean(result.title) && (!clean(entry.title) || titleWasLink || (entry.type === 'Movie' && imdbId.test(clean(entry.title))))) {
     patch.title = result.title;
     if (titleWasLink && !clean(entry.url)) patch.url = titleWasLink.url;
   }
@@ -93,11 +98,12 @@ export async function resolveMovie(id, options = {}) {
 }
 
 async function openBooks(params, language, options) {
-  const fields = 'key,title,author_name,first_publish_year,isbn,cover_i,ratings_average,ratings_count';
+  const fields = 'key,title,author_name,first_publish_year,isbn,cover_i,ratings_average,ratings_count,id_goodreads';
   const query = new URLSearchParams({...params, fields, limit: '8', lang: language});
   const data = await getJson('https://openlibrary.org/search.json?' + query, options, 6000);
   return (data?.docs || []).filter(book => book.title && /^(?:\/works\/)?OL\d+W$/.test(book.key)).map(book => ({
     title: book.title, author: (book.author_name || []).join(', '), year: clean(book.first_publish_year),
+    goodreadsId: (Array.isArray(book.id_goodreads) ? book.id_goodreads : [book.id_goodreads]).map(clean).find(id => /^[1-9]\d{0,11}$/.test(id)) || '',
     isbn: book.isbn?.find(i => /^\d{13}$/.test(i)) || book.isbn?.[0] || '',
     cover: Number.isSafeInteger(book.cover_i) && book.cover_i > 0 ? 'https://covers.openlibrary.org/b/id/' + book.cover_i + '-M.jpg' : '',
     rating: Number.isFinite(book.ratings_average) ? Number(book.ratings_average.toFixed(2)) : null,
@@ -147,6 +153,6 @@ export function confidentMatch(entry, results) {
   const title = normalize(sourceQuery(entry).title);
   let exact = results.filter(row => title && normalize(row.title) === title);
   if (entry.year) exact = exact.filter(row => row.year === clean(entry.year));
-  if (entry.author && entry.type === 'Book') exact = exact.filter(row => normalize(row.author).includes(normalize(entry.author)));
+  if (normalize(entry.author)) exact = exact.filter(row => (' ' + normalize(row.author) + ' ').includes(' ' + normalize(entry.author) + ' '));
   return exact.length === 1 ? exact[0] : null;
 }

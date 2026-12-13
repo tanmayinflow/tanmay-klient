@@ -1,0 +1,138 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createSourceCatalogueHandler } from "../src/shared/product/sourceCatalogueApi.js";
+
+const request = (query, method = "GET") => new Request("https://app.test/api/source-catalogue?" + query, {
+  method, headers: { Authorization: "private-token", Cookie: "private-cookie", "X-Tanmay-Owner": "private-user" },
+});
+const imdbUrl = "https://api.imdbapi.dev/titles/tt0133093";
+const csfdUrl = "https://www.csfd.cz/film/9499/";
+const goodreadsUrl = "https://www.goodreads.com/book/show/123";
+const imdb = { id: "tt0133093", primaryTitle: "The Matrix", rating: { aggregateRating: 8.7 }, plot: "A &amp; B" };
+const csfd = '<meta content="Matrix" property="og:title"><div class="film-rating-average rating-average-red"> 90 % </div>';
+const book = { "@type": "Book", name: "My book", aggregateRating: { ratingValue: "4.23", bestRating: 5 }, description: "<b>One</b> &amp; two. " + "abc ".repeat(100) };
+const page = row => new Response('<script type="application/ld+json">' + JSON.stringify(row) + '</script>');
+const redirect = location => new Response(null, { status: 302, headers: { location } });
+const mapping = (...ids) => Response.json({ results: { bindings: ids.map(value => ({ id: { type: "literal", value } })) } });
+const now = () => 1700000000000;
+const fetchedAt = new Date(now()).toISOString();
+
+test("catalogue rejects unexpected parameters, URLs, duplicates, bad checksums and non-GET before any lookup", async () => {
+  let calls = 0;
+  const handler = createSourceCatalogueHandler({ fetchImpl: async () => { calls++; } });
+  for (const q of ["", "constructor=xyz", "isbn=9780140328720", "isbn=0000000000000", "goodreads=123&imdb=tt0133093",
+    "imdb=tt0133093&note=private", "csfd=0", "csfd=1%2F2", "imdb=tt0123", "goodreads=https://evil.test/",
+    "imdb=tt0133093&imdb=tt0133093", "title=private", "goodreads=123%0a"]) {
+    assert.equal((await handler(request(q))).status, 400, q);
+  }
+  assert.equal((await handler(request("goodreads=123", "POST"))).status, 405);
+  assert.equal(calls, 0);
+});
+
+test("a single film ID maps in either direction and sends no application headers upstream", async () => {
+  for (const directImdb of [true, false]) {
+    const calls = [];
+    const handler = createSourceCatalogueHandler({ now, fetchImpl: async (url, options) => {
+      calls.push({ url, options });
+      if (url === imdbUrl) return Response.json(imdb);
+      if (url === csfdUrl) return redirect("/film/9499-matrix/prehled/");
+      if (url === "https://www.csfd.cz/film/9499-matrix/prehled/") return new Response(csfd);
+      return mapping(directImdb ? "9499" : "tt0133093");
+    } });
+    const res = await handler(request(directImdb ? "imdb=tt0133093" : "csfd=9499"), { rateKey: "private-owner" });
+    assert.equal(res.headers.get("Cache-Control"), "private, no-store");
+    assert.deepEqual(await res.json(), {
+      imdb: { id: "tt0133093", title: "The Matrix", rating: 8.7, description: "A & B", fetchedAt },
+      csfd: { id: "9499", title: "Matrix", rating: 90, fetchedAt },
+    });
+    assert.equal(calls.length, 4);
+    for (const { url, options } of calls) {
+      assert.equal(options.credentials, "omit");
+      assert.equal(options.referrerPolicy, "no-referrer");
+      assert.equal(options.redirect, "manual");
+      assert.doesNotMatch(JSON.stringify({ url, options }), /private-/);
+    }
+    const query = new URL(calls.find(c => c.url.startsWith("https://query.wikidata.org/sparql?")).url).searchParams.get("query");
+    assert.match(query, directImdb ? /P345 "tt0133093" ; wdt:P2529/ : /P2529 "9499" ; wdt:P345/);
+  }
+});
+
+test("Goodreads by ID or ISBN resolves only on Goodreads, strips markup and bounds the synopsis", async () => {
+  for (const q of ["goodreads=123", "isbn=978-0-14-032872-1", "isbn=0-8044-2957-x"]) {
+    const calls = [];
+    const handler = createSourceCatalogueHandler({ now, fetchImpl: async url => {
+      calls.push(url);
+      if (url.includes("/book/isbn/")) return redirect("/book/show/123.My_book?ref=tracking");
+      return page(book);
+    } });
+    const res = await handler(request(q));
+    const data = await res.json();
+    assert.deepEqual(Object.keys(data), ["goodreads"]);
+    assert.equal(data.goodreads.title, "My book");
+    assert.equal(data.goodreads.id, "123");
+    assert.equal(data.goodreads.rating, 4.23);
+    assert.ok(data.goodreads.description.length <= 320);
+    assert.match(data.goodreads.description, /^One & two\..*…$/);
+    assert.deepEqual(calls, q.startsWith("isbn")
+      ? ["https://www.goodreads.com/book/isbn/" + q.slice(5).replace(/-/g, "").toUpperCase(), goodreadsUrl + ".My_book"]
+      : [goodreadsUrl]);
+  }
+});
+
+test("never follows a third-party, insecure, unrelated or different-work redirect or a canonical ID mismatch", async () => {
+  for (const target of ["https://evil.test/book/show/123", "http://www.goodreads.com/book/show/123", "/login", "/book/show/1234",
+    "/book/show/123.slug%2fother", "https://me@www.goodreads.com/book/show/123", "/book/show/123/reviews"]) {
+    const calls = [];
+    const handler = createSourceCatalogueHandler({ fetchImpl: async url => { calls.push(url); return redirect(target); } });
+    assert.equal((await handler(request("goodreads=123"))).status, 503, target);
+    assert.deepEqual(calls, [goodreadsUrl]);
+  }
+  const bad = createSourceCatalogueHandler({ fetchImpl: async () => page({ ...book, url: goodreadsUrl + "4" }) });
+  assert.equal((await bad(request("goodreads=123"))).status, 503);
+});
+
+test("keeps verified film details when the other source fails or Wikidata has no unambiguous match", async () => {
+  for (const crosswalk of [() => mapping("9499", "777"), () => mapping(), () => mapping("../login"),
+    () => { throw Error("offline"); }, () => mapping("9499")]) {
+    const calls = [];
+    const handler = createSourceCatalogueHandler({ fetchImpl: async url => {
+      calls.push(url);
+      if (url === imdbUrl) return Response.json(imdb);
+      if (url === csfdUrl) return new Response("", { status: 403 });
+      return crosswalk();
+    } });
+    const res = await handler(request("imdb=tt0133093"));
+    assert.deepEqual(Object.keys(await res.json()), ["imdb"]);
+    assert.ok(calls.slice(2).every(url => url === csfdUrl));
+  }
+  const handler = createSourceCatalogueHandler({ fetchImpl: async url => url === imdbUrl
+    ? Response.json({ ...imdb, id: "tt9999999" }) : url === csfdUrl ? new Response(csfd) : mapping("9499") });
+  assert.deepEqual(Object.keys(await (await handler(request("imdb=tt0133093"))).json()), ["csfd"]);
+});
+
+test("out of range ratings become null, never converted to other providers' scales", async () => {
+  const handler = createSourceCatalogueHandler({ fetchImpl: async () => page({ ...book, aggregateRating: { ratingValue: 9.5 } }) });
+  assert.equal((await (await handler(request("goodreads=123"))).json()).goodreads.rating, null);
+  const og = createSourceCatalogueHandler({ fetchImpl: async () => new Response('<meta property="og:title" content="Book"><meta property="og:description" content="Short &amp; clear.">') });
+  assert.equal((await (await og(request("goodreads=123"))).json()).goodreads.description, "Short & clear.");
+});
+
+test("bounded TTL cache and rate limits per caller, with a timeout that preserves independent results", async () => {
+  let time = 0, calls = 0;
+  const handler = createSourceCatalogueHandler({ now: () => time, maxEntries: 1, ttl: 10, rateLimit: 1, rateWindow: 20,
+    fetchImpl: async () => { calls++; return page(book); } });
+  const read = (id, rateKey = "a") => handler(request("goodreads=" + id), { rateKey });
+  assert.equal((await read(1)).status, 200);
+  assert.equal((await read(1)).status, 200);
+  assert.equal(calls, 1);
+  assert.equal((await read(2)).status, 429);
+  assert.equal((await read(2, "b")).status, 200);
+  assert.equal((await read(1)).status, 429);
+  time = 11;
+  assert.equal((await read(2, "b")).status, 429);
+  time = 21;
+  assert.equal((await read(1)).status, 200);
+  const timeout = createSourceCatalogueHandler({ timeout: 20, fetchImpl: async (url, { signal }) => url === imdbUrl
+    ? Response.json(imdb) : new Promise((_, reject) => signal.addEventListener("abort", () => reject(Error("aborted")))) });
+  assert.deepEqual(Object.keys(await (await timeout(request("imdb=tt0133093"))).json()), ["imdb"]);
+});

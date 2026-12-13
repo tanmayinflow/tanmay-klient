@@ -20,6 +20,8 @@ import { handleTogether } from "../src/shared/product/togetherApi.js";
 import { calendarConfigResponse } from "../src/shared/product/calendarPublicConfig.js";
 import { handlePersonalCalendar } from "../src/shared/product/personalCalendarServer.js";
 import { clientProfile, handleClientProfile, handleLegacyClientName } from "./clientProfile.js";
+import { createSourceCatalogueHandler } from "../src/shared/product/sourceCatalogueApi.js";
+const handleSourceCatalogue=createSourceCatalogueHandler({fetchImpl:(...args)=>globalThis.fetch(...args)});
 import { createSkyTimeZoneHandler } from "../src/shared/product/skyGeocodingApi.js";
 const handleSkyTimeZone=createSkyTimeZoneHandler({fetchImpl:(...args)=>globalThis.fetch(...args)});
 import { readDelivery, writeDelivery, receiveDelivery } from "../src/training/deliveryStore.js";
@@ -541,6 +543,7 @@ const worker = {
       if (url.pathname === "/api/calendar/config") return calendarConfigResponse(request,env);
       if (url.pathname.startsWith("/api/calendar/")) return handlePersonalCalendar(request,env.DB,`client:${userId}`,env);
       if (url.pathname === "/api/content-library") return handleContentLibrary(request, env);
+      if (url.pathname === "/api/source-catalogue") return handleSourceCatalogue(request,{rateKey:userId});
       if (url.pathname === "/api/sky/timezone") return handleSkyTimeZone(request,{rateKey:userId});
       if (url.pathname === "/api/personal-profile") return handleClientProfile(request, env.DB, userId);
       if (url.pathname === "/api/together" || url.pathname.startsWith("/api/together/")) return handleTogether(request, env.DB, `client:${userId}`, { owner: true });

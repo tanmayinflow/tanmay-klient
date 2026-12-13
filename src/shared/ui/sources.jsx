@@ -1,5 +1,5 @@
 import { DateField } from './DateField.jsx';
-import { SourceLinks } from "./sourceLinks.jsx";
+import { SourceLinks, sourceTitleLink } from "./sourceLinks.jsx";
 import { TmIcon as FamilyIcon } from "./icons.jsx";
 import { SourceCover } from "./sourceCover.jsx";
 // ----------------------------------------------------------------------
@@ -23,6 +23,7 @@ import { SourceCover } from "./sourceCover.jsx";
 // Písmo se bere z CSS proměnných (--tm-font-*).
 import React, { useState } from "react";
 import { SOURCE_ORIGIN, mayEditSourceField, sourceOriginLabel } from "../product/sources.js";
+import { sourceSearchFilter, sourceCategories } from "../product/sourceSearch.js";
 
 const shelfView = { k: "shelf", cz: "Knihovna", en: "Bookshelf", icon: <FamilyIcon id="book" size={18} /> };
 
@@ -131,7 +132,7 @@ export function createSourcesUI(deps) {
     };
     const sourceLink = () => {
       const q = encodeURIComponent(((e.title || "") + " " + (e.author || "")).trim());
-      if (e.type === "Movie") return { url: "https://www.imdb.com/find/?q=" + encodeURIComponent(e.title || ""), label: "IMDb" };
+      if ((e.type === "Movie" || e.type === "Book") && sourceTitleLink) return sourceTitleLink(e);
       if (e.type === "Podcast" || e.type === "Feed") return { url: "https://www.google.com/search?q=" + q, label: "Google" };
       return { url: "https://www.goodreads.com/search?q=" + q, label: "Goodreads" };
     };
@@ -164,7 +165,7 @@ export function createSourcesUI(deps) {
         <div style={{ minWidth: 0, paddingTop: 2 }}>
           {st.editMode && !odTanmaye
             ? <textarea ref={taRef} rows={1} value={e.title} aria-label={L("Název pramene", "Source title")} onChange={(ev) => { upd({ title: ev.target.value }); autosize(); }} placeholder={L("Název…", "Title…")} style={{ width: "100%", boxSizing: "border-box", resize: "none", overflow: "hidden", background: "transparent", border: "none", fontFamily: "var(--tm-font-display)", fontSize: "clamp(22px, 4vw, 28px)", fontWeight: 500, color: t.heading, padding: 0, lineHeight: 1.2 }} />
-            : (() => { const s = sourceLink(); return <a href={e.title ? s.url : undefined} target="_blank" rel="noopener noreferrer" title={e.title ? L("Vyhledat · ", "Search · ") + s.label : ""} onMouseOver={(ev) => { if (e.title) ev.currentTarget.style.color = t.accent; }} onMouseOut={(ev) => { ev.currentTarget.style.color = t.heading; }} style={{ display: "block", overflowWrap: "anywhere", fontFamily: "var(--tm-font-display)", fontSize: "clamp(22px, 4vw, 28px)", fontWeight: 500, color: t.heading, lineHeight: 1.2, textDecoration: "none", cursor: e.title ? "pointer" : "default", transition: "color .18s ease" }}>{e.title || L("Bez názvu", "Untitled")}</a>; })()}
+            : (() => { const s = sourceLink(); return <a href={e.title ? s.url : undefined} target="_blank" rel="noopener noreferrer" title={e.title ? L("Otevřít · ", "Open · ") + s.label : ""} onMouseOver={(ev) => { if (e.title) ev.currentTarget.style.color = t.accent; }} onMouseOut={(ev) => { ev.currentTarget.style.color = t.heading; }} style={{ display: "block", overflowWrap: "anywhere", fontFamily: "var(--tm-font-display)", fontSize: "clamp(22px, 4vw, 28px)", fontWeight: 500, color: t.heading, lineHeight: 1.2, textDecoration: "none", cursor: e.title ? "pointer" : "default", transition: "color .18s ease" }}>{e.title || L("Bez názvu", "Untitled")}</a>; })()}
           <div style={{ marginTop: 10, color: t.textSec }}>
             {odTanmaye
               ? <span style={{ fontFamily: "var(--tm-font-body)", fontSize: 15, overflowWrap: "anywhere" }}>{e.author || "—"}</span>
@@ -182,7 +183,7 @@ export function createSourcesUI(deps) {
           </div>}
         </div>}
         <PropRow icon={<FamilyIcon id="progress" size={16} />} label={L("Stav", "Progress")}><button onClick={() => cycle(C_PROGRESS, e.progress, "progress")} style={{ background: "transparent", border: "none", cursor: "pointer", padding: 0 }}><Tag status={e.progress} label={C_PROG_LABEL(e.progress, e.type)} color={C_PROG_COLOR[e.progress] || "default"} /></button></PropRow>
-        {!odTanmaye && <PropRow icon={<FamilyIcon id="star" size={16} />} label={L("Skóre /10", "Score /10")}>
+        {!odTanmaye && <PropRow icon={<FamilyIcon id="star" size={16} />} label={L("Moje skóre /10", "My score /10")}>
           <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
             <button onClick={() => upd({ score: String(Math.max(0, (scoreN == null ? 5 : scoreN) - 1)) })} aria-label={L("Ubrat bod", "Remove a point")} style={{ ...iconBtn(t), width: 26, height: 26 }}>−</button>
             <span style={{ fontFamily: "var(--tm-font-display)", fontSize: 17, color: scoreN != null ? t.heading : t.textMuted, minWidth: 26, textAlign: "center" }}>{scoreN != null ? scoreN : "—"}</span>
@@ -317,7 +318,7 @@ export function createSourcesUI(deps) {
     const all = sourcesOf(st);
     const [view, setView] = useState("Vše");
     const [fProg, setFProg] = useState("Vše");
-    const [fCat, setFCat] = useState("Vše");
+    const [selectedCat, setFCat] = useState("Vše");
     const [offlineOnly, setOfflineOnly] = useState(false);
     // zobrazení a řazení si místnost pamatuje sama · přežije zavření aplikace
     const meta = st.pageMetaOf("prameny");
@@ -361,6 +362,8 @@ export function createSourcesUI(deps) {
     const holdingC = useHoldSelect({ rootRef: listRefC, attr: "data-pick", tabAttr: "data-cstat", stateRef: holdStateC, actionsRef: holdActC });
 
     const closeSearch = () => { setQ(""); setQOpen(false); };
+    const catOpts = sourceCategories(all, view === "Archiv").sort((a, b) => C_CAT_LABEL(a).localeCompare(C_CAT_LABEL(b), lang()));
+    const fCat = catOpts.includes(selectedCat) ? selectedCat : "Vše";
     const filters = [
       q.trim() && '„' + q.trim() + '“',
       view !== "Vše" && (C_TYPES.includes(view) ? C_TYPE_LABEL(view) : LV(view)),
@@ -377,7 +380,6 @@ export function createSourcesUI(deps) {
     let shown = view === "Archiv" ? all.filter((e) => e.archive) : view === "Vše" ? live : live.filter((e) => e.type === view);
     if (fProg !== "Vše") shown = shown.filter((e) => e.progress === fProg);
     if (fCat !== "Vše") shown = shown.filter((e) => e.category === fCat);
-    const catOpts = Array.from(new Set(live.map((e) => e.category).filter(Boolean))).sort((a, b) => C_CAT_LABEL(a).localeCompare(C_CAT_LABEL(b), "cs"));
     const sorters = {
       score: (a, b) => (+(b.score || -1)) - (+(a.score || -1)),
       dateDesc: (a, b) => (b.dateFinished || "").localeCompare(a.dateFinished || ""),
@@ -388,7 +390,7 @@ export function createSourcesUI(deps) {
     // hvězdička drží nahoře · v Zápisníku to tak bylo vždy, v Pramenech ne — teď ano.
     // (Deník ji záměrně nemá: tam pořadí určuje čas a vytahovat zápis z proudu by ho rozbilo.)
     shown = [...shown.filter((e) => e.star), ...shown.filter((e) => !e.star)];
-    if (q.trim()) { const needle = q.trim().toLowerCase(); shown = shown.filter((e) => ((e.title || "") + " " + (e.author || "")).toLowerCase().includes(needle)); }
+    if (q.trim()) shown = shown.filter(sourceSearchFilter(q));
     if (offlineOnly) shown = shown.filter((e) => isEntryPinned(e.id, entryFileIds(e)));
     const counts = { "Vše": live.length, "Archiv": all.length - live.length };
     C_TYPES.forEach((x) => { counts[x] = live.filter((e) => e.type === x).length; });
