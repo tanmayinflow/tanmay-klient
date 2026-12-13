@@ -151,7 +151,7 @@ import {
 } from "./shared/product/sources.js";
 import {
   EMPTY_H, todayISO, shiftISO, fmtCZ, tmNorm,
-  AREA_CZ, AREA_EN, areaClean, areaLabel, AREAS,
+  AREA_CZ, AREA_EN, areaClean, areaLabel, AREAS, defaultLandscapes,
   HABIT_DEFS, HABIT_DEFAULTS, DAY_STATUS_DEFS, resolvePracticeHabitLabels,
   SKY_LAT, moonPhaseOf, moonName, sunsetOf,
   PLAN_QS, PLAN_QS_HLOUBKA, PLAN_QS_STARE, TM_PROMPTS, TM_PROMPT_OKRUH, tmJournalWeek, tmPromptFor,
@@ -14974,7 +14974,7 @@ export default function App() {
     const removed = new Set(coll.removedAreas || []);
     const edits = coll.areaEdits || {};
     const customs = (coll.customAreas || []).map((a) => ({ ...a, user: true }));
-    let list = [...AREAS.filter((a) => !removed.has(a.name)).map((a) => ({ ...a, ...(edits[a.name] || {}) })), ...customs];
+    let list = [...defaultLandscapes(removed, customs).map((a) => ({ ...a, ...(edits[a.name] || {}) })), ...customs];
     const ord = coll.areaOrder;
     if (ord && ord.length) {
       const idx = new Map(ord.map((n, i) => [n, i]));

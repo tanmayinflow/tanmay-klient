@@ -14,11 +14,11 @@ test("landscape reviews use local Monday weeks across years and DST", () => {
   assert.equal(areaReviewWeek("not a date"), null);
 });
 
-test("old undated ratings do not count as a reviewed week or fill this week's lived score", () => {
+test("retired undated ratings stay out of both weekly fields and history", () => {
   const old = { dulezitost: 4, zit: 3 };
   assert.equal(areaReviewFor(old, "2026-10-10"), null);
   assert.deepEqual(areaReviewWeeks(old, "2026-10-10"), []);
-  assert.deepEqual(areaReviewDraft(old, "2026-10-10"), { dulezitost: 4, zit: 0, nextStep: "" });
+  assert.deepEqual(areaReviewDraft(old, "2026-10-10"), { dulezitost: 0, zit: 0, nextStep: "" });
 });
 
 test("saving a weekly review preserves old ratings, monthly history and other personal data", () => {

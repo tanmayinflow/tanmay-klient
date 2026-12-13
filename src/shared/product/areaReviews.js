@@ -32,12 +32,31 @@ export function areaReviewWeekEnd(week) {
   return value === null ? null : new Date(value + 6 * DAY).toISOString().slice(0, 10);
 }
 
-export function areaReviewFor(value, date) {
+export function areaReviewRow(value, date) {
   const week = areaReviewWeek(date);
   const review = week && value?.weeks?.[week];
   if (!review || !validScore(review.dulezitost) || !validScore(review.zit)
     || !Number.isFinite(review.reviewedAt) || review.reviewedAt <= 0) return null;
   return review;
+}
+
+// Withdrawal affects ratings only. Keep the written reflection and the independent weekly plan.
+export function areaReviewFor(value,date) {
+  const row=areaReviewRow(value,date);
+  return row?.withdrawnAt ? null : row;
+}
+
+export function changeAreaRating(coll,name,date,before,at,withdraw) {
+  const week=areaReviewWeek(date);
+  const area=coll?.areaVlq?.[name];
+  const row=areaReviewRow(area,date);
+  if (!row || !before || !Number.isFinite(at) || at<=0 || typeof withdraw!=="boolean"
+    || row.reviewedAt!==before.reviewedAt || row.withdrawnAt!==before.withdrawnAt
+    || !!row.withdrawnAt===withdraw) return coll;
+  const updated={...row};
+  if (withdraw) updated.withdrawnAt=at;
+  else delete updated.withdrawnAt;
+  return {...coll,areaVlq:{...coll.areaVlq,[name]:{...area,weeks:{...area.weeks,[week]:updated}}}};
 }
 
 export function areaReviewWeeks(value, date) {
@@ -55,11 +74,13 @@ export function areaReviewDraft(value, date) {
     ...roomPreference(saved.spaceNext),
     ...(typeof saved.reflection === "string" && saved.reflection ? {reflection:saved.reflection} : {}),
   };
+  const previous = areaReviewRow(value,date);
   const latest = areaReviewFor(value, areaReviewWeeks(value, date)[0]);
   return {
-    dulezitost: latest?.dulezitost || (validScore(value?.dulezitost) ? value.dulezitost : 0),
+    dulezitost: latest?.dulezitost || 0,
     zit: 0,
-    nextStep: "",
+    nextStep: typeof previous?.nextStep === "string" ? previous.nextStep : "",
+    ...(typeof previous?.reflection === "string" && previous.reflection ? {reflection:previous.reflection} : {}),
   };
 }
 
@@ -151,7 +172,7 @@ export function saveLandscapeWeek(coll, name, date, values, reviewedAt, change) 
   const before = compassFocus(coll,following);
   if (change && (!sameCompassFocus(before,change.before) ||
     (change.choice === null ? before?.area !== name : change.choice?.area !== name))) return coll;
-  const existing = areaReviewFor(coll?.areaVlq?.[name],date);
+  const existing = areaReviewRow(coll?.areaVlq?.[name],date);
   // A later edit to Monday’s focus must not rewrite Sunday's reflection.
   const plannedStep = change ? change.choice?.step : existing?.plannedStep;
   const saved = saveAreaReview(coll,name,date,{ ...values, nextStep:existing?.nextStep || "", plannedStep },reviewedAt);

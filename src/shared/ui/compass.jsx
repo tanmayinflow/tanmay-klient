@@ -2,7 +2,8 @@ import "./landscapeDetails.css";
 import { createLandscapeEntries } from "./landscapeEntries.jsx";
 import { createLandscapeSignals } from "./landscapeSignals.jsx";
 import { landscapePatterns } from "../product/landscapePatterns.js";
-import { landscapeQuestion, roomDescription, quickDraft, quickReady, saveQuickReviews } from "../product/landscapeCheckin.js";
+import { isRestLandscape } from "../product/practice.js";
+import { landscapeIntention, landscapeQuestion, roomDescription, quickDraft, quickReady, saveQuickReviews } from "../product/landscapeCheckin.js";
 import { tvar } from "../lang/lang.js";
 import businessIllustration from "../../artwork/compass-bee.png";
 import { DateField } from './DateField.jsx';
@@ -29,7 +30,7 @@ import { EmptyRoomArt } from "./states.jsx";
 import React, { useState } from "react";
 import { TmIcon, tmIconId, createIconUI } from "./icons.jsx";
 import { GOAL_OWNER, TM_UTEK, tmOtocFor, mayEditGoalField, goalOwnerLabel, G_VIEWS } from "../product/compass.js";
-import { areaReviewWeek, areaReviewWeekEnd, shiftAreaReviewWeek, areaReviewFor, areaReviewDraft, areaReviewWeeks, canSaveAreaReview, areaImportanceDue, compassFocus, sameCompassFocus, saveCompassFocus, saveLandscapeWeek } from "../product/areaReviews.js";
+import { areaReviewWeek, areaReviewWeekEnd, shiftAreaReviewWeek, areaReviewFor, areaReviewDraft, areaReviewRow, changeAreaRating, canSaveAreaReview, areaImportanceDue, compassFocus, sameCompassFocus, saveCompassFocus, saveLandscapeWeek } from "../product/areaReviews.js";
 import { landscapeLongTermGoals, saveLongTermGoal, archiveLongTermGoal, deleteLongTermGoal, goalLandscape, goalLongTermGoal, linkGoalToLongTerm } from "../product/longTermGoals.js";
 
 export function createCompassUI(deps) {
@@ -108,7 +109,7 @@ export function createCompassUI(deps) {
     "Life mission": "north-star-ornament",
   };
   function LandscapeIllustration({ name }) {
-    const motif = landscapeArt[areaClean(name)] || "field-map";
+    const motif = isRestLandscape(name) ? "sauna" : landscapeArt[areaClean(name)] || "field-map";
     const source = motif === "honeybee" ? businessIllustration : `/media/landscapes/${motif}.webp`;
     if (motif === "rings-ornament") {
       return <span className="tm-area-ring-pair" aria-hidden="true">
@@ -126,6 +127,7 @@ export function createCompassUI(deps) {
     // 1. vybraná ikona · 2. rytina osiva · 3. starý znak (známý se překreslí)
     const chosen = tmIconId(a && a.iconId);
     if (chosen) return <span style={{ display: "inline-flex", color: t.sand, flexShrink: 0 }}><TmIcon id={chosen} size={size} /></span>;
+    if (isRestLandscape(name)) return <TmIcon id="moon" size={size} />;
     const R = AREA_RYT[areaClean(name)];
     if (R) return <span style={{ display: "inline-flex", color: t.sand, flexShrink: 0 }}>{R(size)}</span>;
     const icon = (a && a.icon) || AREA_ICON[name] || "";
@@ -294,12 +296,10 @@ export function createCompassUI(deps) {
     const st = useStore();
     const [name, setName] = useState("");
     const [iconId, setIconId] = useState(null);
-    const restLabel = L("Odpočinek a hra","Rest and play");
-    const hasRest = st.listAreas().some(a=>["odpočinek a hra","rest and play"].includes(a.name.trim().toLowerCase()));
     const save = () => {
       const v = name.trim();
       if (!v) return;
-      if (st.listAreas().some((a) => a.name.toLowerCase() === v.toLowerCase())) { st.ask(L("Krajina s tímto jménem už existuje.", "A landscape with this name already exists."), null); return; }
+      if (st.listAreas().some((a) => a.name.toLowerCase() === v.toLowerCase() || (isRestLandscape(a.name) && isRestLandscape(v)))) { st.ask(L("Krajina s tímto jménem už existuje.", "A landscape with this name already exists."), null); return; }
       st.addArea({ name: v, icon: "▦", iconId: iconId || undefined });
       onDone && onDone();
     };
@@ -313,7 +313,6 @@ export function createCompassUI(deps) {
           <button onClick={save} disabled={!name.trim()} style={primaryAction(t)}>{L("Vytvořit", "Create")}</button>
           <button onClick={onDone} style={{ background: "transparent", color: t.textSec, border: `1px solid ${t.border}`, borderRadius: "var(--tm-r-sm)", padding: "7px 15px", cursor: "pointer", fontFamily: "var(--tm-font-body)", fontSize: 13 }}>{L("Zrušit", "Cancel")}</button>
         </div>
-        {!hasRest && !name.trim() && <button type="button" style={quietAction(t)} onClick={()=>{setName(restLabel);setIconId("leaf");}}>{L("Použít šablonu","Use template")} · {restLabel}</button>}
         <div style={{ fontFamily: "var(--tm-font-body)", fontSize: 12, color: t.textMuted, fontStyle: "italic", marginTop: 8 }}>{L("Vyber si ikonu. Krajina se objeví ve všech filtrech a odznacích.", "Choose an icon. The landscape appears in all filters and chips.")}</div>
       </div>
     );
@@ -465,7 +464,7 @@ export function createCompassUI(deps) {
     const [week] = useState(()=>areaReviewWeek(date));
     const [drafts,setDrafts] = useState({});
     const changes = Object.entries(drafts).map(([name,draft])=>({name,draft}));
-    const partial = changes.some(c=>!canSaveAreaReview(c.draft));
+    const partial = changes.some(c=>!c.draft.withdraw && !canSaveAreaReview(c.draft));
     const current = week === areaReviewWeek(date);
     const ready = current && quickReady(st.coll,week,changes,areas);
     const save = () => {
@@ -477,10 +476,7 @@ export function createCompassUI(deps) {
     };
     return <section data-quick-landscapes="" style={{fontFamily:"var(--tm-font-body)",fontSize:14,color:t.text}}>
       <p style={{margin:"6px 0 12px",lineHeight:1.55}}>{L("Dostala krajina tolik prostoru, kolik jsem potřeboval?","Did each landscape get as much room as I needed?")}</p>
-      <details style={{fontSize:13,color:t.textSec}}>
-        <summary style={{...summaryStyle,cursor:"pointer"}}>{L("1 téměř žádný · 5 právě tolik","1 almost none · 5 just enough")}</summary>
-        {[1,2,3,4,5].map(n=><div key={n} style={{paddingBlock:4,textWrap:"pretty"}}>{n} · {L(...roomDescription(n))}</div>)}
-      </details>
+      <p style={{fontSize:13,color:t.textSec}}>{L("1 téměř žádný · 5 právě tolik","1 almost none · 5 just enough")}</p>
       {areas.map(({name})=>{
         const value = st.areaVlqOf(name);
         const base = quickDraft(value,week);
@@ -496,13 +492,15 @@ export function createCompassUI(deps) {
         return <div key={name} data-quick-area={name} style={{borderTop:"1px solid "+t.borderSoft,paddingBlock:8}}>
           <div style={{...actionRow,justifyContent:"space-between"}}>
             <span style={{...actionRow,flex:1,minWidth:0,gap:8,overflowWrap:"anywhere",fontFamily:"var(--tm-font-display)",fontSize:18}}><AreaGlyph name={name}/>{areaLabel(name)}</span>
-            {touched && <button type="button" onClick={()=>update(null)} style={quietAction(t)}>{L("Vrátit","Undo")}</button>}
+            {touched ? <button type="button" onClick={()=>update(null)} style={quietAction(t)}>{L("Vrátit","Undo")}</button>
+              : !!base.zit && <button type="button" onClick={()=>update({withdraw:true,zit:0})} style={quietAction(t)}>{L("Vzít zpět","Withdraw")}</button>}
           </div>
           {due && <AreaScore compact label={L("Důležitost","Importance")} area={areaLabel(name)}
             value={item.dulezitost} onChange={n=>update({dulezitost:n})} color={t.accentInk || t.accent} />}
           <AreaScore compact room label={L("Prostor","Room")} area={areaLabel(name)}
-            value={item.zit} onChange={n=>update({zit:n})} color={t.accentInk || t.accent} />
-          {touched && !canSaveAreaReview(item) && <span style={{color:t.textSec,fontSize:12}}>{item.zit ? L("Doplň důležitost.","Choose importance.") : L("Doplň prostor.","Choose room.")}</span>}
+            value={item.zit} onChange={n=>update(n===item.zit ? (base.zit ? {withdraw:true,zit:0} : null) : {withdraw:false,zit:n})} color={t.accentInk || t.accent} />
+          {item.withdraw && <span role="status" style={{color:t.textSec,fontSize:12}}>{L("Po uložení bude týden bez hodnocení.","Saving will remove this rating.")}</span>}
+          {touched && !item.withdraw && !canSaveAreaReview(item) && <span style={{color:t.textSec,fontSize:12}}>{item.zit ? L("Doplň důležitost.","Choose importance.") : L("Doplň prostor.","Choose room.")}</span>}
         </div>;
       })}
       <div style={{position:"sticky",bottom:0,padding:"8px 0",background:t.card||t.bg,borderTop:"1px solid "+t.border}}>
@@ -574,26 +572,22 @@ export function createCompassUI(deps) {
       <div style={{ display: "flex", gap: 2, justifyContent:compact?"space-between":"flex-start",maxWidth:340 }}>
         {[1, 2, 3, 4, 5].map(n => <button key={n} type="button" title={room ? L(...roomDescription(n)) : undefined} aria-label={`${area?area+" · ":""}${label} · ${n} ${L("z 5", "of 5")}${room?" · "+L(...roomDescription(n)):""}`} aria-pressed={n === value} onClick={() => onChange(n)} style={{ width: 44, height: 44, padding: 0, background: "transparent", border: "none", color: n === value ? color : t.textMuted, cursor: "pointer", fontFamily: "var(--tm-font-body)", fontSize: 13 }}><span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 32, height: 32, borderRadius: "50%", border: `1px solid ${n === value ? color : t.border}`, background: n === value ? color : "transparent", color: n === value ? t.bg : t.textMuted, fontWeight: n === value ? 600 : 400 }}>{n}</span></button>)}
       </div>
-      {room && !compact && <details style={{fontSize:12,color:t.textSec}}>
-        <summary style={{...summaryStyle,fontSize:13}}>{value ? L(...roomDescription(value)) : L("Co znamenají hodnoty?","What do the ratings mean?")}</summary>
-        {[1,2,3,4,5].map(n=><div key={n} style={{paddingBlock:4}}>{n} · {L(...roomDescription(n))}</div>)}
-      </details>}
     </fieldset>;
   }
 
   function LandscapeIntention({name}) {
     const {t}=useT();
     const st=useStore();
-    const saved=st.areaMetaOf(name)?.intention || "";
+    const saved=landscapeIntention(name,st.areaMetaOf(name),lang());
     const [edit,setEdit]=useState(null);
     const stale=edit && edit.before!==saved;
     const save=()=>{
       if (!edit || stale) return;
       const text=edit.text.trim().slice(0,320);
-      st.setAreaMeta(name,prev=>(prev.intention || "")===edit.before ? {intention:text} : {});
+      st.setAreaMeta(name,prev=>landscapeIntention(name,prev,lang())===edit.before ? {intention:text} : {});
       setEdit(null);
     };
-    return <section style={{paddingBlock:"4px 16px",marginBottom:14,borderBottom:"1px solid "+t.borderSoft}}>
+    return <section style={{paddingBlock:"4px 16px",marginBottom:14}}>
       <div style={{...actionRow,justifyContent:"space-between"}}>
         <Eyebrow>{L("Můj záměr","My intention")}</Eyebrow>
         {!edit && <button type="button" style={quietAction(t)} onClick={()=>setEdit({before:saved,text:saved})}>
@@ -651,6 +645,20 @@ export function createCompassUI(deps) {
     </section>;
   }
 
+  function RatingAction({name, date, row}) {
+    const st=useStore();
+    const {t}=useT();
+    if (!row) return null;
+    const restore=!!row.withdrawnAt;
+    const apply=()=>{
+      const now=Date.now();
+      st.persistColl(coll=>changeAreaRating(coll,name,date,row,now,!restore));
+    };
+    return <button type="button" style={quietAction(t)} onClick={apply}>
+      {restore ? L("Obnovit hodnocení","Restore rating") : L("Vzít hodnocení zpět","Withdraw rating")}
+    </button>;
+  }
+
   function AreaWeekEditor({ name, value, date, linked }) {
     const { t } = useT();
     const st = useStore();
@@ -661,13 +669,15 @@ export function createCompassUI(deps) {
     const selected = compassFocus(st.coll,following,areas);
     const stored = compassFocus(st.coll,following);
     const saved = areaReviewFor(value,date);
+    const row = areaReviewRow(value,date);
+    const revision = row?.withdrawnAt || row?.reviewedAt;
     const due = areaImportanceDue(value,date);
     const [draft,setDraft] = useState(()=>areaReviewDraft(value,date));
     const [dirty,setDirty] = useState(false);
     const [showImportance,setShowImportance] = useState(false);
     const [showAnswer,setShowAnswer] = useState(false);
-    const [baseline,setBaseline] = useState(saved?.reviewedAt);
-    const conflict = dirty && baseline !== saved?.reviewedAt;
+    const [baseline,setBaseline] = useState(revision);
+    const conflict = dirty && baseline !== revision;
     const [focusEdit,setFocusEdit] = useState(null);
     const expanded = due || showImportance || !draft.dulezitost;
     const picked = focusEdit ? focusEdit.picked : selected?.area === name;
@@ -679,9 +689,9 @@ export function createCompassUI(deps) {
     const savedImportance = areaReviewDraft(value,date).dulezitost;
     React.useEffect(() => {
       if (!dirty) setDraft(areaReviewDraft(value,date));
-    }, [saved,savedImportance,dirty,date]);
+    }, [saved,savedImportance,revision,dirty,date]);
     const change = patch => {
-      if(!dirty) setBaseline(saved?.reviewedAt);
+      if(!dirty) setBaseline(revision);
       setDraft(d=>({...d,...patch})); setDirty(true);
     };
     const plan = (chosen,text) => setFocusEdit({picked:chosen,step:text,before:focusEdit ? focusEdit.before : stored});
@@ -694,8 +704,11 @@ export function createCompassUI(deps) {
       const update = planChanged ? {
         before:focusEdit.before, choice:picked ? {area:name,step} : null,
       } : undefined;
-      st.persistColl(coll=>areaReviewFor(coll.areaVlq?.[name],now)?.reviewedAt===saved?.reviewedAt
-        ? saveLandscapeWeek(coll,name,now,draft,at,update) : coll);
+      st.persistColl(coll=>{
+        const current=areaReviewRow(coll.areaVlq?.[name],now);
+        return (current?.withdrawnAt || current?.reviewedAt)===revision
+          ? saveLandscapeWeek(coll,name,now,draft,at,update) : coll;
+      });
       setDirty(false);
       setFocusEdit(null);
       setShowImportance(false);
@@ -712,17 +725,17 @@ export function createCompassUI(deps) {
         <div className="tm-area-rating-controls" style={{ display:"grid", gap:14 }}>
           {expanded ? <AreaScore label={L("Jak moc mi na této krajině záleží?", "How much does this landscape matter to me?")}
             hint={L("1 málo · 5 velmi. Stačí jednou za čtvrtletí nebo při změně.","1 a little · 5 a lot. Once a quarter or whenever this changes.")}
-            value={draft.dulezitost} onChange={n=>change({dulezitost:n})} color={t.accentInk || t.accent}/>
+            value={draft.dulezitost} onChange={n=>change({dulezitost:n===draft.dulezitost ? 0 : n})} color={t.accentInk || t.accent}/>
           : <div style={{...actionRow,...subtle}}>
               <span>{L("Důležitost","Importance")} · {draft.dulezitost}/5</span>
               <button type="button" onClick={()=>setShowImportance(true)} style={quietAction(t)}>{L("Změnit","Change")}</button>
             </div>}
           <AreaScore room label={L("Dostala tato krajina tento týden tolik prostoru, kolik jsem potřeboval?", "Did this landscape get as much room as I needed this week?")}
             hint={L("1 téměř žádný · 5 právě tolik, kolik jsem potřeboval", "1 almost none · 5 as much as I needed")}
-            value={draft.zit} onChange={n=>change({zit:n})} color={t.accentInk || t.accent}/>
+            value={draft.zit} onChange={n=>change({zit:n===draft.zit ? 0 : n})} color={t.accentInk || t.accent}/>
         </div>
       </div>
-      <div style={{marginBlock:"12px 4px",paddingTop:12,borderTop:"1px solid "+t.borderSoft}}>
+      <div style={{marginBlock:"12px 4px",paddingTop:4}}>
         <div style={{fontFamily:"var(--tm-font-display)",color:t.heading,lineHeight:1.45,fontSize:19}}>{L(...landscapeQuestion(name))}</div>
         {showAnswer || draft.reflection ? <textarea aria-label={L("Ohlédnutí za týdnem","Weekly reflection")}
           style={{...fieldStyle(t),display:"block",width:"100%",boxSizing:"border-box",marginTop:8,fontSize:16,resize:"vertical"}}
@@ -774,6 +787,9 @@ export function createCompassUI(deps) {
           {replacing ? L("Uložit a nahradit výběr","Save and replace choice") :
             saved ? L("Uložit úpravu","Save changes") : L("Uložit hodnocení týdne","Save weekly review")}
         </button>
+        {dirty || planChanged ? <button type="button" style={quietAction(t)} onClick={()=>{
+          setDraft(areaReviewDraft(value,date));setDirty(false);setFocusEdit(null);setShowImportance(false);
+        }}>{L("Zrušit změny","Cancel changes")}</button> : <RatingAction name={name} date={date} row={row}/>}
         <span aria-live="polite" style={{...subtle,fontSize:12,color:t.textMuted}}>{hint}</span>
       </div>
     </div>;
@@ -799,7 +815,8 @@ export function createCompassUI(deps) {
     const linked=typeof st.setOpenTarget==="function" && typeof go==="function" && ["denik","zapisnik","praxe"].some(k=>st.landscapeRoomAvailable?.(k)!==false);
     const savedCurrent = areaReviewFor(value, date);
     const nextStep = typeof review?.plannedStep === "string" ? review.plannedStep : "";
-    const savedWeeks = areaReviewWeeks(value, date);
+    const selectedRow=areaReviewRow(value,week);
+    const savedWeeks = Object.keys(value.weeks || {}).filter(w=>w<=current && areaReviewWeek(w)===w && areaReviewRow(value,w)).sort().reverse();
     const oldest = savedWeeks.at(-1) || current;
     const firstShown = shiftAreaReviewWeek(current, -historyPage * 8);
     const shown = Array.from({ length: 8 }, (_, i) => shiftAreaReviewWeek(firstShown, i-7));
@@ -823,9 +840,12 @@ export function createCompassUI(deps) {
         {typeof review.nextStep === "string" && review.nextStep && review.nextStep!==nextStep && <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><span style={{ color: t.textMuted }}>{L("Zvolený další krok", "Chosen next step")} · </span>{review.nextStep}</p>}
         <p style={{ fontSize: 12, color: t.textMuted }}>{L("Uloženo", "Saved")} {new Intl.DateTimeFormat(lang() === "en" ? "en-GB" : "cs-CZ", { day: "numeric", month: "numeric", year: "numeric" }).format(new Date(review.reviewedAt))}</p>
       </div> : <p style={{ fontFamily: "var(--tm-font-body)", fontSize: 13, color: t.textMuted }}>{L("Pro tento týden tu hodnocení není.", "There is no review for this week.")}</p>)}
+      {week!==current && selectedRow?.withdrawnAt && selectedRow.reflection &&
+        <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",color:t.text}}>{selectedRow.reflection}</p>}
+      {week!==current && <RatingAction name={name} date={week} row={selectedRow}/>}
       <LandscapeSignals name={name} week={week} go={go}/>
       <LandscapeEntries name={name} week={week} go={go}/>
-      <div style={{ marginTop: 22, paddingTop: 14, borderTop: `1px solid ${t.borderSoft}` }}>
+      <div style={{ marginTop: 22 }}>
         <div style={{ fontFamily: "var(--tm-font-tag)", fontSize: 12, letterSpacing: ".1em", textTransform: "uppercase", color: t.textMuted, marginBottom: 9 }}>{L("Přehled týdnů", "Weekly history")}</div>
         <div className="tm-landscape-history">
           {shown.map((key, index) => {
@@ -849,7 +869,6 @@ export function createCompassUI(deps) {
         </div>
       </div>
       {week===current && <LandscapeInsights name={name} current={current} select={select}/>}
-      {!!(value.dulezitost || value.zit) && <details style={{ marginTop: 12, fontFamily: "var(--tm-font-body)", fontSize: 12, lineHeight: 1.6, color: t.textMuted }}><summary style={{ cursor: "pointer", minHeight: 44, display: "list-item", alignContent: "center" }}>{L("Starší hodnocení bez data", "Earlier undated rating")}</summary><p>{L("Důležitost", "Importance")}: {value.dulezitost || "·"}/5 · {L("Praxe", "Practice")}: {value.zit || "·"}/5</p><p>{L("Tento záznam nemá datum. Do týdenního přehledu se nezapočítává.", "This record has no date and is not counted in the weekly overview.")}</p></details>}
     </section>;
   }
 
@@ -891,7 +910,7 @@ export function createCompassUI(deps) {
       st.persistColl(coll => saveLongTermGoal(coll, area, entry));
       setDraft(null);
     };
-    return <section aria-label={L("Dlouhodobé cíle", "Long-term goals")} style={{ margin: "18px 0 22px", paddingTop: 16, borderTop: `1px solid ${t.borderSoft}` }}>
+    return <section aria-label={L("Dlouhodobé cíle", "Long-term goals")} style={{ margin: "22px 0" }}>
       <h3 style={{ fontFamily: "var(--tm-font-tag)", textTransform: "uppercase", letterSpacing: "0.1em", fontSize: 12, fontWeight: 400, color: t.accentInk || t.accent, margin: "0 0 6px" }}>{L("Dlouhodobé cíle", "Long-term goals")} · {active.length}</h3>
       {!active.length && <p style={{ fontFamily: "var(--tm-font-body)", fontSize: 13, lineHeight: 1.6, color: t.textMuted, margin: "0 0 10px" }}>{L("Kam chceš v této krajině dojít? K dlouhodobému cíli pak můžeš přiřadit jednotlivé cíle.", "Where would you like to go in this landscape? You can link individual goals to a long-term goal.")}</p>}
       {active.map(item => {
@@ -1096,8 +1115,8 @@ export function createCompassUI(deps) {
         <LandscapeIntention key={"intention:"+a.name} name={a.name}/>
         <div style={{ ...eyebrow, marginBottom: 10 }}>{L("Jak to teď stojí", "Where this stands")}</div>
         <AreaVlq key={"review:"+a.name} name={a.name} initialWeek={initialWeek} go={go}/>
-        <details style={{borderTop:"1px solid "+t.borderSoft,marginTop:16}}>
-          <summary style={{...summaryStyle,...eyebrow}}>{L("Cíle a dlouhodobé záměry","Goals and long-term intentions")}{gs.length>0 && " · "+done+"/"+gs.length}</summary>
+        <section aria-label={L("Cíle","Goals")} style={{marginTop:22}}>
+          <h3 style={{...eyebrow,fontWeight:400,margin:"0 0 8px"}}>{L("Cíle","Goals")}{gs.length>0 && " · "+done+"/"+gs.length}</h3>
           {gs.length>0 && <div className="tm-area-goal-progress"><ProgressBar value={done / gs.length}/></div>}
         {gs.length === 0 && <Prazdno kind="prvni" plain compact fakt={L("V této krajině zatím žádný cíl není.", "No goal in this landscape yet.")} pozvani={L("Přidej ho v Cílech a vyber tuhle krajinu.", "Add one in Goals and pick this landscape.")} />}
         {gs.map((g) => (
@@ -1108,13 +1127,13 @@ export function createCompassUI(deps) {
             <Tag label={GS(g.status)} color={GSTATUS_COLOR[g.status] || "default"} />
           </button>
         ))}
+        </section>
         <LandscapeLongTermGoals key={"goals:"+a.name} area={a.name} goals={gs} openGoal={openGoal} />
+        <details className="tm-landscape-notes">
+          <summary style={{...summaryStyle,...eyebrow,textAlign:"center",listStylePosition:"inside"}}>{L("Poznámky a přílohy","Notes and attachments")}</summary>
+          <MetaSection centered meta={st.areaMetaOf(a.name)} onPatch={(p) => st.setAreaMeta(a.name, p)} placeholder={L("Piš k této krajině…", "Write about this landscape…")} />
         </details>
-        <details style={{borderTop:"1px solid "+t.borderSoft}}>
-          <summary style={{...summaryStyle,...eyebrow}}>{L("Poznámky a přílohy","Notes and attachments")}</summary>
-        <MetaSection meta={st.areaMetaOf(a.name)} onPatch={(p) => st.setAreaMeta(a.name, p)} placeholder={L("Piš k této krajině…", "Write about this landscape…")} />
-        </details>
-        {ROM.some(r=>months[r]!=null) && <details style={{borderTop:"1px solid "+t.borderSoft}}>
+        {ROM.some(r=>months[r]!=null) && <details>
           <summary style={{...summaryStyle,...eyebrow}}>{L("Archiv měsíčních hodnocení","Archived monthly ratings")}</summary>
           <div style={{display:"grid",gridTemplateColumns:"repeat(6,minmax(0,1fr))",gap:6,marginBottom:12}}>
             {ROM.map(r=><div key={r} style={{textAlign:"center",fontFamily:"var(--tm-font-body)",fontSize:13,paddingBlock:6}}>
@@ -1123,7 +1142,7 @@ export function createCompassUI(deps) {
             </div>)}
           </div>
         </details>}
-        <div style={{ marginTop: 18, paddingTop: 14, borderTop: `1px solid ${t.borderSoft}` }}>
+        <div style={{ marginTop: 18 }}>
           {st.editMode && (
             <button
               onClick={() => { const msg = gs.length ? L(`Přesunout „${a.name}" do koše? ${gs.length} ${tvar(gs.length, "cíl", "cíle", "cílů")} v této krajině tam ${gs.length >= 2 && gs.length <= 4 ? "zůstanou" : "zůstane"}, jen ztratí přiřazení.`, `Move "${a.name}" to trash? ${gs.length} ${gs.length === 1 ? "goal" : "goals"} in this landscape will stay, only the assignment is lost.`) : L(`Přesunout „${a.name}" do koše?`, `Move "${a.name}" to trash?`); st.ask(msg, () => { st.removeArea(a.name); onClose && onClose(); }); }}

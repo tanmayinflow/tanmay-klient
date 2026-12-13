@@ -18,7 +18,7 @@ vm.runInNewContext(code,{module:mod,exports:mod.exports,require:id=>{
   if (id==="react") return React;
   if (id.endsWith("/areaReviews.js")) return reviews;
   if (id.endsWith("/compass.js")) return goals;
-  return {createLandscapeSignals:()=>noop,createLandscapeEntries:()=>noop,landscapePatterns:()=>[],landscapeQuestion:()=>["Question","Question"],roomDescription:()=>["Help","Help"],TmIcon:noop,tmIconId:noop,useGuideAction:noop,createIconUI:()=>({TmObjIcon:noop})};
+  return {isRestLandscape:()=>false,createLandscapeSignals:()=>noop,createLandscapeEntries:()=>noop,landscapePatterns:()=>[],landscapeQuestion:()=>["Question","Question"],roomDescription:()=>["Help","Help"],TmIcon:noop,tmIconId:noop,useGuideAction:noop,createIconUI:()=>({TmObjIcon:noop})};
 }});
 const monday="2026-12-07";
 const next="2026-12-14";

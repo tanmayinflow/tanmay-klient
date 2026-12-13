@@ -43,7 +43,7 @@ function view(file) {
   vm.runInNewContext(code,{module:mod,exports:mod.exports,require:id=>{
     if (id==="react") return {...React,useEffect:fn=>effects.push(fn)};
     if (id.endsWith("/practiceLinks.js")) return links;
-    return {createLandscapeSignals:()=>noop,createLandscapeEntries:()=>noop,landscapePatterns:()=>[],landscapeQuestion:()=>["Question","Question"],roomDescription:()=>["Help","Help"],TmIcon:noop,useGuideAction:noop,createIconUI:()=>({})};
+    return {isRestLandscape:()=>false,createLandscapeSignals:()=>noop,createLandscapeEntries:()=>noop,landscapePatterns:()=>[],landscapeQuestion:()=>["Question","Question"],roomDescription:()=>["Help","Help"],TmIcon:noop,useGuideAction:noop,createIconUI:()=>({})};
   }});
   return mod.exports;
 }

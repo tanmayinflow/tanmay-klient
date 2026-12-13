@@ -29,6 +29,7 @@ export function shiftISO(iso, delta) { const [y, m, d] = iso.split("-").map(Numb
 // ----------------------------------------------------------------------
 // Krajina mluví oběma jazyky — názvy oblastí jsou data, tohle je jejich český hlas.
 export const AREA_CZ = {
+  "Rest and play": "Odpočinek a hra",
   "Partnership": "Partnerství", "Art": "Umění", "Friendship": "Přátelství", "Financials": "Finance",
   "Brand building": "Budování značky", "Adventure": "Dobrodružství", "Soul": "Duše", "Family": "Rodina",
   "Mental halth": "Duševní zdraví", "Mental Health": "Duševní zdraví", "Health": "Zdraví", "Movement": "Pohyb",
@@ -38,6 +39,7 @@ export const AREA_CZ = {
   "Soul embodyment": "Smysl a směr", "Life mission": "Smysl a směr", "Soul embodyment 📿🔥": "Smysl a směr",
 };
 export const AREA_EN = {
+  "Odpočinek a hra": "Rest and play",
   "Brotherhood / Sisterhood": "Friendship", "Adventure life": "Adventure", "Financial freedom": "Finances",
   "Tanamy flow": "Business", "holistic body control": "Body", "Soul embodyment": "Life mission",
   "Blood Family wellfear": "Family", "General health": "Health", "Mental halth": "Mental health",
@@ -70,7 +72,17 @@ export const AREAS = [
   { name: "Adventure", icon: "🚐" },
   { name: "Art", icon: "🎸" },
   { name: "Life mission", icon: "🌊" },
+  { name: "Rest and play", icon: "🌙" },
 ];
+
+// Existing custom landscapes keep their own key, notes, goals and ratings.
+export function isRestLandscape(name) {
+  return ["odpočinek a hra","rest and play"].includes(areaClean(name).toLowerCase());
+}
+export function defaultLandscapes(removed,customs) {
+  const hasRest = customs.some(a=>isRestLandscape(a.name)) || [...removed].some(isRestLandscape);
+  return AREAS.filter(a=>!removed.has(a.name) && !(hasRest && a.name==="Rest and play"));
+}
 
 // výchozí praxe · bilingual defaults [icon, cz, en] — resolved at render via L,
 // custom renames (with .name) always win; history binds to slots, never names
