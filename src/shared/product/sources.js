@@ -17,6 +17,9 @@
 // Kanonický obsah od trenéra klient nepřepíše. Když ho chce po svém, udělá si
 // kopii; ta je od té chvíle jeho a s trenérovým originálem už nesouvisí.
 
+import { sanitizeCardReview } from './sourcePractice.js';
+import { validDate } from './dateField.js';
+
 export const SOURCE_ORIGIN = Object.freeze({ CLIENT: "client", COACH: "coach" });
 
 /** Co u sdíleného pramene píše trenér. */
@@ -26,7 +29,7 @@ export const COACH_AUTHORED_SOURCE = Object.freeze([
 
 /** Co si k němu píše klient. Nic z toho neodchází. */
 export const CLIENT_PRIVATE_SOURCE_FIELDS = Object.freeze([
-  "note", "highlights", "progress", "carry", "at",
+  "note", "highlights", "progress", "carry", "at", "dateFinished", "revisit", "cardReview",
 ]);
 
 export const SOURCE_PROGRESS = Object.freeze(["Ready to start", "In progress", "Finished"]);
@@ -70,10 +73,19 @@ export function validateCoachSources(doc) {
   return { ok: errors.length === 0, errors, doc: { v: doc.v == null ? 1 : doc.v, at: isNum(doc.at) ? doc.at : 0, sources: out } };
 }
 
+function readingFields(n) {
+  const out = {};
+  if (typeof n.revisit === "boolean") out.revisit = n.revisit;
+  if (isStr(n.dateFinished) && (!n.dateFinished || validDate(n.dateFinished))) out.dateFinished = n.dateFinished;
+  if (n.cardReview && typeof n.cardReview === "object" && !Array.isArray(n.cardReview)) out.cardReview = sanitizeCardReview(n.cardReview);
+  return out;
+}
+
 /** Očistí, co klient píše ke sdílenému prameni. */
 export function sanitizeClientSourceNote(n) {
   const out = {};
   if (!n || typeof n !== "object") return out;
+  Object.assign(out, readingFields(n));
   if (isStr(n.note)) out.note = n.note.slice(0, 20000);
   if (isStr(n.carry)) out.carry = n.carry.slice(0, 4000);
   if (isStr(n.progress) && (SOURCE_PROGRESS.includes(n.progress) || Object.hasOwn(LEGACY_PROGRESS, n.progress))) out.progress = sourceProgress(n.progress);
@@ -111,6 +123,7 @@ export function mergeSources(vlastni, odTrenera, poznamky) {
       // klientovo
       note: p.note || "",
       carry: p.carry || "",
+      ...readingFields(p),
       progress: sourceProgress(p.progress),
       highlights: Array.isArray(p.highlights) ? p.highlights : [],
       origin: SOURCE_ORIGIN.COACH,
@@ -148,6 +161,7 @@ export function forkSource(shared, poznamka, novyId) {
     excerpt: shared.excerpt || "",
     note: p.note || "",
     carry: p.carry || "",
+    ...readingFields(p),
     progress: sourceProgress(p.progress),
     highlights: Array.isArray(p.highlights) ? p.highlights : [],
     origin: SOURCE_ORIGIN.CLIENT,

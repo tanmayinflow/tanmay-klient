@@ -122,8 +122,11 @@ test('source detail properties render small canonical icons with labels for ever
     // Author now lives beside the cover and title, rather than in the property list.
     assert.ok(html.includes('tm-source-heading'));
     assert.ok(html.includes('Synthetic author'));
+    assert.ok(html.includes('data-tm-icon="highlight"'));
+    assert.ok(html.includes(L('Co z toho chci přenést do svého života?', 'What do I want to bring into my life?')));
+    assert.ok(html.includes(L('K návratu','Revisit')));
     if (origin !== 'coach') assert.ok(html.includes(`aria-label="${L('Autor', 'Author')}"`));
-    const expected = origin === 'coach' ? ['progress', 'highlight'] : ['progress', 'star', 'calendar', 'highlight', typeIcon, 'folder', 'archive'];
+    const expected = origin === 'coach' ? ['progress', 'calendar'] : ['progress', 'star', 'calendar', typeIcon, 'folder', 'archive'];
     assert.equal(rows.length, expected.length, `${lang}/${type}/${origin}`);
     for (const [index, row] of rows.entries()) {
       const art = renderToStaticMarkup(row.icon);
@@ -176,4 +179,31 @@ test('the source bookshelf follows Gallery, survives a new render, and contains 
   clickView();
   assert.equal(meta.view, 'seznam');
   assert.equal(lists.tmNextView('gal'), 'seznam', 'other rooms keep their normal cycle');
+});
+
+test('return list shows only personal cues, counts due cards and keeps their answers concealed', () => {
+  const {SourceOverview} = jsxModule('src/shared/ui/sourceOverview.jsx');
+  const source = {
+    id:'shared',title:'A shared book',type:'Book',origin:'coach',revisit:true,
+    carry:'Keep this line',note:'?? Private question :: Hidden answer',text:'Not a personal note',
+  };
+  const entries = [
+    source, {id:'other',type:'Movie',title:'Not marked',progress:'Finished',archive:true},
+  ];
+  for (const english of [false,true]) {
+    const L = (cs,en) => english ? en : cs;
+    const render = pane => renderToStaticMarkup(React.createElement(SourceOverview,{
+      entries, pane, theme:t, L, typeLabel:v=>v, glyph:()=>nothing, imgSrc:()=>null,
+      filters:{period:'all',type:'',limit:24}, query:'',
+    }));
+    const saved = render('revisit');
+    assert.match(saved,/Keep this line/);
+    assert.match(saved,/Private question/);
+    assert.ok(saved.includes(L('K zopakování','To review') + ' · 1'));
+    assert.doesNotMatch(saved,/Hidden answer|Not a personal note|Not marked/);
+    const history = render('overview');
+    assert.match(history,/Not marked/);
+    assert.ok(history.includes(L('Bez data','Undated')));
+    assert.doesNotMatch(history,/A shared book|Private question|Hidden answer/);
+  }
 });

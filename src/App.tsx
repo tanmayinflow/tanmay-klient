@@ -2151,7 +2151,7 @@ function NahledPoznamky({ entry, kind = "notebook", tags = [], onZavri, onPsat, 
         <div className={!editing && stranky ? "tm-strcol" : undefined} style={!editing && stranky ? undefined : { maxWidth: 640, margin: "0 auto" }}>
           {!!prilohy?.length && <AttachmentStrip att={prilohy} onRemove={editing && vlastni && !entry.zamek ? ((id) => st.updateEntry(kind, entry.id, current => current.zamek ? {} : ({ att: (current.att || []).filter((x) => x.id !== id) }))) : undefined} />}
           {editing ? <RichArea value={entry.text||""} onChange={saveText} zamek={!!entry.zamek} zen={false} onPasteFiles={pripoj || undefined} naPrilohu={hlas.start} recordingStatus={hlas.status}/>
-            : <div className="tm-rich" dangerouslySetInnerHTML={{ __html: html }} />}
+            : <div className="tm-rich" onClick={e => tmOtocKartu(e)} onKeyDown={e => tmKlavesaKarty(e)} dangerouslySetInnerHTML={{ __html: html }} />}
           {editing && hlas.recovery}
           {/* Rada stojí za textem, ne nad ním: pevný pruh u hrany displeje ubíral čtení místo. */}
           {!editing && !stranky && <p className="tm-nahled-rada" style={{ margin: "28px 0 0", textAlign: "center", fontFamily: FONT_BODY, fontStyle: "italic", fontSize: 12, lineHeight: 1.5, color: hexA(t.textMuted, 0.75) }}>{L("Text můžeš upravit tlačítkem Psát", "Use Write to edit this text")}</p>}
@@ -2598,6 +2598,7 @@ const TM_SLASH = [
   { k: "ol", cz: "Číslování", en: "Numbered", hint: "1." },
   { k: "chk", cz: "Zaškrtnutí", en: "To-do", hint: "[]" },
   { k: "qt", cz: "Citace", en: "Quote", hint: ">" },
+  { k: "card", cz: "Kartička", en: "Flashcard", hint: "?? otázka :: odpověď" },
   { k: "hr", cz: "Oddělovač", en: "Divider", hint: "---" },
   { k: "img", cz: "Obrázek", en: "Image", hint: "" },
   { k: "lk", cz: "Odkaz na zápis", en: "Link to a note", hint: "[[" },
@@ -2738,6 +2739,8 @@ function tmStylyBloku(t) {
       sty: { fontFamily: FONT_BODY, fontWeight: TS.h3.weight, fontSize: TS.h3.size, lineHeight: TS.h3.lh, textTransform: "uppercase", letterSpacing: "0.10em", color: t.textMuted } },
     { k: "qt", cz: "Citát", en: "Quote", cz2: "cizí slova, odsazená", en2: "someone else's words, indented",
       sty: { fontFamily: FONT_BODY, fontSize: TS.qt.size, fontWeight: TS.qt.weight, lineHeight: TS.qt.lh, fontStyle: "italic", color: t.text || t.textSec } },
+    { k: "card", cz: "Kartička", en: "Flashcard", cz2: "?? otázka :: odpověď, pak Enter", en2: "?? question :: answer, then Enter",
+      sty: { fontFamily: FONT_BODY, fontSize: TS.p.size, fontWeight: TS.p.weight, lineHeight: TS.p.lh, color: t.textSec } },
     { k: "hr", cz: "Oddělovač", en: "Divider", cz2: "tichý předěl bez nadpisu", en2: "a quiet break with no heading",
       sty: { fontFamily: FONT_BODY, fontSize: TS.p.size, lineHeight: TS.p.lh, color: t.textMuted } },
   ];
@@ -3698,6 +3701,11 @@ function RichText({ text, style }) {
         const { al, text: ln } = tmZarov(cely);
         const A = al ? { textAlign: al } : null;
         const AF = al ? { justifyContent: tmZarovFlex(al), textAlign: al } : null;
+        const mk = ln.match(CARD_RE);
+        if (mk) return <details key={i} style={{ margin: "8px 0", border: "1px solid " + t.borderSoft, borderRadius: 10, padding: "12px 14px", overflowWrap: "anywhere", ...A }}>
+          <summary style={{ cursor: "pointer", color: t.heading }}>{richInline(mk[1], t)}</summary>
+          <div style={{ marginTop: 8 }}>{richInline(mk[2], t)}</div>
+        </details>;
         const mi = ln.match(IMG_RE);
         if (mi) return <img key={i} src={r2Url(mi[1])} alt="" style={{ width: Math.min(+mi[2], 680), maxWidth: "100%", display: "block", borderRadius: 8, margin: "10px 0", border: `1px solid ${t.borderSoft}`, ...(al === "center" ? { marginLeft: "auto", marginRight: "auto" } : al === "right" ? { marginLeft: "auto" } : null) }} />;
         const mgd = ln.match(GD_RE);
@@ -3741,6 +3749,25 @@ function RichText({ text, style }) {
 
 // obrázek v textu · vlastní blok, drží se v R2, ukládá se jako řádek !img(ID|ŠÍŘKA)
 const IMG_RE = /^!img\(([^|)]+)\|(\d+)\)$/;
+const CARD_RE = /^\?\?\s([\s\S]+?)\s::\s([\s\S]+)$/;
+function cardHtml(q, a, inline) {
+  const xe = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  return '<figure contenteditable="false" data-card="1" data-q="' + xe(q) + '" data-a="' + xe(a) + '" class="tm-card" role="button" aria-expanded="false" tabindex="0">'
+    + '<span class="tm-card-q">' + inline(q) + '</span><span class="tm-card-a">' + inline(a) + '</span>'
+    + '<span class="tm-card-hint">' + L("klepni pro odpověď", "tap for the answer") + '</span>'
+    + '<span class="tm-fig-tools tm-card-tools" contenteditable="false"><button type="button" data-act="edit" title="' + L("Upravit", "Edit") + '">✎</button><button type="button" data-act="up" title="' + L("Nahoru", "Up") + '">↑</button><button type="button" data-act="down" title="' + L("Dolů", "Down") + '">↓</button><button type="button" data-act="del" title="' + L("Odebrat", "Remove") + '">✕</button></span></figure>';
+}
+function tmOtocKartu(e) {
+  const fig = e.target?.closest?.("figure[data-card]");
+  if (!fig || e.target.closest("[data-act]")) return false;
+  e.preventDefault(); e.stopPropagation();
+  fig.setAttribute("aria-expanded", String(fig.classList.toggle("open")));
+  return true;
+}
+function tmKlavesaKarty(e) {
+  if (e.defaultPrevented || e.nativeEvent?.isComposing || (e.key !== "Enter" && e.key !== " ")) return false;
+  return tmOtocKartu(e);
+}
 // tlačítko lišty obrázku, karty nebo vloženého videa · „open" otevírá nové okno a zůstává na události click
 const tmFigTlacitko = (cil) => { const b = cil && cil.closest ? cil.closest(".tm-fig-tools [data-act]") : null; return b && b.getAttribute("data-act") !== "open" ? b : null; };
 function figHtml(id, w, t, al) {
@@ -3776,6 +3803,8 @@ function mdToHtml(md, t) {
     // zarovnání bloku · značka {^c} {^r} {^j} sedí přede vším ostatním
     const { al: zarov, text: ln } = tmZarov(cely);
     const A = zarov ? ' style="text-align:' + zarov + '"' : "";
+    const mk = ln.match(CARD_RE);
+    if (mk) return cardHtml(mk[1], mk[2], inline);
     const mi = ln.match(IMG_RE);
     // obrázek se zarovnává stejnou značkou jako odstavec · {^c}!img(…) je na středu
     if (mi) return figHtml(mi[1], mi[2], t, zarov);
@@ -3810,6 +3839,7 @@ function htmlToMd(root, index = null, rawLines = false) {
       if (n.nodeType !== 1) return;
       if (n.tagName === "BR") { out += "\n"; return; }
       if (n.classList && (n.classList.contains("tm-fig-tools") || n.classList.contains("tm-chk") || n.classList.contains("tm-mk") || n.classList.contains("tm-hr"))) return;
+      if (n.tagName === "FIGURE" && n.getAttribute("data-card")) { out += "\n?? " + (n.getAttribute("data-q") || "") + " :: " + (n.getAttribute("data-a") || "") + "\n"; return; }
       if (n.tagName === "FIGURE" && n.getAttribute("data-img")) { out += "\n!img(" + n.getAttribute("data-img") + "|" + (n.getAttribute("data-w") || "320") + ")\n"; return; }
       if (n.tagName === "FIGURE" && n.getAttribute("data-gd")) { out += "\n!gd(" + n.getAttribute("data-gd") + "|" + (n.getAttribute("data-h") || "340") + ")\n"; return; }
       const st = (n.getAttribute && n.getAttribute("style")) || "";
@@ -3843,6 +3873,7 @@ function htmlToMd(root, index = null, rawLines = false) {
       else if (at("data-ol") != null) lines.push((at("data-ol") || "1") + ". " + inline(n).replace(/^\s+/, ""));
       else if (at("data-ul") != null) lines.push("- " + inline(n).replace(/^\s+/, ""));
       else if (at("data-qt") != null) lines.push("> " + inline(n).replace(/^\s+/, ""));
+      else if (tag === "FIGURE" && at("data-card")) lines.push("?? " + (at("data-q") || "") + " :: " + (at("data-a") || ""));
       else if (tag === "FIGURE" && n.getAttribute("data-img")) lines.push("!img(" + n.getAttribute("data-img") + "|" + (n.getAttribute("data-w") || "320") + ")");
       else if (tag === "FIGURE" && n.getAttribute("data-gd")) lines.push("!gd(" + n.getAttribute("data-gd") + "|" + (n.getAttribute("data-h") || "340") + ")");
       else if (tag === "H1") lines.push(onlyBr ? "# " : "# " + inline(n));
@@ -4051,6 +4082,32 @@ function MdToolbar({ exec, onImage, imageInputId, attachmentInputId, naPrilohu, 
       {onZen && <>{sep}
       <button type="button" title={zen ? L("Zpět do stránky", "Back to the page") : L("Klidné psaní · jen text", "Quiet writing · text only")} {...press((e) => { e.preventDefault(); onZen(); })} style={{ ...btn(zen), padding: "2px 7px" }}><FamilyIcon id={zen ? "shrink" : "fullscreen"} size={14} /></button></>}
     </div>
+  );
+}
+
+function KartickaList({ pocatek, onClose, onUloz }) {
+  const { t } = useT();
+  const klBtn = (t, primary) => ({ ...iconBtn(t), width: "auto", minHeight: 44, padding: "7px 16px", borderRadius: 100, fontFamily: FONT_BODY, fontSize: 14, color: primary ? t.accentInk || t.accent : t.textSec, background: primary ? hexA(t.accent, 0.13) : "transparent" });
+  const [q, setQ] = useState(pocatek.q || "");
+  const [a, setA] = useState(pocatek.a || "");
+  const hotovo = q.trim() !== "" && a.trim() !== "" && !/\s::\s/.test(q.trim());
+  // 16 px · menší písmo v poli by iPhone při klepnutí přiblížil
+  const pole = { ...fieldStyle(t), width: "100%", boxSizing: "border-box", resize: "vertical", lineHeight: 1.5, fontSize: 16 };
+  const popis = { display: "block", fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.14em", fontSize: 11, color: t.textMuted, margin: "0 0 6px" };
+  const uloz = () => { if (hotovo) onUloz(q, a); };
+  const klavesa = (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); uloz(); } };
+  return (
+    <CenterSheet title={pocatek.fig ? L("Upravit kartičku", "Edit flashcard") : L("Nová kartička", "New flashcard")} onClose={onClose} vrstva={520}>
+      <label style={popis} htmlFor="tm-karta-q">{L("Otázka", "Question")}</label>
+      <textarea id="tm-karta-q" autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={klavesa} rows={2} style={pole} />
+      {/\s::\s/.test(q.trim()) && <div role="alert" style={{ fontSize: 13, color: t.textSec }}>{L("V otázce vynech oddělovač ::", "Remove the :: separator from the question")}</div>}
+      <label style={{ ...popis, marginTop: 14 }} htmlFor="tm-karta-a">{L("Odpověď", "Answer")}</label>
+      <textarea id="tm-karta-a" value={a} onChange={(e) => setA(e.target.value)} onKeyDown={klavesa} rows={3} style={pole} />
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 14 }}>
+        <button type="button" onClick={onClose} style={klBtn(t, false)}>{L("Zrušit", "Cancel")}</button>
+        <button type="button" className="tm-earth-action" onClick={uloz} disabled={!hotovo} style={{ ...klBtn(t, true), opacity: hotovo ? 1 : 0.5 }}>{L("Uložit", "Save")}</button>
+      </div>
+    </CenterSheet>
   );
 }
 
@@ -4265,7 +4322,39 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
     return tmBlockOfNode(el, s.anchorNode);
   };
   const blockOf = () => tmBlockKind(curBlock());
-  const setBlock = (k) => { if (richLockedRef.current) return; const el = ref.current; if (el) tmSetBlock(el, k); };
+  const setBlock = (k) => { if (richLockedRef.current) return; if (k === "card") { insertCard(); return; } const el = ref.current; if (el) tmSetBlock(el, k); };
+  // kartička se píše jako řádek „?? otázka :: odpověď“ · Enter z něj udělá kartu
+  const [karta, setKarta] = useState(null); // { q, a, fig, kotva } · list na novou nebo upravovanou kartičku
+  const insertCard = () => {
+    if (richLockedRef.current) return;
+    setKarta({ q: "", a: "", fig: null, kotva: curBlock() });
+  };
+  const ulozKartu = (q0, a0) => {
+    const k = karta; setKarta(null);
+    const el = ref.current; if (!k || !el || richLockedRef.current) return;
+    // jeden řádek na kartičku · první „ :: “ dělí otázku od odpovědi, proto v otázce být nesmí
+    const q = String(q0 || "").replace(/\s*\n+\s*/g, " ").replace(/\s::\s/g, " : ").trim();
+    const a = String(a0 || "").replace(/\s*\n+\s*/g, " ").trim();
+    if (!q || !a) return;
+    const tmp = document.createElement("div"); tmp.innerHTML = mdToHtml("?? " + q + " :: " + a, t);
+    const fig = tmp.firstChild; if (!fig) return;
+    const stara = k.fig && el.contains(k.fig) ? k.fig : null;
+    if (k.fig && !stara) return;
+    const kotva = !stara && k.kotva && el.contains(k.kotva) ? k.kotva : null;
+    if (stara) { stara.parentNode.replaceChild(fig, stara); }
+    else if (kotva) {
+      const kd = tmBlockKind(kotva);
+      if (kd === "p" && tmBlockText(kotva).trim() === "") kotva.parentNode.replaceChild(fig, kotva);
+      else kotva.parentNode.insertBefore(fig, kotva.nextSibling);
+    } else el.appendChild(fig);
+    if (!stara) {
+      // za kartičkou má být kam psát dál
+      let dal = fig.nextElementSibling;
+      if (!dal) { dal = tmMakeBlock("p"); dal.appendChild(document.createElement("br")); fig.parentNode.insertBefore(dal, fig.nextSibling); }
+      try { tmSetCaret(dal, 0); } catch {}
+    }
+    sync();
+  };
   const insertHr = () => {
     if (richLockedRef.current) return;
     const el = ref.current; if (!el) return;
@@ -4488,6 +4577,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
       tmSetCaret(blk0, 0);
     }
     if (it.k === "hr") insertHr();
+    else if (it.k === "card") insertCard();
     else if (it.k === "img") { if (imgRef.current) imgRef.current.click(); }
     else if (it.k === "lk") { document.execCommand("insertText", false, "[["); try { checkLink(); } catch {} }
     else tmSetBlock(el, it.k, true);
@@ -4653,7 +4743,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
     };
     const vloz = (md, bloky) => {
       let uzly = null;
-      if (bloky) uzly = vlozBloky(md);
+      if (bloky || CARD_RE.test(md)) uzly = vlozBloky(md);
       else if (/\*\*|~~|==|\*[^*\s]|\{[ch]\|/.test(md)) document.execCommand("insertHTML", false, mdToHtml(md, t).replace(/^<div[^>]*>([\s\S]*)<\/div>$/, "$1"));
       else document.execCommand("insertText", false, md);
       lastAuto.current = null;
@@ -4921,6 +5011,9 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
     const fig = b.closest("figure"); if (!fig) return;
     const act = b.getAttribute("data-act");
     if (act === "open") { const u = fig.getAttribute("data-gd"); if (u && /^https:\/\//i.test(u)) window.open(u, "_blank", "noopener,noreferrer"); return; }
+    const jeKarta = !!(fig.classList && fig.classList.contains && fig.classList.contains("tm-card"));
+    if (act === "edit" && jeKarta) { setKarta({ q: fig.getAttribute("data-q") || "", a: fig.getAttribute("data-a") || "", fig, kotva: null }); return; }
+    if (jeKarta && act !== "del" && act !== "up" && act !== "down") return;
     if (act === "del") fig.remove();
     else if (act === "up") { const p = fig.previousElementSibling; if (p) fig.parentNode.insertBefore(fig, p); }
     else if (act === "down") { const nx = fig.nextElementSibling; if (nx) fig.parentNode.insertBefore(nx, fig); }
@@ -5009,7 +5102,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
         aria-activedescendant={menu ? menuId+"-"+menu.i : undefined}
         data-placeholder={placeholder}
         spellCheck={zen && spellOn}
-        onMouseDown={(e) => { if (e.target?.closest?.(".tm-fig-tools,.tm-chk")) e.preventDefault(); }}
+        onMouseDown={(e) => { if (e.target?.closest?.(".tm-fig-tools,.tm-chk,.tm-card")) e.preventDefault(); }}
         /* Lišta obrázku na dotyk · klepnutí se bere z ukazatele (dolů a nahoru na
            místě), ne až z události „click". Ta se v aplikaci na ploše iPhonu umí
            ztratit a tlačítko by neudělalo nic. Click zůstává pro myš a klávesnici;
@@ -5023,7 +5116,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
         onPointerCancel={() => { figTap.current.down = null; }}
         onClick={(e) => {
           if (Date.now() - figTap.current.fired < 800 && tmFigTlacitko(e.target)) { e.preventDefault(); e.stopPropagation(); return; }
-          figAction(e);
+          if (!tmOtocKartu(e)) figAction(e);
         }}
         onCompositionStart={() => { composing.current=true; setLk(null); setSl(null); }}
         onCompositionEnd={finishComposition}
@@ -5032,6 +5125,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
         onBlur={() => { finishComposition(); setFocused(false); blurTimer.current = setTimeout(() => { setLk(null); setSl(null); }, 120); }}
         onPaste={onPaste}
         onKeyDown={(e) => {
+          if (e.target?.matches?.("figure[data-card]") && tmKlavesaKarty(e)) return;
           if (richLockedRef.current) return;
           if (e.target?.closest?.(".tm-fig-tools") || e.defaultPrevented || composing.current || e.nativeEvent?.isComposing || e.keyCode === 229) return;
           const el = ref.current; if (!el) return;
@@ -5095,6 +5189,18 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
             }
             // za nadpisem se píše tělo textu
             if (kind === "h1" || kind === "h2" || kind === "h3") { e.preventDefault(); tmSplitBlock(el, blk, "p"); sync(); return; }
+            if (kind === "p" && /^\?\?\s/.test(tmBlockText(blk))) {
+              const obal = document.createElement("div"); obal.appendChild(blk.cloneNode(true));
+              const md = htmlToMd(obal).trim();
+              if (CARD_RE.test(md)) {
+                e.preventDefault();
+                const tmp = document.createElement("div"); tmp.innerHTML = mdToHtml(md, t);
+                const fig = tmp.firstChild;
+                const p = tmMakeBlock("p"); p.appendChild(document.createElement("br"));
+                blk.parentNode.replaceChild(fig, blk); fig.parentNode.insertBefore(p, fig.nextSibling);
+                tmSetCaret(p, 0); sync(); return;
+              }
+            }
             if (kind === "hr") {
               e.preventDefault();
               const p = tmMakeBlock("p"); p.appendChild(document.createElement("br"));
@@ -5132,6 +5238,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
           {zen && <><span style={{ width: 1, height: 9, background: t.borderSoft }} /><span>{tmPocet(stats.c, "znak", "znaky", "znaků", "char", "chars")}</span></>}
         </div>
       )}
+      {!zamek && karta && <KartickaList pocatek={karta} onClose={() => setKarta(null)} onUloz={ulozKartu} />}
       {!zamek && sl && createPortal(
         <div className="tm-pop" ref={suggestionBox} id={menuId} role="listbox" aria-label={L("Vložit","Insert")}
           style={{ ...sl.position, position:"fixed", boxSizing:"border-box", overflowY:"auto", overscrollBehavior:"contain", zIndex:500, background:t.card, border:"1px solid "+t.border, borderRadius:12, padding:5, boxShadow:t.shadowPop }}>
@@ -15265,7 +15372,7 @@ export default function App() {
   const keepOrphanNote = (id) => {
     const p = sourceNotes()[id];
     if (!p) return;
-    const novy = { id: uid(), title: (p.note || p.carry || L("Pramen", "Source")).split("\n")[0].slice(0, 90), type: "Article", progress: p.progress || "Ready to start", text: p.note || "", carry: p.carry || "" };
+    const novy = { id: uid(), title: (p.note || p.carry || L("Pramen", "Source")).split("\n")[0].slice(0, 90), type: "Article", progress: p.progress || "Ready to start", text: p.note || "", carry: p.carry || "", dateFinished: p.dateFinished || "", revisit: !!p.revisit, cardReview: p.cardReview || {} };
     persistColl((c) => {
       const zbytek = { ...(c.sourceNotes || {}) };
       delete zbytek[id];
@@ -15279,7 +15386,7 @@ export default function App() {
     const nid = uid();
     const kopie = forkSource(cs, sourceNotes()[id], nid);
     if (!kopie) return null;
-    persistColl((c) => ({ ...c, content: [{ id: nid, title: kopie.name, author: kopie.author, type: kopie.type || "Article", progress: "Ready to start", text: kopie.note || "", carry: kopie.carry || "", forkedFrom: cs.id }, ...(c.content || [])] }));
+    persistColl((c) => ({ ...c, content: [{ id: nid, title: kopie.name, author: kopie.author, type: kopie.type || "Article", progress: "Ready to start", text: kopie.note || "", carry: kopie.carry || "", revisit: !!kopie.revisit, cardReview: kopie.cardReview || {}, forkedFrom: cs.id }, ...(c.content || [])] }));
     return nid;
   };
   /** Cíl od Kryštofa podle jména, nebo null. Jméno je v obou třídách klíč. */
@@ -16469,6 +16576,20 @@ export default function App() {
    EB Garamond POUZE 400 — těžší požadavek pak sedne na Regular, přesně jak to
    značka žádá a jak to slibuje poznámka u FONT_DISPLAY. DM Sans 400/500/600
    plus 700, které nese tučné písmo v editoru. */
+          /* Prameny · rozvržení karet a posuvná lišta typů */
+          :where([data-room="prameny"]) .tm-tabsrow { display: flex; align-items: stretch; gap: 0; position: relative; }
+          :where([data-room="prameny"]) .tm-typerow { overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; scroll-behavior: smooth; scrollbar-width: none; flex-wrap: nowrap !important; }
+          :where([data-room="prameny"]) .tm-typerow::-webkit-scrollbar { display: none; }
+          :where([data-room="prameny"]) .tm-typerow > button { flex-shrink: 0; white-space: nowrap; }
+          :where([data-room="prameny"]) .tm-tabsctrl { display: flex; align-items: center; gap: 1px; flex-shrink: 0; position: relative; padding-left: 12px; background: ${t.bg}; z-index: 2; }
+          :where([data-room="prameny"]) .tm-tabsctrl:before { content: ""; position: absolute; left: -22px; top: 0; bottom: 0; width: 22px; background: linear-gradient(to right, ${hexA(t.bg, 0)}, ${t.bg}); pointer-events: none; }
+          :where([data-room="prameny"]) .tm-vgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 4px 0 2px; }
+          @media (min-width: 780px) { :where([data-room="prameny"]) .tm-vgrid { grid-template-columns: repeat(3, 1fr); gap: 10px; } }
+          @media (min-width: 1180px) { :where([data-room="prameny"]) .tm-vgrid { grid-template-columns: repeat(4, 1fr); } }
+          :where([data-room="prameny"]) .tm-clamp2, :where([data-room="prameny"]) .tm-clamp3, :where([data-room="prameny"]) .tm-clamp5 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+          :where([data-room="prameny"]) .tm-clamp2 { -webkit-line-clamp: 2; }
+          :where([data-room="prameny"]) .tm-clamp3 { -webkit-line-clamp: 3; }
+          :where([data-room="prameny"]) .tm-clamp5 { -webkit-line-clamp: 6; }
           ${SHELL_ROOT_CSS}
           ${tokensCss(t, lang, uiCfg().typography)}
           ${componentsCss(t)}
@@ -16525,6 +16646,17 @@ export default function App() {
              (velikost × proklad) a políčko roste s velikostí čtení. */
           .tm-rich .tm-chk { position: absolute; left: 0; top: calc((var(--tm-fs, 15px) * var(--tm-lh, 1.6) - 14px * var(--tm-read, 1)) / 2 - 0.5px); width: calc(14px * var(--tm-read, 1)); height: calc(14px * var(--tm-read, 1)); border-radius: 2px; border: 1px solid ${t.textMuted}; display: inline-flex; align-items: center; justify-content: center; font-size: calc(10px * var(--tm-read, 1)); line-height: 1; color: transparent; cursor: pointer; user-select: none; transition: background .16s ease, border-color .16s ease, color .16s ease; }
           .tm-rich .tm-chk.on { background: ${t.sage}; border-color: transparent; color: ${t.bg}; }
+          .tm-rich .tm-card { overflow-wrap: anywhere; position: relative; display: block; margin: calc(8px * var(--tm-read, 1)) 0; padding: 12px 14px; border: 1px solid ${t.borderSoft}; border-radius: 10px; background: ${t.card}; box-shadow: ${t.shadow}; cursor: pointer; }
+          .tm-rich .tm-card-q { display: block; color: ${t.heading}; padding-right: 8px; }
+          .tm-rich .tm-card-a { display: none; margin-top: 8px; padding-top: 8px; border-top: 1px solid ${t.borderSoft}; color: ${t.textSec}; }
+          .tm-rich .tm-card.open .tm-card-a { display: block; }
+          .tm-rich .tm-card-hint { display: block; margin-top: 6px; font-family: ${FONT_TAG}; text-transform: uppercase; letter-spacing: .14em; font-size: 11px; color: ${t.textMuted}; }
+          .tm-rich .tm-card.open .tm-card-hint { display: none; }
+          .tm-rich .tm-card-tools { display: none; flex-wrap: wrap; justify-content: flex-end; gap: 4px; padding-top: 6px; }
+          .tm-rich[contenteditable="true"] .tm-card.open .tm-card-tools { display: flex; }
+          .tm-rich .tm-card-tools button { all: unset; cursor: pointer; color: ${t.textSec}; font-size: 17px; width: 44px; height: 44px; border-radius: 8px; text-align: center; font-family: sans-serif; }
+          .tm-rich .tm-card-tools button:focus-visible, .tm-rich .tm-card:focus-visible { outline: 2px solid ${t.accent}; }
+          .tm-rich .tm-card-tools button:active { background: ${hexA(t.heading, 0.08)}; }
           .tm-rich [data-chk="1"] { color: ${t.textMuted}; }
           /* seznamy · značka stojí mimo text, aby se do ní nedalo psát ani ji smazat po znacích */
           .tm-rich [data-ol], .tm-rich [data-ul] { position: relative; padding-left: calc(24px * var(--tm-read, 1)); margin-bottom: calc(6px * var(--tm-read, 1)); }

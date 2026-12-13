@@ -120,7 +120,7 @@ export function createListUI(deps) {
                   {it.star && <span style={{ color: t.accent, fontSize: 12, marginTop: 2 }}>★</span>}
                   <span className="tm-clamp2" style={{ fontFamily: "var(--tm-font-display)", fontSize: 15, color: t.heading, lineHeight: 1.25 }}>{it.title}</span>
                 </span>
-                {(it.metaGal || it.meta) && <span style={{ display: "flex", alignItems: "center", gap: 5, overflow: "hidden", marginTop: 5, height: 20 }}>{it.metaGal || it.meta}</span>}
+                {(it.metaGal || it.meta) && <span style={{ display: "flex", alignItems: "center", gap: 5, overflow: "hidden", marginTop: 5, ...(it.metaGal ? {flexWrap:"wrap",minHeight:20} : {height:20}) }}>{it.metaGal || it.meta}</span>}
               </span>
             </button>
           );
@@ -178,11 +178,11 @@ export function createListUI(deps) {
     );
   }
 
-  function useHoldSelect({ rootRef, attr, tabAttr, stateRef, actionsRef, mouseAny }) {
+  function useHoldSelect({ rootRef, attr, tabAttr, stateRef, actionsRef, mouseAny, active = true }) {
     const [dragging, setDragging] = useState(null);
     React.useEffect(() => {
       const root = rootRef.current;
-      if (!root) return;
+      if (!active || !root) return;
       let owned = null;
       return attachHoldSelection({ root, attr, tabAttr, stateRef, actionsRef, mouseAny, makeGhost, isHaptics, onDragging: setDragging,
         onGesture(active) {
@@ -194,7 +194,7 @@ export function createListUI(deps) {
           }
         },
       });
-    }, [rootRef, attr, tabAttr, stateRef, actionsRef, mouseAny]);
+    }, [rootRef, attr, tabAttr, stateRef, actionsRef, mouseAny, active]);
     return dragging;
   }
 
