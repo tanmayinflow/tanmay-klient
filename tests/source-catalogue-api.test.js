@@ -103,12 +103,12 @@ test("keeps verified film details when the other source fails or Wikidata has no
       return crosswalk();
     } });
     const res = await handler(request("imdb=tt0133093"));
-    assert.deepEqual(Object.keys(await res.json()).filter(key => key !== "issues"), ["imdb"]);
+    assert.deepEqual(Object.keys(await res.json()).filter(key => key !== "issues" && key !== "linked"), ["imdb"]);
     assert.ok(calls.slice(2).every(url => url === csfdUrl));
   }
   const handler = createSourceCatalogueHandler({ fetchImpl: async url => url === imdbUrl
     ? page({ ...imdb, url: "/title/tt9999999/" }) : url === csfdUrl ? new Response(csfd) : mapping("9499") });
-  assert.deepEqual(Object.keys(await (await handler(request("imdb=tt0133093"))).json()).filter(key => key !== "issues"), ["csfd"]);
+  assert.deepEqual(Object.keys(await (await handler(request("imdb=tt0133093"))).json()).filter(key => key !== "issues" && key !== "linked"), ["csfd"]);
 });
 
 test("out of range ratings become null, never converted to other providers' scales", async () => {
@@ -135,7 +135,7 @@ test("bounded TTL cache and rate limits per caller, with a timeout that preserve
   assert.equal((await read(1)).status, 200);
   const timeout = createSourceCatalogueHandler({ timeout: 20, fetchImpl: async (url, { signal }) => url === imdbUrl
     ? page(imdb) : new Promise((_, reject) => signal.addEventListener("abort", () => reject(Error("aborted")))) });
-  assert.deepEqual(Object.keys(await (await timeout(request("imdb=tt0133093"))).json()).filter(key => key !== "issues"), ["imdb"]);
+  assert.deepEqual(Object.keys(await (await timeout(request("imdb=tt0133093"))).json()).filter(key => key !== "issues" && key !== "linked"), ["imdb"]);
 });
 
 test("Workers requests use portable options and a failed catalogue never exposes response or exception details", async () => {
@@ -147,4 +147,19 @@ test("Workers requests use portable options and a failed catalogue never exposes
   const result = await handler(request("imdb=tt0133093"));
   assert.equal(result.status,503);
   assert.deepEqual(await result.json(),{error:"catalogue-unavailable",issues:{imdb:"http-202",mapping:"unavailable"}});
+});
+
+test("edition metadata accepts a localized public link, not a different Goodreads edition", async () => {
+  const handler = createSourceCatalogueHandler({fetchImpl:async () => page({...book, url:"https://goodreads.com/en/book/show/123.My.Book"})});
+  const data = await (await handler(request("goodreads=123"))).json();
+  assert.equal(data.goodreads.rating,4.23);
+  const mismatch = createSourceCatalogueHandler({fetchImpl:async () => page({...book, url:"https://goodreads.com/en/book/show/1234.My.Book"})});
+  assert.equal((await mismatch(request("goodreads=123"))).status,503);
+});
+
+test("a verified pair of links survives a missing preview on both sides without synthetic ratings", async () => {
+  const handler = createSourceCatalogueHandler({fetchImpl:async url => url === imdbUrl ? new Response("",{status:202})
+    : url === csfdUrl ? new Response("<title>Oh noes!</title>") : mapping("9499")});
+  const result = await handler(request("imdb=tt0133093"));
+  assert.deepEqual(await result.json(),{linked:{imdb:"tt0133093",csfd:"9499"},issues:{imdb:"http-202",csfd:"not-available"}});
 });

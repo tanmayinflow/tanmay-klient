@@ -70,6 +70,7 @@ function pageId(url, book) {
 }
 
 function pageMetadata(html, book, id, imdb = false) {
+  if (/<title[^>]*>\s*(?:Oh noes!|Access Denied|Just a moment|Making sure you.re not a bot)/i.test(html)) throw Error("not-available");
   const og = Object.create(null);
   for (const [tag] of html.matchAll(/<meta\b[^>]{1,12000}>/gi)) {
     const data = attrs(tag);
@@ -90,16 +91,33 @@ function pageMetadata(html, book, id, imdb = false) {
     const canonical = new URL(link, imdb ? imdbOrigin : book ? goodreadsOrigin : csfdOrigin);
     if (imdb) {
       if (canonical.origin !== imdbOrigin || canonical.pathname.match(/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?title\/(tt\d+)\/?$/i)?.[1] !== id) throw Error("canonical");
-    } else if (pageId(canonical, book) !== id) throw Error("canonical");
+    } else if (book) {
+      // These are identifiers, never navigation targets. Goodreads publishes
+      // locale, slug and work links that aren't valid redirect destinations.
+      // Compare only edition identifiers and keep redirect validation strict.
+      const linked = canonical.pathname.match(/(?:^|\/)book\/show\/(\d+)(?!\d)/i);
+      if (linked && linked[1] !== id) throw Error("edition-mismatch");
+    } else {
+      const linked = canonical.pathname.match(/(?:^|\/)film\/(\d+)(?!\d)/i);
+      if (linked && linked[1] !== id) throw Error("canonical");
+    }
   }
-  const title = plain(schema?.name || og["og:title"], 240);
+  const heading = html.match(/<h1(?:\s[^>]*)?>([\s\S]{1,900}?)<\/h1>/i)?.[1];
+  const title = plain(schema?.name || og["og:title"] || heading || html.match(/<title[^>]*>([^<]{1,512})</i)?.[1], 240);
   if (!title) throw Error("missing-title");
   const aggregate = schema?.aggregateRating;
   const max = book ? 5 : imdb ? 10 : 100;
   const score = aggregate?.bestRating != null && Number(aggregate.bestRating) !== max
     ? null : rating(aggregate?.ratingValue, max);
-  if (book || imdb) {
-    const description = plain(schema?.description || (book ? og["og:description"] : ""));
+  if (book) {
+    const visible = html.match(/\bclass=["'][^"']*\bRatingStatistics__rating\b[^"']*["'][^>]*>\s*([\d.,]+)\s*</i)?.[1];
+    const summary = html.match(/\bclass=["'][^"']*\bBookPageMetadataSection__description\b[^"']*["'][\s\S]{0,800}?<span\b[^>]*class=["'][^"']*Formatted[^"']*["'][^>]*>([\s\S]{1,10000}?)<\/span>/i)?.[1];
+    const description = plain(schema?.description || summary || og["og:description"]);
+    const result = score ?? rating(visible, 5);
+    return result === null && !description ? null : {id, title, rating:result, description};
+  }
+  if (imdb) {
+    const description = plain(schema?.description);
     if (score === null && !description) return null;
     return { id, title, rating: score, description };
   }
@@ -218,7 +236,7 @@ export function createSourceCatalogueHandler({
     // Report only a small, fixed set of reason codes to the authenticated
     // caller. Never return a remote body, error message or request URL.
     const reason = error => signal.aborted ? "timeout" :
-      /^(?:http-\d{3}|redirect|canonical|missing-title)$/.test(error?.message) ? error.message :
+      /^(?:http-\d{3}|redirect|canonical|missing-title|not-available|edition-mismatch)$/.test(error?.message) ? error.message :
       error instanceof SyntaxError ? "invalid-format" : "unavailable";
     const load = async (provider, sourceId) => {
       if (!sourceId || signal.aborted) return;
@@ -236,7 +254,12 @@ export function createSourceCatalogueHandler({
       const tasks = [load(kind, id)];
       if (movie) tasks.push(relatedId(kind, id, json).then(other => {
         if (!other) { issues.mapping = "no-match"; return; }
-        return load(kind === "imdb" ? "csfd" : "imdb", other);
+        // A verified cross-reference still opens the exact film, even if a
+        // catalogue declines the preview. It carries no invented score.
+        const paired = kind === "imdb" ? "csfd" : "imdb";
+        return load(paired, other).then(() => {
+          if (!data[paired] || !data[kind]) data.linked = {[kind]:id, [paired]:other};
+        });
       }).catch(error => { issues.mapping = reason(error); }));
       await Promise.allSettled(tasks);
     } finally { clearTimeout(timer); }

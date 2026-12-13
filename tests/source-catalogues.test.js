@@ -131,3 +131,21 @@ test('ambiguous works, out-of-range values and cancelled or offline lookups neve
   await findDetails({type:'Podcast',title:'Example'},{fetcher});
   assert.equal(calls,0);
 });
+
+test('unavailable previews keep the cross-link and the separate Cinemeta fallback, including on refresh', async () => {
+  const linked = {imdb:film.id,csfd:'9499'};
+  const source = {...movie,url:'https://www.csfd.cz/film/9499/'};
+  const fetcher = async url => url.startsWith('/api/') ? Response.json({linked}) : Response.json({meta:film});
+  const entry = update(source, await findDetails(source,{fetcher}));
+  const view = catalogueView(entry);
+  assert.equal(view.imdb.rating,8.2);
+  assert.equal(view.imdb.viaCinemeta,true);
+  assert.equal(view.csfd.rating,null);
+  assert.equal(view.csfd.url,source.url);
+  const corrected = update(entry,{rows:{csfd:{id:'9499',rating:90,manualRating:true}}});
+  const refreshed = update(corrected,await findDetails(corrected,{fetcher}));
+  assert.equal(catalogueView(refreshed).csfd.rating,90);
+  assert.equal(parseRating('csfd','90 %'),90);
+  assert.equal(parseRating('imdb','8,7 / 10'),8.7);
+  assert.equal(parseRating('goodreads','4.21 / 5'),4.21);
+});

@@ -16,7 +16,8 @@ export function siteId(site, url) {
   return (site === 'csfd' ? match?.csfdId : match?.id) || '';
 }
 export function parseRating(site, value) {
-  const raw = String(value ?? '').trim().replace(',', '.');
+  const input = String(value ?? '').trim().replace(',', '.');
+  const raw = site === 'csfd' ? input.replace(/\s*%$/, '') : input.replace(site === 'imdb' ? /\s*\/\s*10$/ : /\s*\/\s*5$/, '');
   if (!/^\d{1,3}(?:\.\d{1,2})?$/.test(raw)) return null;
   const n = Number(raw);
   return n <= sites[site].scale && (site !== 'csfd' || Number.isInteger(n)) ? n : null;
@@ -86,6 +87,12 @@ async function requestDetails(site, id, {signal, fetcher = fetch}) {
       if (rating == null && !description) continue;
       out[key] = {id: String(row.id), title: String(row.title || '').slice(0,250), rating, description, fetchedAt: row.fetchedAt};
     }
+    if ((site === 'csfd' || site === 'imdb') && data?.linked?.[site] === id &&
+        validId('imdb', data.linked.imdb) && validId('csfd', data.linked.csfd)) {
+      for (const key of ['imdb','csfd']) {
+        if (!out[key]) out[key] = {id:data.linked[key], linkOnly:true};
+      }
+    }
     return out;
   } catch { return {}; }
   finally { clearTimeout(timer); signal?.removeEventListener('abort', cancel); }
@@ -134,7 +141,9 @@ export async function findDetails(entry, options = {}) {
     }
     return base;
   };
-  const [rows, detail] = await Promise.all([requestDetails(site, id, options), getBase().catch(() => base)]);
+  const [rows, resolved] = await Promise.all([requestDetails(site, id, options), getBase().catch(() => base)]);
+  const detail = site === 'csfd' && rows.imdb?.id && !signal?.aborted
+    ? await resolveMovie(rows.imdb.id, options).catch(() => null) : resolved;
   if (signal?.aborted) return {};
   if ((byTitle || site === 'isbn') && rows.goodreads && (base?.title || query.title)
       && !compatibleTitle(rows.goodreads.title, base?.title || query.title)) {
@@ -163,6 +172,10 @@ export function detailsPatch(entry, {base, rows = {}, requested, id}) {
     const prior = saved?.id && row.id && saved.id !== row.id ? null : saved;
     const keepRating = row.rating == null && prior?.rating != null;
     const keepDescription = !row.description && prior?.description;
+    if (row.linkOnly && prior) {
+      catalogues[site] = {...prior, id:row.id};
+      continue;
+    }
     catalogues[site] = {...row, id: row.id || prior?.id || '', title: row.title || prior?.title || '',
       rating: keepRating ? prior.rating : row.rating,
       description: keepDescription ? prior.description : row.description || '',

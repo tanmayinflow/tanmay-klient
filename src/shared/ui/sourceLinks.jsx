@@ -49,6 +49,7 @@ export function SourceLinks({entry, onUpdate, theme: t, L, readOnly = false}) {
   const metaLine = [meta?.year,meta?.duration,meta?.genre,meta?.isbn && 'ISBN ' + meta.isbn].filter(Boolean).join(' · ');
   const notes = {
     saved: L('Údaje doplněny.', 'Details saved.'),
+    film: L('ČSFD neposkytla hodnocení. Otevři odkaz výše a přes „Upravit“ doplň procenta.', 'ČSFD did not return a rating. Open the link above and use Edit to add the percentage.'),
     partial: L('Některé údaje chybí. Přes „Upravit“ můžeš vložit přesný odkaz nebo je doplnit ručně.', 'Some details are missing. Use Edit to add a direct link or fill them in.'),
     empty: L('Titul se nepodařilo najít. Zkus přesnější název nebo odkaz na titul.', 'No match found. Try a more specific title or a link to it.'),
     retained: L('Část údajů se nepodařilo obnovit. Zůstávají u nich původní data načtení.', 'Some details could not be refreshed and still show their original dates.'),
@@ -70,7 +71,8 @@ export function SourceLinks({entry, onUpdate, theme: t, L, readOnly = false}) {
     const refreshed = keys.every(k => data.rows?.[k]?.rating != null) && data.rows?.[primary]?.description;
     const manual = Object.values(data.rows || {}).some(row => row.manualRating || row.manualDescription);
     const retained = data.requested && !refreshed && !manual;
-    setStatus(data.suggestion ? '' : !complete ? 'partial' : retained ? 'retained' : 'saved');
+    const partial = updated.csfd?.direct && updated.csfd.rating == null && updated.imdb?.rating != null ? 'film' : 'partial';
+    setStatus(data.suggestion ? '' : !complete ? partial : retained ? 'retained' : 'saved');
   }
 
   async function find(chosen, override) {
@@ -149,7 +151,7 @@ export function SourceLinks({entry, onUpdate, theme: t, L, readOnly = false}) {
         <button type="button" disabled={busy || (!query.title && !query.id && !query.csfdId && !entry.isbn && !keys.some(k => view[k].id))} onClick={() => find()} style={action}>
           {busy ? L('Hledám…','Searching…') : meta ? L('Aktualizovat údaje','Refresh details') : L('Doplnit údaje','Find details')}
         </button>
-        <button type="button" disabled={busy} onClick={() => edit(primary)} style={subtle}>{L('Upravit','Edit')}</button>
+        <button type="button" disabled={busy} onClick={() => edit(view.csfd?.direct && view.csfd.rating == null && view.imdb?.rating != null ? 'csfd' : primary)} style={subtle}>{L('Upravit','Edit')}</button>
       </div>}
       {!readOnly && draft && <div style={{marginTop:8,display:'grid',gap:10}}>
         {keys.length > 1 && <div style={flex}>{keys.map(site => <button key={site} type="button" disabled={busy} aria-pressed={draft.site === site} onClick={() => {if (draft.site !== site) edit(site);}} style={{...action,borderColor:draft.site === site ? t.accent : t.border}}>{sites[site].name}</button>)}</div>}
