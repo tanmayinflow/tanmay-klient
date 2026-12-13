@@ -77,3 +77,23 @@ html[data-appearance="landscape-night"] .tm-area-engraving,
 html[data-theme="dark"] .tm-area-engraving {
   filter: brightness(0) invert(.83);
 }
+
+.tm-area-review {
+  container-type: inline-size;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tm-landscape-history {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0,1fr));
+  gap: 4px;
+}
+@container (max-width: 329px) {
+  .tm-landscape-history { grid-template-columns: repeat(4, minmax(0,1fr)); }
+}
+.tm-area-detail summary:focus-visible,
+.tm-area-detail button:focus-visible,
+[data-quick-landscapes] button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}

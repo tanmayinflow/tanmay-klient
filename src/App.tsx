@@ -8814,7 +8814,7 @@ function ClientPracticeTitle(props: React.ComponentProps<typeof PageTitle>) {
     {st.openTraining && <ClientTrainingNext onOpen={st.openTraining} />}
   </>;
 }
-const PageHabit = createPracticePage({useT,L,PageTitle:ClientPracticeTitle,practiceArtKey:"praxe-client",TmIcPraxe,TmPasPrahu,DayView,PraxeOverview,CenterSheet,pProse,SourceMorning:()=> <MorningSpells items={ANTI_DOOM_SPELLS} L={L}/>});
+const PageHabit = createPracticePage({useT,useStore,L,PageTitle:ClientPracticeTitle,practiceArtKey:"praxe-client",TmIcPraxe,TmPasPrahu,DayView,PraxeOverview,CenterSheet,pProse,SourceMorning:()=> <MorningSpells items={ANTI_DOOM_SPELLS} L={L}/>});
 
 // ---- KOMPAS · sdílená orientace ------------------------------------------
 // Týž soubor jako v osobní aplikaci (src/shared/ui/compass.jsx). Klientský
@@ -8833,7 +8833,7 @@ const {
   AreaGlyph, OwnerBadge, GoalCard, Board, AddGoalForm, AddAreaForm, AreaChips, AreaTable,
   AreaVlq, GoalDetail, AreaDetail, GoalWorkspace, PageDivine, PageAreas, PageGoals,
 } = createCompassUI({
-  useT, useStore, L, LV, GS, PL, hexA, uid, getLang,
+  useT, useStore, tmWbOf, L, LV, GS, PL, hexA, uid, getLang,
   Tag, Select, ProgressBar, MetaSection, PropRow,
   PageTitle, Divider, Eyebrow, Prazdno, LinkPill, Drawer, CenterSheet, DayTasks, DotTap,
   TmIcKompas, TmIcOblasti, TmIcCile, TmIcPraxe, TmRyt,
@@ -12489,6 +12489,13 @@ function PageTrenink() {
   const [planStatus,setPlanStatus] = useState({state:""});
   React.useEffect(()=>{const fn=e=>setPlanStatus(e.detail);window.addEventListener("tm-plan-status",fn);window.dispatchEvent(new Event("tm-plan-refresh"));return ()=>window.removeEventListener("tm-plan-status",fn);},[]);
   const [run, setRun] = useState(null);
+  React.useEffect(() => {
+    const target = st.openTarget;
+    if (target?.kind !== "trainingSession") return;
+    const session = st.tvSessionOf(target.id);
+    if (session?.state === "done" && !session.who) setRun(session.id);
+    st.setOpenTarget(null);
+  }, [st.openTarget]);
   const [clock, setClock] = useState(null);
   const [openEx, setOpenEx] = useState<string | null>(null);
   const [newExercise, setNewExercise] = useState(false);
@@ -16186,7 +16193,7 @@ export default function App() {
       persist: updater => aiContext.current.persistColl(prev => current() ? updater(prev) : prev),
     });
   }, [ownerId, member, stateHydrated]);
-  const store = { loadContentLibrary, contentLibraryReady:stateHydrated && !conflict && member === true, nbTagsFor, contentAvailable, journalAvailable: isEnabled("denik") && !roomPlacement(navConfig,"denik",navDefaults).hidden, readScale, setReadScale, uiCfg, setUiCfg, recentIds, pushRecent, nbFolders, addNbFolder, renameNbFolder, removeNbFolder, moveNbFolder, setEntriesFolder, restoreEntries, persistColl, undo, redo, canUndo: () => histRef.current.past.length > 0, canRedo: () => histRef.current.future.length > 0, caps, selDate, setSelDate, getDay, updateDay, has, edits, coll, addEntry, updateEntry, removeEntry, reorderEntry, allGoals, addGoal, removeUserGoal, trashBuiltinGoal, editGoal, pushGoalToDay, pullGoalFromDay, hasCoachGoals, listAreas, allSources, updateSourceNote, hasCoachSources, orphanSourceNotes, keepOrphanNote, forkCoachSource, addArea, removeArea, nbTags, addNbTag, renameNbTag, reorderNbTag, removeNbTag, importNotebook, importPractices, importContent, migrateContentSchema, jTags, addJTag, renameJTag, reorderJTag, removeJTag, importJournal, migrateCzJournal, migrateCzNotebook, removeEntries, setEntriesTag, trashList, restoreTrash, purgeTrash, purgeAllTrash, pomoSettings, setPomoSettings, pomoStats, addPomoTree, addPomoBlocks, monthsOf, setAreaMonth, goalNotes, addGoalNote, removeGoalNote, editMode, ask, setFinCfg, calCfg, setCalCfg, getCalendarDay, updateCalendarDays, setCalState, setCalendarAllDay, setMemento, setMandala, malaList, malaAdd, malaAddDeity, malaRemoveDeity, setKlCfg, goalMetaOf, setGoalMeta, areaMetaOf, setAreaMeta, areaVlqOf, setAreaVlq, openTarget, setOpenTarget, orderGoals, dragGoal, habitDefs, activeHabits, setHabitDefs, dayStatusLabels, setDayStatusLabel, areaIcon, setAreaIcon, setAreaIconId, reorderArea, renameArea, pageMetaOf, setPageMeta, seedTraining, tDayOf, setTDay, tRefs, removeTraining, removeTrainings,
+  const store = { landscapeRoomAvailable: canOpenRoom, loadContentLibrary, contentLibraryReady:stateHydrated && !conflict && member === true, nbTagsFor, contentAvailable, journalAvailable: isEnabled("denik") && !roomPlacement(navConfig,"denik",navDefaults).hidden, readScale, setReadScale, uiCfg, setUiCfg, recentIds, pushRecent, nbFolders, addNbFolder, renameNbFolder, removeNbFolder, moveNbFolder, setEntriesFolder, restoreEntries, persistColl, undo, redo, canUndo: () => histRef.current.past.length > 0, canRedo: () => histRef.current.future.length > 0, caps, selDate, setSelDate, getDay, updateDay, has, edits, coll, addEntry, updateEntry, removeEntry, reorderEntry, allGoals, addGoal, removeUserGoal, trashBuiltinGoal, editGoal, pushGoalToDay, pullGoalFromDay, hasCoachGoals, listAreas, allSources, updateSourceNote, hasCoachSources, orphanSourceNotes, keepOrphanNote, forkCoachSource, addArea, removeArea, nbTags, addNbTag, renameNbTag, reorderNbTag, removeNbTag, importNotebook, importPractices, importContent, migrateContentSchema, jTags, addJTag, renameJTag, reorderJTag, removeJTag, importJournal, migrateCzJournal, migrateCzNotebook, removeEntries, setEntriesTag, trashList, restoreTrash, purgeTrash, purgeAllTrash, pomoSettings, setPomoSettings, pomoStats, addPomoTree, addPomoBlocks, monthsOf, setAreaMonth, goalNotes, addGoalNote, removeGoalNote, editMode, ask, setFinCfg, calCfg, setCalCfg, getCalendarDay, updateCalendarDays, setCalState, setCalendarAllDay, setMemento, setMandala, malaList, malaAdd, malaAddDeity, malaRemoveDeity, setKlCfg, goalMetaOf, setGoalMeta, areaMetaOf, setAreaMeta, areaVlqOf, setAreaVlq, openTarget, setOpenTarget, orderGoals, dragGoal, habitDefs, activeHabits, setHabitDefs, dayStatusLabels, setDayStatusLabel, areaIcon, setAreaIcon, setAreaIconId, reorderArea, renameArea, pageMetaOf, setPageMeta, seedTraining, tDayOf, setTDay, tRefs, removeTraining, removeTrainings,
     tvSessions, tvSessionOf, tvPutSession, tvEditSession, tvDropSession, tvPrefs, tvSetPrefs,
     tvDelivered, tvSetDelivered, tvTemplateOf, tvPlanOf, tvExerciseOf, tvSched, tvSetSched, tvApplyPlanDates, getClientTrainingCalendar, updateClientTrainingCalendar,
     compassAvailable: canOpenRoom("kompas"),

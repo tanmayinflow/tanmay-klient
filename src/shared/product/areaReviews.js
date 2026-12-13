@@ -53,6 +53,7 @@ export function areaReviewDraft(value, date) {
     dulezitost: saved.dulezitost, zit: saved.zit,
     nextStep: typeof saved.nextStep === "string" ? saved.nextStep : "",
     ...roomPreference(saved.spaceNext),
+    ...(typeof saved.reflection === "string" && saved.reflection ? {reflection:saved.reflection} : {}),
   };
   const latest = areaReviewFor(value, areaReviewWeeks(value, date)[0]);
   return {
@@ -86,6 +87,8 @@ export function saveAreaReview(coll, name, date, values, reviewedAt) {
             zit: values.zit,
             nextStep: typeof values.nextStep === "string" ? values.nextStep.trim().slice(0, 600) : "",
             ...roomPreference(values.spaceNext),
+            ...(typeof values.reflection === "string" && values.reflection.trim()
+              ? {reflection:values.reflection.trim().slice(0,600)} : {}),
             ...(typeof values.plannedStep === "string" && values.plannedStep.trim()
               ? { plannedStep:values.plannedStep.trim().slice(0,600) } : {}),
             reviewedAt,

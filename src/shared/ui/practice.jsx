@@ -1065,7 +1065,7 @@ export function createPracticeUI(deps) {
     );
   }
 
-  function DayView({ go, prah: prahIn, calOpen, onCal }) {
+  function DayView({ go, revealPlan = false, prah: prahIn, calOpen, onCal }) {
     const { t } = useT();
     const st = useStore();
     const [editingHabits, setEditingHabits] = useState(false);
@@ -1211,7 +1211,7 @@ export function createPracticeUI(deps) {
         {prah === "den" && (
           <div data-pv="cile" style={{ marginTop: 6 }}>
             {DenVPraxi ? <DenVPraxi date={date} /> : null}
-            <Toggle summary={L("Plán", "Plan")} color="orange" centered bezHrany><EditableSchedule date={date} /></Toggle>
+            <Toggle key={revealPlan ? "selected-plan" : "plan"} open={revealPlan} summary={L("Plán", "Plan")} color="orange" centered bezHrany><EditableSchedule date={date} /></Toggle>
             {AllDayEvents && <AllDayEvents date={date} />}
             <PracticeCalendarExport date={date} schedule={day.sched} allDay={st.coll.calendarAllDay || []} t={t} L={L}/>
             <div style={{ height: 20 }} />
