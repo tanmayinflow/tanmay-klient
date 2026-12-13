@@ -1,6 +1,7 @@
 import "./landscapeDetails.css";
 import { createLandscapeEntries } from "./landscapeEntries.jsx";
 import { createLandscapeSignals } from "./landscapeSignals.jsx";
+import { landscapeOverview } from "../product/landscapeOverview.js";
 import { landscapePatterns } from "../product/landscapePatterns.js";
 import { isRestLandscape } from "../product/practice.js";
 import { landscapeIntention, landscapeQuestion, roomDescription, quickDraft, quickReady, saveQuickReviews } from "../product/landscapeCheckin.js";
@@ -46,7 +47,7 @@ export function createCompassUI(deps) {
     iconBtn, fieldStyle, metaLabel, pProse, twoCol,
     // konstanty domu
     PRIO_ORDER, PRIOS, PRIO_COLOR, GSTATUS_COLOR, GOAL_STATUSES,
-    AREA_COLOR, AREA_ICON, AREAS, ACHIEVES, ACH_SHORT, ROM,
+    AREA_COLOR, AREA_ICON, AREAS, ACHIEVES, ACH_SHORT,
     areaClean, areaLabel,
     // čas
     todayISO, fmtCZ, tmToTop,
@@ -80,7 +81,11 @@ export function createCompassUI(deps) {
   }
 
   const reviewDateLabel = date => new Intl.DateTimeFormat(lang() === "en" ? "en-GB" : "cs-CZ", { day: "numeric", month: "numeric" }).format(new Date(date + "T12:00:00"));
-  const reviewWeekLabel = week => `${reviewDateLabel(week)} ${L("až", "to")} ${reviewDateLabel(areaReviewWeekEnd(week))}`;
+  const reviewPeriodLabel = (first,last) => {
+    const year = last.slice(0,4);
+    return [reviewDateLabel(first), first.startsWith(year) ? null : first.slice(0,4), L("až","to"), reviewDateLabel(last), year].filter(Boolean).join(" ");
+  };
+  const reviewWeekLabel = week => reviewPeriodLabel(week,areaReviewWeekEnd(week));
 
   // ---- rytiny krajin ------------------------------------------------------
   // Rytina má přednost před emoji vždycky, když pro krajinu existuje. Dřív se
@@ -117,7 +122,7 @@ export function createCompassUI(deps) {
         <img className="tm-area-engraving" src={source} alt="" />
       </span>;
     }
-    return <img className="tm-area-engraving" src={source} alt="" />;
+    return <img className="tm-area-engraving" src={motif === "sauna" ? source + "?v=2" : source} alt="" />;
   }
 
   function AreaGlyph({ name, size = 15 }) {
@@ -127,8 +132,7 @@ export function createCompassUI(deps) {
     // 1. vybraná ikona · 2. rytina osiva · 3. starý znak (známý se překreslí)
     const chosen = tmIconId(a && a.iconId);
     if (chosen) return <span style={{ display: "inline-flex", color: t.sand, flexShrink: 0 }}><TmIcon id={chosen} size={size} /></span>;
-    if (isRestLandscape(name)) return <TmIcon id="moon" size={size} />;
-    const R = AREA_RYT[areaClean(name)];
+    const R = isRestLandscape(name) ? s => <TmIcon id="moon" size={s} /> : AREA_RYT[areaClean(name)];
     if (R) return <span style={{ display: "inline-flex", color: t.sand, flexShrink: 0 }}>{R(size)}</span>;
     const icon = (a && a.icon) || AREA_ICON[name] || "";
     return <span style={{ display: "inline-flex", color: t.sand, flexShrink: 0 }}><TmObjIcon obj={{ icon }} kind="area" size={size + 1} /></span>;
@@ -247,33 +251,36 @@ export function createCompassUI(deps) {
   }
 
   // ---- nový cíl -----------------------------------------------------------
-  function AddGoalForm({ initiallyOpen = false, onDone } = {}) {
+  function AddGoalForm({ initiallyOpen = false, fixedArea, onDone } = {}) {
     const { t } = useT();
     const st = useStore();
     const areas = st.listAreas();
     const [open, setOpen] = useState(initiallyOpen);
     const [name, setName] = useState("");
-    const [area, setArea] = useState(areas[0] ? areas[0].name : "");
+    const [selected, setArea] = useState(areas[0]?.name || "");
+    const area = fixedArea ?? selected;
+    const title = name.trim();
+    const duplicate = open && title && (st.coll?.goalEdits?.[title]?.trashed || st.allGoals().some(g => g.name?.trim() === title));
+    const valid = !!title && !duplicate && (!area || areas.some(a => a.name === area));
     const [prio, setPrio] = useState("Normal");
     const [target, setTarget] = useState("");
     const otoc = tmOtocFor(name);
     const otocLbl = otoc ? L(otoc.cz, otoc.en) : null;
     const ulozit = () => {
-      if (!name.trim()) return;
-      st.addGoal({ id: uid(), name: name.trim(), area, areas: [area], status: "Not started", prio, ach: "", target });
+      if (!valid) return;
+      st.addGoal({ id: uid(), name: title, area, areas: area ? [area] : [], status: "Not started", prio, ach: "", target });
       setName(""); setTarget(""); setOpen(false); onDone?.();
     };
     if (!open) return <button onClick={() => setOpen(true)} style={{ background: "transparent", border: `1px solid transparent`, borderRadius: "var(--tm-r-sm)", padding: "10px 14px", cursor: "pointer", color: t.inkSand || t.sand, fontFamily: "var(--tm-font-body)", fontSize: 13, width: "100%", textAlign: "left", marginBottom: 12 }}><FamilyIcon id="add" size={16} label={L("Přidat","Add")} style={{ display: "inline-block", verticalAlign: "middle" }} />{L("Nový cíl", "New goal")}</button>;
     return (
       <div style={{ background: t.callout, border: `1px solid ${t.border}`, borderRadius: "var(--tm-r-md)", padding: 12, marginBottom: 12, boxShadow: t.shadow }}>
-        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") ulozit(); }} placeholder={L("Název cíle…", "Goal name…")} style={{ ...fieldStyle(t), marginBottom: 8 }} />
+        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent?.isComposing) { e.preventDefault(); ulozit(); } }} aria-label={L("Název cíle","Goal name")} placeholder={L("Název cíle…", "Goal name…")} style={{ ...fieldStyle(t), marginBottom: 8 }} />
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
-          {/* Skutečné krajiny uživatele, ne starý pevný seznam · a týmiž jmény,
-              jakými se jmenují na Kompasu. */}
-          <Select value={area} onChange={setArea} style={{ maxWidth: 220, width: 220 }} options={areas.map((a) => ({ v: a.name, label: areaLabel(a.name) }))} />
+          {fixedArea == null && <Select value={area} onChange={setArea} style={{ maxWidth: 220, width: 220 }} options={areas.map((a) => ({ v: a.name, label: areaLabel(a.name) }))} />}
           <Select value={prio} onChange={setPrio} style={{ maxWidth: 130, width: 130 }} options={PRIOS.map((x) => ({ v: x, label: PL(x) }))} />
           <DateField type="date" value={target} onChange={(e) => setTarget(e.target.value)} style={{ ...fieldStyle(t), maxWidth: 170, colorScheme: t.mode === "light" ? "light" : "dark" }} />
         </div>
+        {duplicate && <div role="status" style={{ fontSize:13, color:t.textSec, marginBottom:10 }}>{L("Cíl s tímto názvem už existuje. Zvol jiný název nebo se podívej do koše.", "This goal name is already in use. Choose another name or check the trash.")}</div>}
         {TM_UTEK.test(name) && (
           <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap", margin: "-4px 0 12px" }}>
             <span style={{ flex: 1, minWidth: 200, fontFamily: "var(--tm-font-body)", fontStyle: "italic", fontSize: 13, color: t.textMuted, lineHeight: 1.55 }}>{L("Napiš to jako to, k čemu jdeš, ne jako to, od čeho utíkáš.", "Write it as what you are moving toward, not what you are running from.")}</span>
@@ -283,8 +290,8 @@ export function createCompassUI(deps) {
           </div>
         )}
         <div style={{ display: "flex", gap: 8 }}>
-          <button onClick={ulozit} style={{ background: t.accent, color: t.onAccent || t.bg, border: "none", borderRadius: "var(--tm-r-sm)", padding: "8px 16px", cursor: "pointer", fontFamily: "var(--tm-font-body)", fontSize: 13, fontWeight: 500 }}>{L("Uložit", "Save")}</button>
-          <button onClick={() => { setOpen(false); onDone?.(); }} style={{ background: "transparent", color: t.textSec, border: `1px solid ${t.border}`, borderRadius: "var(--tm-r-sm)", padding: "8px 16px", cursor: "pointer", fontFamily: "var(--tm-font-body)", fontSize: 13 }}>{L("Zrušit", "Cancel")}</button>
+          <button type="button" disabled={!valid} onClick={ulozit} style={{ minHeight:44, opacity:valid ? 1 : .55, background: t.accent, color: t.onAccent || t.bg, border: "none", borderRadius: "var(--tm-r-sm)", padding: "8px 16px", cursor: "pointer", fontFamily: "var(--tm-font-body)", fontSize: 13, fontWeight: 500 }}>{L("Uložit", "Save")}</button>
+          <button type="button" onClick={() => { setOpen(false); onDone?.(); }} style={{ minHeight:44, background: "transparent", color: t.textSec, border: `1px solid ${t.border}`, borderRadius: "var(--tm-r-sm)", padding: "8px 16px", cursor: "pointer", fontFamily: "var(--tm-font-body)", fontSize: 13 }}>{L("Zrušit", "Cancel")}</button>
         </div>
       </div>
     );
@@ -432,9 +439,9 @@ export function createCompassUI(deps) {
       <div ref={start}>
         <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", marginBottom: 10, fontFamily: "var(--tm-font-body)", fontSize: 12, color: t.textSec }}>
           {!overview && !!areas.length && <button type="button" onClick={()=>setQuick(true)} style={quietAction(t)}>{L("Rychlé hodnocení","Quick review")}</button>}
-          <button onClick={() => setOverview(!overview)} aria-expanded={overview} style={{ background: "transparent", border: "none", padding: "8px 0", minHeight: 44, color: t.accentInk || t.accent, font: "inherit", cursor: "pointer" }}>{overview ? L("Zavřít přehled", "Close overview") : L("Přehled týdnů", "Weekly overview")}</button>
+          <button onClick={() => setOverview(!overview)} aria-expanded={overview} style={{ background: "transparent", border: "none", padding: "8px 0", minHeight: 44, color: t.accentInk || t.accent, font: "inherit", cursor: "pointer" }}>{overview ? L("Zavřít přehled", "Close overview") : L("Přehled Kompasu", "Compass overview")}</button>
         </div>
-        {overview && <div style={{ marginBottom: 14 }}><AreaTable onOpen={onOpen} /></div>}
+        {overview ? <div style={{ marginBottom: 14 }}><AreaTable onOpen={onOpen} /></div> :
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         {areas.map((a) => {
           const gs = all.filter((g) => g.area === a.name || (g.areas || []).includes(a.name));
@@ -451,7 +458,7 @@ export function createCompassUI(deps) {
           );
         })}
         {onAdd && <button data-tm-surface="control" onClick={onAdd} title={L("Nová krajina", "New landscape")} aria-label={L("Nová krajina", "New landscape")} className="tm-nav-item tm-landscape-chip" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", background: "transparent", border: `1px solid transparent`, borderRadius: 10, minWidth: 44, minHeight: 44, padding: "0 13px", cursor: "pointer", color: t.textMuted, fontFamily: "var(--tm-font-body)", fontSize: 13 }}><FamilyIcon id="add" size={16} style={{ display: "inline-block", verticalAlign: "middle" }} /></button>}
-      </div>
+      </div>}
       </div>
     );
   }
@@ -514,51 +521,126 @@ export function createCompassUI(deps) {
     </section>;
   }
 
+  function LandscapeTimeline({ areas, week, span, onOpen, guide }) {
+    const { t } = useT();
+    const st = useStore();
+    const [expanded, setExpanded] = useState(null);
+    const [limit, setLimit] = useState(8);
+    const { rows } = landscapeOverview({ areas, coll:st.coll, week, span });
+    const accent = t.accentInk || t.accent;
+    const format = new Intl.NumberFormat(lang() === "en" ? "en-GB" : "cs-CZ", { maximumFractionDigits:1 });
+    const line = { display:"flex", gap:8, justifyContent:"space-between", alignItems:"center", flexWrap:"wrap" };
+    const btn = { ...quietAction(t), display:"block", width:"100%", textAlign:"left", padding:"10px 0", color:t.text };
+    return <div style={{ fontFamily:"var(--tm-font-body)", color:t.textSec, fontSize:13 }}>
+      <p style={{ margin:"6px 0 10px", lineHeight:1.55 }}>
+        {L("Kolik prostoru dostala každá krajina? Sloupce ukazují týdny od nejstaršího. Do průměru se počítají jen hodnocené týdny.",
+           "How much room did each landscape get? Bars start with the oldest week. Only reviewed weeks count towards the average.")}
+      </p>
+      {rows.map(row => {
+        const open = expanded === row.name;
+        const history = row.points.filter(p => p.score != null || p.focus).reverse();
+        return <div key={row.name} style={{ borderBottom:"1px solid "+t.borderSoft }}>
+          <button type="button" className="tm-nav-item" data-guide={guide} aria-expanded={open} style={btn}
+            onClick={()=>{ setExpanded(open ? null : row.name); setLimit(8); }}>
+            <span style={{ ...line, flexWrap:"nowrap" }}>
+              <span style={{ display:"flex", gap:7, alignItems:"center", minWidth:0 }}>
+                <AreaGlyph name={row.name} size={16}/>
+                <span style={{ overflowWrap:"anywhere", fontSize:14 }}>{areaLabel(row.name)}</span>
+              </span>
+              <span style={{ whiteSpace:"nowrap", fontVariantNumeric:"tabular-nums", color:t.textSec, fontSize:12 }}>
+                {row.count ? <>{row.count} {L("hodnocení",row.count===1 ? "review" : "reviews")} · <strong style={{ color:accent, fontWeight:500 }}>{format.format(row.mean)}/5</strong></> : L("Bez hodnocení","Not reviewed")}
+                <span aria-hidden="true" style={{ display:"inline-block", marginLeft:9, fontSize:18, transform:open ? "rotate(90deg)" : "none" }}>›</span>
+              </span>
+            </span>
+            {row.count > 0 && <span aria-hidden="true" style={{ display:"flex", alignItems:"end", gap:span>13 ? 2 : 4, height:26, marginTop:5 }}>
+              {row.points.map(point => <span key={point.week} style={{ flex:1, height:point.score ? point.score*20+"%" : 2,
+                background:point.score ? accent : t.border, opacity:point.score ? .8 : 1, borderRadius:2 }}/>)}
+            </span>}
+          </button>
+          {open && <div style={{ padding:"0 2px 8px" }}>
+            {!!row.focus && <div style={{ marginBlock:6 }}>{L("Krajina týdne","Weekly focus")} · {row.focus}×</div>}
+            {!!(row.more+row.same+row.less) && <div style={{ marginBlock:6, lineHeight:1.55 }}>
+              {L("Přání na další týden","Next week’s preference")} · {["more","same","less"].filter(k=>row[k]).map(k=>roomLabel(k)+" "+row[k]+"×").join(" · ")}
+            </div>}
+            <button type="button" style={quietAction(t)} onClick={()=>onOpen?.(row.name)}>{L("Otevřít krajinu","Open landscape")} ›</button>
+            {history.slice(0,limit).map(p => <button key={p.week} type="button" className="tm-nav-item" style={{ ...btn, ...line, fontSize:12, padding:"6px 0" }} onClick={()=>onOpen?.(row.name,p.week)}>
+              <span>{reviewWeekLabel(p.week)}</span>
+              <span style={{ color:accent }}>{[p.focus && L("Krajina týdne","Weekly focus"), p.score && p.score+"/5", roomLabel(p.choice)].filter(Boolean).join(" · ")} ›</span>
+            </button>)}
+            {history.length>limit && <button type="button" style={quietAction(t)} onClick={()=>setLimit(n=>n+8)}>{L("Další týdny","More weeks")}</button>}
+          </div>}
+        </div>;
+      })}
+    </div>;
+  }
+
   function AreaTable({ onOpen, guide }) {
     const { t } = useT();
     const st = useStore();
     const date = useReviewDay();
     const currentWeek = areaReviewWeek(date);
     const [chosenWeek, setChosenWeek] = useState(null);
+    const [span,setSpan] = useState(1);
     const [mode,setMode] = useState("list");
     const [savedWeek,setSavedWeek] = useState(null);
     const start = React.useRef(null);
-    const week = chosenWeek || currentWeek;
+    const week = chosenWeek && chosenWeek<currentWeek ? chosenWeek : currentWeek;
+    const next = shiftAreaReviewWeek(week,span);
     const areas = st.listAreas();
-    const cols = "minmax(0, 1.25fr) minmax(88px, 1fr) 24px";
+    const cols = "minmax(0, 1fr) minmax(70px, .6fr) minmax(56px, .5fr) 18px";
     const leave = saved => {
       setMode("list");
       setSavedWeek(saved ? currentWeek : null);
       requestAnimationFrame(()=>start.current?.scrollIntoView?.({block:"start"}));
     };
     if (mode==="quick") return <div ref={start}><QuickRatings date={date} areas={areas} onDone={leave}/></div>;
-    const th = { fontFamily: "var(--tm-font-tag)", textTransform: "uppercase", letterSpacing: "0.06em", fontSize: 12, color: t.textMuted, padding: "9px 8px", borderBottom: `1px solid ${t.border}` };
+    const th = { fontFamily:"var(--tm-font-body)", fontSize:12, color:t.textSec, padding:"10px 2px", textAlign:"center", borderBottom:"1px solid "+t.border };
+    const number = { textAlign:"center", fontSize:13, fontVariantNumeric:"tabular-nums", color:t.textSec };
     const nav = { background: "transparent", border: "none", color: t.textSec, minWidth: 44, minHeight: 44, cursor: "pointer", fontFamily: "var(--tm-font-body)", fontSize: 13 };
     return (
-      <section ref={start} aria-label={L("Týdenní přehled krajin", "Weekly landscape overview")} className="tm-area-overview">
-        <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", marginBottom: 4 }}>
-          <button aria-label={L("Předchozí týden", "Previous week")} onClick={() => setChosenWeek(shiftAreaReviewWeek(week, -1))} style={nav}>‹</button>
-          <span style={{ flex: 1, fontFamily: "var(--tm-font-body)", fontSize: 12, color: t.textSec, textAlign: "center" }}>{reviewWeekLabel(week)} {week.slice(0, 4)}</span>
-          <button aria-label={L("Následující týden", "Next week")} disabled={week >= currentWeek} onClick={() => setChosenWeek(shiftAreaReviewWeek(week, 1))} style={{ ...nav, opacity: week >= currentWeek ? .3 : 1 }}>›</button>
-          {week !== currentWeek && <button onClick={() => setChosenWeek(null)} style={nav}>{L("Tento týden", "This week")}</button>}
+      <section ref={start} aria-label={L("Přehled Kompasu", "Compass overview")} className="tm-area-overview">
+        <div role="group" aria-label={L("Období", "Period")} style={{ display:"grid", gridTemplateColumns:"repeat(4,minmax(0,1fr))", gap:2 }}>
+          {[1,4,13,52].map(n => <button key={n} type="button" aria-pressed={span===n}
+            onClick={()=>setSpan(n)}
+            style={{ ...nav, padding:"4px 2px", fontSize:12, borderRadius:9, background:span===n ? t.activeNav || t.callout : "transparent",
+              border:span===n ? "1px solid "+t.border : "1px solid transparent", color:span===n ? t.accentInk || t.accent : t.textSec }}>
+            {n===1 ? L("Týden","Week") : n+" "+L(n===4 ? "týdny" : "týdnů","weeks")}
+          </button>)}
         </div>
+        <div style={{ display:"flex", alignItems:"center", gap:4, flexWrap:"wrap", marginBottom:4 }}>
+          <button type="button" aria-label={span===1 ? L("Předchozí týden","Previous week") : L("Předchozí období","Previous period")}
+            onClick={()=>setChosenWeek(shiftAreaReviewWeek(week,-span))} style={{...nav,fontSize:21}}>‹</button>
+          <span aria-live="polite" style={{ flex:1, fontFamily:"var(--tm-font-body)", fontSize:12, color:t.textSec, textAlign:"center" }}>
+            {reviewPeriodLabel(shiftAreaReviewWeek(week,1-span),areaReviewWeekEnd(week))}
+          </span>
+          <button type="button" aria-label={span===1 ? L("Následující týden","Next week") : L("Následující období","Next period")}
+            disabled={week>=currentWeek} onClick={()=>setChosenWeek(next>=currentWeek ? null : next)} style={{ ...nav, fontSize:21, opacity:week>=currentWeek ? .3 : 1 }}>›</button>
+          {week!==currentWeek && <button type="button" onClick={()=>setChosenWeek(null)} style={nav}>{span===1 ? L("Tento týden","This week") : L("Aktuálně","Latest")}</button>}
+        </div>
+        {span>1 ? <LandscapeTimeline key={week+":"+span} areas={areas} week={week} span={span} onOpen={onOpen} guide={guide}/> : <>
         {week===currentWeek && !!areas.length && <div style={{...actionRow,marginBottom:10}}>
           <button type="button" onClick={()=>setMode("quick")} style={primaryAction(t)}>{L("Rychlé hodnocení","Quick review")}</button>
           {savedWeek===currentWeek && <span role="status" style={{fontSize:13,color:t.textSec}}>{L("Uloženo","Saved")}</span>}
         </div>}
         <div style={{ border: `1px solid ${t.border}`, borderRadius: 10, overflow: "hidden" }}>
           <div data-guide={areas.length ? undefined : guide} style={{ display: "grid", gridTemplateColumns: cols }}>
-            <div style={th}>{L("Krajina", "Landscape")}</div><div style={th}>{L("Důležitost / prostor", "Importance / room")}</div><div style={th}/>
+            <div style={{ ...th, textAlign:"left", paddingLeft:8 }}>{L("Krajina","Landscape")}</div>
+            <div style={th}>{L("Důležitost","Importance")}</div>
+            <div style={th}>{L("Prostor","Room")}</div><div style={th}/>
           </div>
           {areas.map(a => {
             const review = areaReviewFor(st.areaVlqOf?.(a.name), week);
             return <button key={a.name} data-guide={guide} data-tm-surface="row" onClick={() => onOpen?.(a.name, week)} className="tm-nav-item" style={{ display: "grid", width: "100%", gridTemplateColumns: cols, alignItems: "center", minHeight: 56, padding: 0, background: "transparent", border: "none", borderBottom: `1px solid ${t.borderSoft}`, cursor: "pointer", textAlign: "left" }}>
               <span style={{ padding: "10px 8px", display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}><AreaGlyph name={a.name} size={15} /><span style={{ fontFamily: "var(--tm-font-body)", fontSize: 12, color: t.text, overflowWrap: "anywhere" }}>{areaLabel(a.name)}</span></span>
-              <span style={{ padding: "8px", fontFamily: "var(--tm-font-body)", fontSize: 12, color: review ? t.accentInk || t.accent : t.textMuted }}>{review ? <><span style={{ display: "block" }}>{review.dulezitost} / {review.zit} <span style={{ color: t.textMuted }}>({L("z 5", "of 5")})</span></span><span style={{ fontSize: 11 }}>{L("Zhodnoceno", "Reviewed")}</span></> : L("Bez hodnocení", "Not reviewed")}</span>
+              {review ? <>
+                <span style={number}>{review.dulezitost}/5</span>
+                <span style={{ ...number, color:t.accentInk || t.accent }}>{review.zit}/5</span>
+              </> : <span style={{ ...number, fontSize:12, gridColumn:"span 2" }}>{L("Bez hodnocení","Not reviewed")}</span>}
               <span aria-hidden="true" style={{fontSize:20,color:t.textSec}}>›</span>
             </button>;
           })}
         </div>
+        </>}
       </section>
     );
   }
@@ -637,7 +719,7 @@ export function createCompassUI(deps) {
           const related=item.other && areaReviewFor(st.areaVlqOf(item.other),week);
           return <button type="button" key={week} onClick={()=>select(week)}
             style={{...quietAction(t),display:"flex",gap:6,width:"100%",justifyContent:"space-between",textAlign:"left",borderTop:"1px solid "+t.borderSoft}}>
-            <span>{reviewWeekLabel(week)} {week.slice(0,4)}</span>
+            <span>{reviewWeekLabel(week)}</span>
             <span>{row && row.zit+"/5"} {related ? areaLabel(item.other)+" · "+roomLabel(related.spaceNext) : roomLabel(row?.spaceNext)} ›</span>
           </button>;
         })}
@@ -824,7 +906,7 @@ export function createCompassUI(deps) {
     return <section ref={heading} className="tm-area-review" aria-label={L("Týdenní hodnocení krajiny", "Weekly landscape review")}>
       {week===current && <div style={{ fontFamily: "var(--tm-font-body)", fontSize: 12, color: savedCurrent ? t.accentInk || t.accent : t.textMuted, marginBottom: 8 }} aria-live="polite">{savedCurrent ? L("Tento týden zhodnoceno", "Reviewed this week") : L("Tento týden ještě nezhodnoceno", "Not reviewed this week yet")}</div>}
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 14 }}>
-        <h3 style={{ flex: 1, margin: 0, fontFamily: "var(--tm-font-display)", fontSize: 21, fontWeight: 400, color: t.heading }}>{reviewWeekLabel(week)} {week.slice(0, 4)}</h3>
+        <h3 style={{ flex: 1, margin: 0, fontFamily: "var(--tm-font-display)", fontSize: 21, fontWeight: 400, color: t.heading }}>{reviewWeekLabel(week)}</h3>
         {week !== current && <button onClick={() => { setSelected(null); setHistoryPage(0); }} style={button}>{L("Tento týden", "This week")}</button>}
       </div>
       <div hidden={week !== current}><AreaWeekEditor linked={linked} key={name + current} name={name} value={value} date={date} /></div>
@@ -851,7 +933,7 @@ export function createCompassUI(deps) {
           {shown.map((key, index) => {
             const r = areaReviewFor(value, key);
             return <button key={key} type="button" data-glass-tone={["ochre","clay","slate","sage"][index%4]} onClick={()=>select(key)}
-              aria-pressed={week===key} aria-label={reviewWeekLabel(key)+" "+key.slice(0,4)+" · "+(r ? L("prostor ","room ")+r.zit+L(" z 5"," of 5") : L("bez hodnocení","not reviewed"))}
+              aria-pressed={week===key} aria-label={reviewWeekLabel(key)+" · "+(r ? L("prostor ","room ")+r.zit+L(" z 5"," of 5") : L("bez hodnocení","not reviewed"))}
               style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:6,minWidth:0,padding:"8px 0",fontFamily:"var(--tm-font-body)",fontSize:12,
                 color:week===key ? t.accentInk || t.accent : t.textSec,background:"transparent",border:"1px solid "+(week===key?t.accentInk||t.accent:t.borderSoft),borderRadius:8,cursor:"pointer"}}>
               <span style={{fontSize:11,fontVariantNumeric:"tabular-nums",whiteSpace:"nowrap"}}>{Number(key.slice(8))}.{Number(key.slice(5,7))}.</span>
@@ -1091,12 +1173,25 @@ export function createCompassUI(deps) {
   }
 
   // ---- detail krajiny -----------------------------------------------------
+  function LandscapeGoalHeader({ area, done, count, eyebrow }) {
+    const { t } = useT();
+    const [adding, setAdding] = useState(false);
+    return <>
+      <div style={{ ...actionRow, justifyContent:"space-between", marginBottom:6 }}>
+        <h3 style={{ ...eyebrow, fontWeight:400, margin:0 }}>{L("Cíle","Goals")}{count>0 && " · "+done+"/"+count}</h3>
+        {!adding && <button type="button" style={{...quietAction(t),gap:5}} onClick={()=>setAdding(true)}>
+          <FamilyIcon id="add" size={16} />{L("Přidat cíl","Add goal")}
+        </button>}
+      </div>
+      {adding && <AddGoalForm initiallyOpen fixedArea={area} onDone={()=>setAdding(false)} />}
+    </>;
+  }
+
   function AreaDetail({ name, openGoal, onClose, onExpand, initialWeek, go }) {
     const { t } = useT();
     const st = useStore();
     const a = st.listAreas().find((x) => x.name === name);
     if (!a) return null;
-    const months = st.monthsOf(a);
     const gs = st.allGoals().filter((g) => g.area === name || (g.areas || []).includes(name));
     const done = gs.filter((g) => g.status === "Completed").length;
     const eyebrow = { fontFamily: "var(--tm-font-tag)", textTransform: "uppercase", letterSpacing: "0.1em", fontSize: 12, color: t.sage };
@@ -1116,9 +1211,8 @@ export function createCompassUI(deps) {
         <div style={{ ...eyebrow, marginBottom: 10 }}>{L("Jak to teď stojí", "Where this stands")}</div>
         <AreaVlq key={"review:"+a.name} name={a.name} initialWeek={initialWeek} go={go}/>
         <section aria-label={L("Cíle","Goals")} style={{marginTop:22}}>
-          <h3 style={{...eyebrow,fontWeight:400,margin:"0 0 8px"}}>{L("Cíle","Goals")}{gs.length>0 && " · "+done+"/"+gs.length}</h3>
+          <LandscapeGoalHeader key={a.name} area={a.name} count={gs.length} done={done} eyebrow={eyebrow} />
           {gs.length>0 && <div className="tm-area-goal-progress"><ProgressBar value={done / gs.length}/></div>}
-        {gs.length === 0 && <Prazdno kind="prvni" plain compact fakt={L("V této krajině zatím žádný cíl není.", "No goal in this landscape yet.")} pozvani={L("Přidej ho v Cílech a vyber tuhle krajinu.", "Add one in Goals and pick this landscape.")} />}
         {gs.map((g) => (
           <button key={g.name} className="tm-row" data-tm-surface="row" onClick={() => openGoal && openGoal(g.name)} style={{ display: "flex", width: "100%", alignItems: "center", gap: 9, padding: "9px 6px", margin: "0 -6px", minHeight: 40, background: "transparent", border: "none", cursor: "pointer", textAlign: "left" }}>
             <span style={{ color: t.textMuted, fontSize: 12 }}>◎</span>
@@ -1133,15 +1227,6 @@ export function createCompassUI(deps) {
           <summary style={{...summaryStyle,...eyebrow,textAlign:"center",listStylePosition:"inside"}}>{L("Poznámky a přílohy","Notes and attachments")}</summary>
           <MetaSection centered meta={st.areaMetaOf(a.name)} onPatch={(p) => st.setAreaMeta(a.name, p)} placeholder={L("Piš k této krajině…", "Write about this landscape…")} />
         </details>
-        {ROM.some(r=>months[r]!=null) && <details>
-          <summary style={{...summaryStyle,...eyebrow}}>{L("Archiv měsíčních hodnocení","Archived monthly ratings")}</summary>
-          <div style={{display:"grid",gridTemplateColumns:"repeat(6,minmax(0,1fr))",gap:6,marginBottom:12}}>
-            {ROM.map(r=><div key={r} style={{textAlign:"center",fontFamily:"var(--tm-font-body)",fontSize:13,paddingBlock:6}}>
-              <div style={{color:t.textSec}}>{r}</div>
-              <span style={{color:t.text}}>{months[r]!=null ? months[r]+"/10" : "·"}</span>
-            </div>)}
-          </div>
-        </details>}
         <div style={{ marginTop: 18 }}>
           {st.editMode && (
             <button

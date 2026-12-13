@@ -17,7 +17,7 @@ const intentions = new Map([
   ["Adventure", ["Chci vyrážet do přírody, poznávat neznámá místa a nechat se občas překvapit.", "I want to get outdoors, explore unfamiliar places and leave room for surprise."]],
   ["Art", ["Chci tvořit pro radost a dát tvar tomu, co se mi těžko říká slovy.", "I want to create for joy and give shape to what I find hard to say."]],
   ["Life mission", ["Chci, aby se to, na čem mi záleží, poznalo z mých každodenních rozhodnutí.", "I want my everyday decisions to reflect what matters to me."]],
-  ["Rest and play", ["Chci si dovolit odpočívat a hrát si, i když ještě nemám všechno hotové.", "I want to let myself rest and play even when there is still work to do."]],
+  ["Rest and play", ["Chci si dopřát chvíle klidu a častěji dělat věci jen tak, pro radost.", "I want to make time for quiet moments and do things just for the joy of it more often."]],
 ]);
 
 export function landscapeIntention(name,meta,lang) {
