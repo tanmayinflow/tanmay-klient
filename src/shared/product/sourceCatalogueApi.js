@@ -69,6 +69,26 @@ function pageId(url, book) {
   return url.pathname.match(path)?.[1] || null;
 }
 
+// Goodreads' Open Graph preview can be just a cover note. Prefer only the
+// synopsis inside the book header, never the similarly styled user reviews.
+function bookBlurb(html, schema, og) {
+  const section = html.search(/class=["'][^"']*\bBookPageMetadataSection__description\b|\bdata-testid=["']description["']/i);
+  const header = section < 0 ? "" : html.slice(section, section + 18000).split(/(?:ReviewsSection|CommunityReviews|data-testid=["']review["'])/i)[0];
+  const full = header.match(/<span\b[^>]*class=["'][^"']*\bFormatted\b[^"']*["'][^>]*>([\s\S]{1,14000}?)<\/span>/i)?.[1];
+  for (const raw of [full, schema?.description, og["og:description"]]) {
+    const clean = plain(raw, 6000)
+      .replace(/^(?:an?\s+)?alternat(?:e|ive) cover(?:s| edition)?\b[^.?!…]{0,250}[.?!…]+\s*/i, "")
+      .replace(/^read [\d,.k]+\s+reviews? from (?:the )?world.s largest community for readers[. …]*/i, "")
+      .trim();
+    if (!clean || /^alternat(?:e|ive) cover\b/i.test(clean)) continue;
+    if (clean.length <= 320) return clean;
+    const excerpt = clean.slice(0, 319);
+    const stop = Math.max(...[". ", "! ", "? "].map(end => excerpt.lastIndexOf(end)));
+    return stop >= 150 ? excerpt.slice(0, stop + 1) : plain(clean);
+  }
+  return "";
+}
+
 function pageMetadata(html, book, id, imdb = false) {
   if (/<title[^>]*>\s*(?:Oh noes!|Access Denied|Just a moment|Making sure you.re not a bot)/i.test(html)) throw Error("not-available");
   const og = Object.create(null);
@@ -116,8 +136,7 @@ function pageMetadata(html, book, id, imdb = false) {
     ? null : rating(aggregate?.ratingValue, max);
   if (book) {
     const visible = html.match(/\bclass=["'][^"']*\bRatingStatistics__rating\b[^"']*["'][^>]*>\s*([\d.,]+)\s*</i)?.[1];
-    const summary = html.match(/\bclass=["'][^"']*\bBookPageMetadataSection__description\b[^"']*["'][\s\S]{0,800}?<span\b[^>]*class=["'][^"']*Formatted[^"']*["'][^>]*>([\s\S]{1,10000}?)<\/span>/i)?.[1];
-    const description = plain(schema?.description || summary || og["og:description"]);
+    const description = bookBlurb(html, schema, og);
     const result = score ?? rating(visible, 5);
     if (result === null && !description) return null;
     // A work can point at a different edition. This is a candidate, never
@@ -179,8 +198,9 @@ async function fetchPage(kind, value, send, signal) {
       continue;
     }
     if (response.status !== 200 || !id) { await response.body?.cancel(); throw Error("http-" + response.status); }
-    const html = await readBody(response, 768 * 1024, signal,
-      book ? body => body.includes("</head>") && body.includes("aggregateRating")
+    const html = await readBody(response, (book ? 1024 : 768) * 1024, signal,
+      book ? body => /class=["'][^"']*CommunityReviews/i.test(body) ||
+        /(?:class=["'][^"']*BookPageMetadataSection__description|data-testid=["']description["'])[\s\S]{0,3500}?<span\b[^>]*\bFormatted\b[^>]*>[\s\S]{1,14000}?<\/span>/i.test(body)
         : body => /film-rating-average[^>]{0,120}>[^<]{0,50}%[^<]{0,50}</i.test(body));
     return pageMetadata(html, book, id);
   }

@@ -174,3 +174,17 @@ test("an explicit percentage can be read from a film header even without social 
     ? new Response('<h1>Example</h1><a class="film-rating-average main"><span>89</span> %</a>') : mapping()});
   assert.equal((await (await handler(request("csfd=9499"))).json()).csfd.rating,89);
 });
+
+test("a book uses the real synopsis after the head, not a short cover note or a reader review", async () => {
+  const head = '<meta property="og:description" content="Alternate covers of this ISBN can be found here, here …">' +
+    '<script type="application/ld+json">' + JSON.stringify({...book,description:""}) + '</script></head>';
+  const main = '<div class="BookPageMetadataSection__description"><div data-testid="description"><span class="Formatted">' +
+    'Alternate covers of this ISBN can be found <a>here</a> and here.<br/><br/>An actual story about a family in the mountains.</span></div></div>';
+  const review = '<div class="CommunityReviews"><span class="Formatted">A private review.</span></div>';
+  const handler = createSourceCatalogueHandler({fetchImpl:async () => new Response(new ReadableStream({
+    start(controller) { for (const part of [head,main,review]) controller.enqueue(new TextEncoder().encode(part));controller.close(); },
+  }))});
+  assert.equal((await (await handler(request("goodreads=123"))).json()).goodreads.description,"An actual story about a family in the mountains.");
+  const noText = createSourceCatalogueHandler({fetchImpl:async () => new Response(head+review)});
+  assert.equal((await (await noText(request("goodreads=123"))).json()).goodreads.description,"");
+});
