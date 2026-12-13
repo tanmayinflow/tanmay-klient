@@ -5,10 +5,10 @@ import { createSourceCatalogueHandler } from "../src/shared/product/sourceCatalo
 const request = (query, method = "GET") => new Request("https://app.test/api/source-catalogue?" + query, {
   method, headers: { Authorization: "private-token", Cookie: "private-cookie", "X-Tanmay-Owner": "private-user" },
 });
-const imdbUrl = "https://api.imdbapi.dev/titles/tt0133093";
+const imdbUrl = "https://www.imdb.com/title/tt0133093/";
 const csfdUrl = "https://www.csfd.cz/film/9499/";
 const goodreadsUrl = "https://www.goodreads.com/book/show/123";
-const imdb = { id: "tt0133093", primaryTitle: "The Matrix", rating: { aggregateRating: 8.7 }, plot: "A &amp; B" };
+const imdb = { "@type": "Movie", url: "/title/tt0133093/", name: "The Matrix", aggregateRating: { ratingValue: 8.7, bestRating: 10 }, description: "A &amp; B" };
 const csfd = '<meta content="Matrix" property="og:title"><div class="film-rating-average rating-average-red"> 90 % </div>';
 const book = { "@type": "Book", name: "My book", aggregateRating: { ratingValue: "4.23", bestRating: 5 }, description: "<b>One</b> &amp; two. " + "abc ".repeat(100) };
 const page = row => new Response('<script type="application/ld+json">' + JSON.stringify(row) + '</script>');
@@ -34,7 +34,7 @@ test("a single film ID maps in either direction and sends no application headers
     const calls = [];
     const handler = createSourceCatalogueHandler({ now, fetchImpl: async (url, options) => {
       calls.push({ url, options });
-      if (url === imdbUrl) return Response.json(imdb);
+      if (url === imdbUrl) return page(imdb);
       if (url === csfdUrl) return redirect("/film/9499-matrix/prehled/");
       if (url === "https://www.csfd.cz/film/9499-matrix/prehled/") return new Response(csfd);
       return mapping(directImdb ? "9499" : "tt0133093");
@@ -47,8 +47,9 @@ test("a single film ID maps in either direction and sends no application headers
     });
     assert.equal(calls.length, 4);
     for (const { url, options } of calls) {
-      assert.equal(options.credentials, "omit");
-      assert.equal(options.referrerPolicy, "no-referrer");
+      assert.deepEqual(Object.keys(options.headers).sort(), ["Accept", "User-Agent"]);
+      assert.equal("credentials" in options, false);
+      assert.equal("referrerPolicy" in options, false);
       assert.equal(options.redirect, "manual");
       assert.doesNotMatch(JSON.stringify({ url, options }), /private-/);
     }
@@ -97,17 +98,17 @@ test("keeps verified film details when the other source fails or Wikidata has no
     const calls = [];
     const handler = createSourceCatalogueHandler({ fetchImpl: async url => {
       calls.push(url);
-      if (url === imdbUrl) return Response.json(imdb);
+      if (url === imdbUrl) return page(imdb);
       if (url === csfdUrl) return new Response("", { status: 403 });
       return crosswalk();
     } });
     const res = await handler(request("imdb=tt0133093"));
-    assert.deepEqual(Object.keys(await res.json()), ["imdb"]);
+    assert.deepEqual(Object.keys(await res.json()).filter(key => key !== "issues"), ["imdb"]);
     assert.ok(calls.slice(2).every(url => url === csfdUrl));
   }
   const handler = createSourceCatalogueHandler({ fetchImpl: async url => url === imdbUrl
-    ? Response.json({ ...imdb, id: "tt9999999" }) : url === csfdUrl ? new Response(csfd) : mapping("9499") });
-  assert.deepEqual(Object.keys(await (await handler(request("imdb=tt0133093"))).json()), ["csfd"]);
+    ? page({ ...imdb, url: "/title/tt9999999/" }) : url === csfdUrl ? new Response(csfd) : mapping("9499") });
+  assert.deepEqual(Object.keys(await (await handler(request("imdb=tt0133093"))).json()).filter(key => key !== "issues"), ["csfd"]);
 });
 
 test("out of range ratings become null, never converted to other providers' scales", async () => {
@@ -133,6 +134,17 @@ test("bounded TTL cache and rate limits per caller, with a timeout that preserve
   time = 21;
   assert.equal((await read(1)).status, 200);
   const timeout = createSourceCatalogueHandler({ timeout: 20, fetchImpl: async (url, { signal }) => url === imdbUrl
-    ? Response.json(imdb) : new Promise((_, reject) => signal.addEventListener("abort", () => reject(Error("aborted")))) });
-  assert.deepEqual(Object.keys(await (await timeout(request("imdb=tt0133093"))).json()), ["imdb"]);
+    ? page(imdb) : new Promise((_, reject) => signal.addEventListener("abort", () => reject(Error("aborted")))) });
+  assert.deepEqual(Object.keys(await (await timeout(request("imdb=tt0133093"))).json()).filter(key => key !== "issues"), ["imdb"]);
+});
+
+test("Workers requests use portable options and a failed catalogue never exposes response or exception details", async () => {
+  const handler = createSourceCatalogueHandler({ fetchImpl: async (url, opts) => {
+    if ("credentials" in opts || "referrerPolicy" in opts) throw Error("Unsupported option");
+    if (url === imdbUrl) return new Response("no data", {status:202});
+    throw Error("https://example.test/secret");
+  } });
+  const result = await handler(request("imdb=tt0133093"));
+  assert.equal(result.status,503);
+  assert.deepEqual(await result.json(),{error:"catalogue-unavailable",issues:{imdb:"http-202",mapping:"unavailable"}});
 });

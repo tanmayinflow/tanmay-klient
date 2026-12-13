@@ -7,6 +7,7 @@ const patterns = {
 };
 const redirects = new Set([301, 302, 303, 307, 308]);
 const goodreadsOrigin = "https://www.goodreads.com";
+const imdbOrigin = "https://www.imdb.com";
 const csfdOrigin = "https://www.csfd.cz";
 
 function validIsbn(value) {
@@ -68,7 +69,7 @@ function pageId(url, book) {
   return url.pathname.match(path)?.[1] || null;
 }
 
-function pageMetadata(html, book, id) {
+function pageMetadata(html, book, id, imdb = false) {
   const og = Object.create(null);
   for (const [tag] of html.matchAll(/<meta\b[^>]{1,12000}>/gi)) {
     const data = attrs(tag);
@@ -86,17 +87,19 @@ function pageMetadata(html, book, id) {
   }
   for (const link of [og["og:url"], schema?.url]) {
     if (typeof link !== "string") continue;
-    const canonical = new URL(link, book ? goodreadsOrigin : csfdOrigin);
-    if (pageId(canonical, book) !== id) return null;
+    const canonical = new URL(link, imdb ? imdbOrigin : book ? goodreadsOrigin : csfdOrigin);
+    if (imdb) {
+      if (canonical.origin !== imdbOrigin || canonical.pathname.match(/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?title\/(tt\d+)\/?$/i)?.[1] !== id) throw Error("canonical");
+    } else if (pageId(canonical, book) !== id) throw Error("canonical");
   }
   const title = plain(schema?.name || og["og:title"], 240);
-  if (!title) return null;
+  if (!title) throw Error("missing-title");
   const aggregate = schema?.aggregateRating;
-  const max = book ? 5 : 100;
+  const max = book ? 5 : imdb ? 10 : 100;
   const score = aggregate?.bestRating != null && Number(aggregate.bestRating) !== max
     ? null : rating(aggregate?.ratingValue, max);
-  if (book) {
-    const description = plain(schema?.description || og["og:description"]);
+  if (book || imdb) {
+    const description = plain(schema?.description || (book ? og["og:description"] : ""));
     if (score === null && !description) return null;
     return { id, title, rating: score, description };
   }
@@ -136,13 +139,13 @@ async function fetchPage(kind, value, send, signal) {
       if (!location || location.length > 1024) return null;
       const next = new URL(location, url);
       const nextId = pageId(next, book);
-      if (!nextId || (id && nextId !== id)) return null;
+      if (!nextId || (id && nextId !== id)) throw Error("redirect");
       id = nextId;
       next.search = next.hash = "";
       url = next;
       continue;
     }
-    if (!response.ok || !id) { await response.body?.cancel(); return null; }
+    if (response.status !== 200 || !id) { await response.body?.cancel(); throw Error("http-" + response.status); }
     const html = await readBody(response, 768 * 1024, signal,
       book ? body => body.includes("</head>") && body.includes("aggregateRating")
         : body => /film-rating-average[^>]{0,120}>[^<]{0,50}%[^<]{0,50}</i.test(body));
@@ -151,13 +154,13 @@ async function fetchPage(kind, value, send, signal) {
   return null;
 }
 
-async function getMovie(id, json) {
-  const row = await json("https://api.imdbapi.dev/titles/" + id);
-  if ((row?.id ?? row?.titleId) !== id) return null;
-  const title = plain(row.primaryTitle || row.originalTitle || row.title, 240);
-  const score = rating(row.rating?.aggregateRating ?? row.rating, 10);
-  const description = plain(row.plot);
-  return title && (score !== null || description) ? { id, title, rating: score, description } : null;
+// Public preview for this exact title only. Do not follow consent pages,
+// redirects or challenges. Keep just the short description and public score.
+async function getMovie(id, send, signal) {
+  const response = await send(imdbOrigin + "/title/" + id + "/", "text/html");
+  if (response.status !== 200) { await response.body?.cancel(); throw Error("http-" + response.status); }
+  const html = await readBody(response, 512 * 1024, signal, body => body.includes("</head>"));
+  return pageMetadata(html, false, id, true);
 }
 
 async function relatedId(kind, id, json) {
@@ -201,31 +204,45 @@ export function createSourceCatalogueHandler({
     const timer = setTimeout(() => controller.abort(), timeout);
     const signal = controller.signal;
     const send = (url, accept) => fetchImpl(url, {
-      signal, redirect: "manual", credentials: "omit", referrerPolicy: "no-referrer",
+      // Workerd constructs a new request with no ambient cookies or referrer.
+      // Browser-only credentials/referrerPolicy options are unsupported there.
+      signal, redirect: "manual",
       headers: { Accept: accept, "User-Agent": "TanmaySourceCatalogue/1.0 (+https://tanmaypractice.com)" },
     });
     const json = async url => {
       const response = await send(url, "application/json");
-      if (!response.ok) { await response.body?.cancel(); return null; }
+      if (!response.ok) { await response.body?.cancel(); throw Error("http-" + response.status); }
       return JSON.parse(await readBody(response, 128 * 1024, signal));
     };
-    const data = {};
+    const data = {}, issues = {};
+    // Report only a small, fixed set of reason codes to the authenticated
+    // caller. Never return a remote body, error message or request URL.
+    const reason = error => signal.aborted ? "timeout" :
+      /^(?:http-\d{3}|redirect|canonical|missing-title)$/.test(error?.message) ? error.message :
+      error instanceof SyntaxError ? "invalid-format" : "unavailable";
     const load = async (provider, sourceId) => {
       if (!sourceId || signal.aborted) return;
-      const item = provider === "imdb" ? await getMovie(sourceId, json) : await fetchPage(provider, sourceId, send, signal);
-      if (item && !signal.aborted) {
-        data[provider === "isbn" ? "goodreads" : provider] = { ...item, fetchedAt: new Date(now()).toISOString() };
-      }
+      const key = provider === "isbn" ? "goodreads" : provider;
+      try {
+        const item = provider === "imdb" ? await getMovie(sourceId, send, signal) : await fetchPage(provider, sourceId, send, signal);
+        if (item && !signal.aborted) {
+          data[key] = { ...item, fetchedAt: new Date(now()).toISOString() };
+        } else issues[key] = signal.aborted ? "timeout" : "missing-data";
+      } catch (error) { issues[key] = reason(error); }
     };
     const movie = kind === "imdb" || kind === "csfd";
     try {
       // The two providers are independent. If one fails, return the other.
       const tasks = [load(kind, id)];
-      if (movie) tasks.push(relatedId(kind, id, json).then(other => load(kind === "imdb" ? "csfd" : "imdb", other)));
+      if (movie) tasks.push(relatedId(kind, id, json).then(other => {
+        if (!other) { issues.mapping = "no-match"; return; }
+        return load(kind === "imdb" ? "csfd" : "imdb", other);
+      }).catch(error => { issues.mapping = reason(error); }));
       await Promise.allSettled(tasks);
     } finally { clearTimeout(timer); }
 
-    if (!Object.keys(data).length) return reply({ error: "catalogue-unavailable" }, 503);
+    if (!Object.keys(data).length) return reply({ error: "catalogue-unavailable", issues }, 503);
+    if (Object.keys(issues).length) data.issues = issues;
     const partial = movie && (!data.imdb || !data.csfd);
     cache.delete(key);
     cache.set(key, { data, expires: now() + (partial ? Math.min(ttl, 60000) : ttl) });
