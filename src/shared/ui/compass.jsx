@@ -91,7 +91,13 @@ export function createCompassUI(deps) {
   // Rytina má přednost před emoji vždycky, když pro krajinu existuje. Dřív se
   // brala jen při přesné shodě uložené ikony se zárodečnou — a u Business se
   // pak ukázala dračí hlava, která do tohohle domu nepatří.
-  const AREA_RYT = {"Body": (s) => <TmIcon id="body" size={s} />,"General health": (s) => <TmIcon id="leaf" size={s} />,"Mental Health": (s) => <TmIcon id="heart" size={s} />,"Partnership": (s) => <TmIcon id="repetition" size={s} />,"Blood Family wellfear": (s) => <TmIcon id="family" size={s} />,"Friendship": (s) => <TmIcon id="campfire" size={s} />,"Finances": (s) => <TmIcon id="coin" size={s} />,"Business": (s) => <TmIcon id="enterprise" size={s} />,"Adventure": (s) => <TmIcon id="travel" size={s} />,"Art": (s) => <TmIcon id="music" size={s} />,"Life mission": (s) => <TmIcon id="bindu" size={s} />};
+  const areaIconIds = {
+    "Body":"body", "General health":"leaf", "Mental Health":"heart",
+    "Partnership":"repetition", "Blood Family wellfear":"family", "Friendship":"campfire",
+    "Finances":"coin", "Business":"enterprise", "Adventure":"travel",
+    "Art":"music", "Life mission":"bindu", "Rest and play":"moon",
+  };
+  const landscapeKey = name => isRestLandscape(name) ? "Rest and play" : areaClean(name);
   const TmGeoAch = (s) => <TmIcon id="achievement" size={s} />;
   const TmGeoStav = (s) => <TmIcon id="state" size={s} />;
   const TmGeoTerm = (s) => <TmIcon id="appointment" size={s} />;
@@ -109,12 +115,13 @@ export function createCompassUI(deps) {
     "Friendship": "embers",
     "Finances": "coin-study",
     "Business": "honeybee",
+    "Rest and play": "sauna",
     "Adventure": "alpine-trail",
     "Art": "guitar",
     "Life mission": "north-star-ornament",
   };
   function LandscapeIllustration({ name }) {
-    const motif = isRestLandscape(name) ? "sauna" : landscapeArt[areaClean(name)] || "field-map";
+    const motif = landscapeArt[landscapeKey(name)] || "field-map";
     const source = motif === "honeybee" ? businessIllustration : `/media/landscapes/${motif}.webp`;
     if (motif === "rings-ornament") {
       return <span className="tm-area-ring-pair" aria-hidden="true">
@@ -122,7 +129,12 @@ export function createCompassUI(deps) {
         <img className="tm-area-engraving" src={source} alt="" />
       </span>;
     }
-    return <img className="tm-area-engraving" src={motif === "sauna" ? source + "?v=2" : source} alt="" />;
+    if (motif === "sauna" || motif === "honeybee") {
+      const url = motif === "sauna" ? source + "?v=2" : source;
+      return <span aria-hidden="true" className="tm-area-engraving tm-area-ink" data-engraving={motif}
+        style={{ "--engraving-mask":`url("${url}")` }}/>;
+    }
+    return <img className="tm-area-engraving" src={source} alt="" />;
   }
 
   function AreaGlyph({ name, size = 15 }) {
@@ -130,12 +142,10 @@ export function createCompassUI(deps) {
     const st = useStore();
     const a = st.listAreas().find((x) => x.name === name);
     // 1. vybraná ikona · 2. rytina osiva · 3. starý znak (známý se překreslí)
-    const chosen = tmIconId(a && a.iconId);
-    if (chosen) return <span style={{ display: "inline-flex", color: t.sand, flexShrink: 0 }}><TmIcon id={chosen} size={size} /></span>;
-    const R = isRestLandscape(name) ? s => <TmIcon id="moon" size={s} /> : AREA_RYT[areaClean(name)];
-    if (R) return <span style={{ display: "inline-flex", color: t.sand, flexShrink: 0 }}>{R(size)}</span>;
-    const icon = (a && a.icon) || AREA_ICON[name] || "";
-    return <span style={{ display: "inline-flex", color: t.sand, flexShrink: 0 }}><TmObjIcon obj={{ icon }} kind="area" size={size + 1} /></span>;
+    const id = tmIconId(a?.iconId) || areaIconIds[landscapeKey(name)];
+    return <span style={{ display:"inline-flex", color:t.sand, flexShrink:0 }}>
+      {id ? <TmIcon id={id} size={size} /> : <TmObjIcon obj={{ icon:a?.icon || AREA_ICON[name] || "" }} kind="area" size={size+1} />}
+    </span>;
   }
 
   // ---- Moje / Od Kryštofa --------------------------------------------------
@@ -364,6 +374,7 @@ export function createCompassUI(deps) {
     const last = compassFocus(st.coll,previous,areas);
     const [draft,setDraft] = useState(null);
     const editing = !!draft || !current;
+    const question = L("Které krajině chci věnovat pozornost?","Which landscape needs my attention?");
     const valid = draft && (!draft.area || areas.some(a=>a.name===draft.area));
     const stale = draft && (!valid || !sameCompassFocus(draft.before,stored));
     const begin = area => {
@@ -381,14 +392,20 @@ export function createCompassUI(deps) {
       <Eyebrow>{L("Tento týden","This week")}</Eyebrow>
       <div style={{ borderTop:"1px solid "+t.borderSoft, paddingTop:10 }}>
         {editing ? <>
-          <label style={{display:"block",lineHeight:1.55}}>
-            {L("Které krajině chci věnovat pozornost?","Which landscape needs my attention?")}
-            <select value={draft?.area || ""} onChange={e=>begin(e.target.value)}
-              style={{...fieldStyle(t), display:"block", width:"100%", minHeight:44, boxSizing:"border-box", marginTop:7, background:t.card,color:t.text,fontSize:16}}>
-              <option value="">{current ? L("Bez vybrané krajiny","No landscape this week") : L("Vybrat krajinu","Choose a landscape")}</option>
-              {areas.map(a=><option key={a.name} value={a.name}>{areaLabel(a.name)}</option>)}
-            </select>
-          </label>
+          <div style={{lineHeight:1.55,marginBottom:8}}>{question}</div>
+          <Select label={question} value={draft?.area || ""} placeholder={L("Vybrat krajinu","Choose a landscape")}
+            onChange={area=>{ if (area!==draft?.area) begin(area); }}
+            style={{ width:"100%", background:"transparent", borderRadius:10, textAlign:"left" }}
+            options={[
+              ...(current ? [{ v:"", label:L("Bez vybrané krajiny","No landscape this week") }] : []),
+              ...areas.map(({name})=>({
+                v:name,
+                label:<span style={{ display:"inline-flex", alignItems:"center", gap:9, maxWidth:"100%", verticalAlign:"middle" }}>
+                  <AreaGlyph name={name} size={17}/>
+                  <span style={{ minWidth:0, overflow:"hidden", textOverflow:"ellipsis" }}>{areaLabel(name)}</span>
+                </span>,
+              })),
+            ]}/>
           {draft?.area && <StepInput label={L("Jeden krok na tento týden","One step this week")} value={draft.step} onChange={step=>setDraft({...draft,step})}/>}
           {draft && <>
             {stale && <p role="status">{L("Výběr se mezitím změnil. Zruš úpravu a zkontroluj ho.","The selection has changed. Cancel and review it again.")}</p>}
@@ -510,7 +527,7 @@ export function createCompassUI(deps) {
           {touched && !item.withdraw && !canSaveAreaReview(item) && <span style={{color:t.textSec,fontSize:12}}>{item.zit ? L("Doplň důležitost.","Choose importance.") : L("Doplň prostor.","Choose room.")}</span>}
         </div>;
       })}
-      <div style={{position:"sticky",bottom:0,padding:"8px 0",background:t.card||t.bg,borderTop:"1px solid "+t.border}}>
+      <div data-quick-actions="" style={{paddingBlock:8}}>
         {!current ? <p role="status">{L("Začal nový týden. Otevři hodnocení znovu.","A new week has started. Reopen the review.")}</p>
           : changes.length>0 && !ready && <p role="status">{partial ? L("Doplň obě hodnoty u rozpracované krajiny nebo zvol Vrátit.","Complete both ratings or select Undo.") : L("Hodnocení se mezitím změnilo. Otevři ho znovu.","A review changed. Reopen the list.")}</p>}
         <div style={{...actionRow,justifyContent:"space-between"}}>

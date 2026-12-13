@@ -17,10 +17,11 @@ const mod = {exports:{}};
 const noop = () => null;
 vm.runInNewContext(code,{module:mod,exports:mod.exports,require:id=>{
   if (id==="react") return React;
+  if (id.endsWith("compass-bee.png")) return "bee.png";
   if (id.endsWith("/areaReviews.js")) return reviews;
   if (id.endsWith("/landscapeOverview.js")) return overview;
   if (id.endsWith("/compass.js")) return goals;
-  return {DateField:noop,isRestLandscape:()=>false,createLandscapeSignals:()=>noop,createLandscapeEntries:()=>noop,landscapePatterns:()=>[],landscapeQuestion:()=>["Question","Question"],roomDescription:()=>["Help","Help"],TmIcon:noop,tmIconId:noop,useGuideAction:noop,createIconUI:()=>({TmObjIcon:noop})};
+  return {DateField:noop,isRestLandscape:name=>name==="Rest and play",createLandscapeSignals:()=>noop,createLandscapeEntries:()=>noop,landscapePatterns:()=>[],landscapeQuestion:()=>["Question","Question"],roomDescription:()=>["Help","Help"],TmIcon:noop,tmIconId:noop,useGuideAction:noop,createIconUI:()=>({TmObjIcon:noop})};
 }});
 const monday="2026-12-07";
 const next="2026-12-14";
@@ -69,9 +70,15 @@ test("week choice is explicitly saved once with its own step, never a day task o
     const weekly=find(ui.PageDivine({}),"ThisWeek");
     const editor=weekly.type(weekly.props);
     const v=editor.type(editor.props);
-    if(round===0) [...tree(v)].find(n=>n.type==="select").props.onChange({target:{value:"Art"}});
+    const picker=[...tree(v)].find(n=>n.props.options)?.props;
+    if(round===0){
+      assert.equal(picker.label,"Které krajině chci věnovat pozornost?");
+      assert.deepEqual(Array.from(picker.options,o=>[o.v,find(o.label,"AreaGlyph").props.name]),[["Body","Body"],["Art","Art"]]);
+      picker.onChange("Art");
+    }
     if(round===1) find(v,"StepInput").props.onChange("Paint");
     if(round===2) {
+      assert.equal(picker.value,"Art");
       assert.equal(st.coll.compassWeeks,undefined);
       button(v,"Uložit").onClick();
     }
@@ -188,4 +195,59 @@ test("a weekly heading labels the year once and shows both years across New Year
   const heading=initialWeek=>text(html(ui.AreaVlq,{name:"Art",initialWeek}).split("</h3>")[0]);
   assert.deepEqual(heading(monday).match(/20[0-9]{2}/g),["2026"]);
   assert.deepEqual(heading("2025-12-29").match(/20[0-9]{2}/g),["2025","2026"]);
+});
+
+test("the themed weekly picker keeps a draft step on reselection and only clears a saved focus explicitly",()=>{
+  const {ui,st}=fixture({compassWeeks:{[monday]:{area:"Body",step:"Walk"}}});
+  let round=0;
+  function Edit(){
+    const [,refresh]=React.useState(false);
+    const weekly=find(ui.PageDivine({}),"ThisWeek");
+    const editor=weekly.type(weekly.props);
+    const v=editor.type(editor.props);
+    const picker=[...tree(v)].find(n=>n.props.options)?.props;
+    if(round===0) button(v,"Upravit").onClick();
+    if(round===1) find(v,"StepInput").props.onChange("Run");
+    if(round===2) {
+      picker.onChange("Body");
+      refresh(true);
+    }
+    if(round===3){
+      assert.equal(find(v,"StepInput").props.value,"Run");
+      button(v,"Zpět").onClick();
+    }
+    if(round===4){
+      assert.equal(reviews.compassFocus(st.coll,monday).step,"Walk");
+      button(v,"Upravit").onClick();
+    }
+    if(round===5){
+      assert.equal(picker.options[0].v,"");
+      picker.onChange("");
+    }
+    if(round===6){
+      assert.equal(reviews.compassFocus(st.coll,monday).step,"Walk");
+      button(v,"Zrušit výběr").onClick();
+    }
+    round++;
+    return v;
+  }
+  html(Edit);
+  assert.equal(reviews.compassFocus(st.coll,monday),null);
+});
+
+test("rest and business share the icon treatment and the same engraving ink",()=>{
+  const {ui,st}=fixture();
+  const names=["Business","Rest and play"];
+  st.listAreas=()=>names.map(name=>({name}));
+  st.areaMetaOf=()=>({});
+  const styles=names.map(name=>ui.AreaGlyph({name,size:17}).props.style);
+  assert.deepEqual(styles[0],styles[1]);
+  const masks=names.map(name=>{
+    const art=find(ui.AreaDetail({name}),"LandscapeIllustration");
+    const el=art.type(art.props);
+    assert.equal(el.props.className,"tm-area-engraving tm-area-ink");
+    return el.props.style["--engraving-mask"];
+  });
+  assert.match(masks[0],/bee\.png/);
+  assert.match(masks[1],/sauna\.webp/);
 });

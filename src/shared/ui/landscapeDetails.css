@@ -21,6 +21,18 @@
   pointer-events: none;
 }
 
+/* Ink sampled from the bee. Only the alpha channel draws each etching. */
+.tm-area-ink {
+  background-color: #56371c;
+  -webkit-mask: var(--engraving-mask) center / contain no-repeat;
+  mask: var(--engraving-mask) center / contain no-repeat;
+}
+
+/* Balance the denser strokes of the sauna against the bee at detail size. */
+.tm-area-ink[data-engraving="sauna"] {
+  opacity: .84;
+}
+
 .tm-area-ring-pair {
   display: flex;
   justify-content: center;
