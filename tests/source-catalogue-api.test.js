@@ -89,7 +89,10 @@ test("never follows a third-party, insecure, unrelated or different-work redirec
     assert.deepEqual(calls, [goodreadsUrl]);
   }
   const bad = createSourceCatalogueHandler({ fetchImpl: async () => page({ ...book, url: goodreadsUrl + "4" }) });
-  assert.equal((await bad(request("goodreads=123"))).status, 503);
+  const answer = await (await bad(request("goodreads=123"))).json();
+  assert.equal(answer.goodreads, undefined);
+  assert.equal(answer.candidate.id,"1234");
+  assert.equal(answer.candidate.candidateFor,"123");
 });
 
 test("keeps verified film details when the other source fails or Wikidata has no unambiguous match", async () => {
@@ -154,7 +157,9 @@ test("edition metadata accepts a localized public link, not a different Goodread
   const data = await (await handler(request("goodreads=123"))).json();
   assert.equal(data.goodreads.rating,4.23);
   const mismatch = createSourceCatalogueHandler({fetchImpl:async () => page({...book, url:"https://goodreads.com/en/book/show/1234.My.Book"})});
-  assert.equal((await mismatch(request("goodreads=123"))).status,503);
+  const result = await (await mismatch(request("goodreads=123"))).json();
+  assert.equal(result.goodreads,undefined);
+  assert.equal(result.candidate.candidateFor,"123");
 });
 
 test("a verified pair of links survives a missing preview on both sides without synthetic ratings", async () => {
@@ -162,4 +167,10 @@ test("a verified pair of links survives a missing preview on both sides without 
     : url === csfdUrl ? new Response("<title>Oh noes!</title>") : mapping("9499")});
   const result = await handler(request("imdb=tt0133093"));
   assert.deepEqual(await result.json(),{linked:{imdb:"tt0133093",csfd:"9499"},issues:{imdb:"http-202",csfd:"not-available"}});
+});
+
+test("an explicit percentage can be read from a film header even without social metadata", async () => {
+  const handler = createSourceCatalogueHandler({fetchImpl:async url => url === csfdUrl
+    ? new Response('<h1>Example</h1><a class="film-rating-average main"><span>89</span> %</a>') : mapping()});
+  assert.equal((await (await handler(request("csfd=9499"))).json()).csfd.rating,89);
 });

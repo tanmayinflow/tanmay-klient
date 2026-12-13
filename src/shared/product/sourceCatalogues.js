@@ -80,12 +80,14 @@ async function requestDetails(site, id, {signal, fetcher = fetch}) {
     const data = await res.json();
     const out = {};
     for (const key of siteKeys(site === 'isbn' || site === 'goodreads' ? 'Book' : 'Movie')) {
-      const row = data?.[key];
-      if (!row || !validId(key, row.id) || (key === site && String(row.id) !== id)) continue;
+      const candidate = key === 'goodreads' && !data?.goodreads && data?.candidate?.title &&
+        (site === 'isbn' || data?.candidate?.candidateFor === id);
+      const row = candidate ? data.candidate : data?.[key];
+      if (!row || !validId(key, row.id) || (!candidate && key === site && String(row.id) !== id)) continue;
       const rating = parseRating(key, row.rating);
       const description = key !== 'csfd' && typeof row.description === 'string' ? row.description.trim().slice(0,320) : '';
       if (rating == null && !description) continue;
-      out[key] = {id: String(row.id), title: String(row.title || '').slice(0,250), rating, description, fetchedAt: row.fetchedAt};
+      out[candidate ? 'candidate' : key] = {id: String(row.id), title: String(row.title || '').slice(0,250), rating, description, fetchedAt: row.fetchedAt};
     }
     if ((site === 'csfd' || site === 'imdb') && data?.linked?.[site] === id &&
         validId('imdb', data.linked.imdb) && validId('csfd', data.linked.csfd)) {
@@ -145,10 +147,10 @@ export async function findDetails(entry, options = {}) {
   const detail = site === 'csfd' && rows.imdb?.id && !signal?.aborted
     ? await resolveMovie(rows.imdb.id, options).catch(() => null) : resolved;
   if (signal?.aborted) return {};
-  if ((byTitle || site === 'isbn') && rows.goodreads && (base?.title || query.title)
-      && !compatibleTitle(rows.goodreads.title, base?.title || query.title)) {
+  if (rows.candidate || ((byTitle || site === 'isbn') && rows.goodreads && (base?.title || query.title)
+      && !compatibleTitle(rows.goodreads.title, base?.title || query.title))) {
     // Don't persist an unconfirmed ID as the next automatic match.
-    return {base:detail ? {...detail, goodreadsId:''} : undefined, suggestion:rows.goodreads};
+    return {base:detail ? {...detail, goodreadsId:''} : undefined, suggestion:rows.candidate || rows.goodreads};
   }
   // An explicitly attached secondary ID can still be refreshed when the
   // cross-reference is unavailable. Never refresh it against a different film.

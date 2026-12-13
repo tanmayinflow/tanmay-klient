@@ -149,3 +149,14 @@ test('unavailable previews keep the cross-link and the separate Cinemeta fallbac
   assert.equal(parseRating('imdb','8,7 / 10'),8.7);
   assert.equal(parseRating('goodreads','4.21 / 5'),4.21);
 });
+
+test('a different edition with exactly the same title still requires reader confirmation', async () => {
+  const entry = {...book,url:'https://www.goodreads.com/book/show/111'};
+  const data = await findDetails(entry,{fetcher:async url => url.startsWith('/api/')
+    ? Response.json({candidate:{...goodreads,candidateFor:'111'}}) : Response.json({docs:[]})});
+  assert.equal(data.suggestion.id,'123');
+  assert.equal(data.rows,undefined);
+  const saved = update(entry,{rows:{goodreads:data.suggestion}});
+  assert.equal(catalogueView(saved).goodreads.rating,4.29);
+  assert.equal(sourceTitleLink(saved).url,'https://www.goodreads.com/book/show/123');
+});

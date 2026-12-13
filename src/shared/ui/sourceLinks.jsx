@@ -179,6 +179,8 @@ export function SourceLinks({entry, onUpdate, theme: t, L, readOnly = false}) {
     {!readOnly && suggestion && <div style={{marginTop:10}}>
       <p>{L('Je to stejná kniha na Goodreads?', 'Is this the same book on Goodreads?')}</p>
       <a style={{color:t.textSec,display:"block",marginBottom:8}} {...outbound} href={siteUrl("goodreads",suggestion.id)}>{suggestion.title} ↗</a>
+      {suggestion.rating != null && <span>{suggestion.rating.toLocaleString(locale)} / 5</span>}
+      {suggestion.description && <p style={{lineHeight:1.55}}>{excerpt(suggestion.description)}</p>}
       <button type="button" style={action} onClick={() => apply({rows:{goodreads:suggestion}})}>{L('Přiřadit','Match')}</button>
       <button type="button" style={subtle} onClick={() => setSuggestion(null)}>{L('Ne','No')}</button>
     </div>}

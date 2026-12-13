@@ -86,6 +86,7 @@ function pageMetadata(html, book, id, imdb = false) {
       if (schema) break;
     } catch { /* malformed structured data can still have an Open Graph fallback */ }
   }
+  let edition = "";
   for (const link of [og["og:url"], schema?.url]) {
     if (typeof link !== "string") continue;
     const canonical = new URL(link, imdb ? imdbOrigin : book ? goodreadsOrigin : csfdOrigin);
@@ -96,7 +97,11 @@ function pageMetadata(html, book, id, imdb = false) {
       // locale, slug and work links that aren't valid redirect destinations.
       // Compare only edition identifiers and keep redirect validation strict.
       const linked = canonical.pathname.match(/(?:^|\/)book\/show\/(\d+)(?!\d)/i);
-      if (linked && linked[1] !== id) throw Error("edition-mismatch");
+      if (linked && linked[1] !== id) {
+        if (!patterns.goodreads.test(linked[1]) || !/^(?:www\.)?goodreads\.com$/.test(canonical.hostname)
+          || (edition && edition !== linked[1])) throw Error("edition-mismatch");
+        edition = linked[1];
+      }
     } else {
       const linked = canonical.pathname.match(/(?:^|\/)film\/(\d+)(?!\d)/i);
       if (linked && linked[1] !== id) throw Error("canonical");
@@ -114,16 +119,26 @@ function pageMetadata(html, book, id, imdb = false) {
     const summary = html.match(/\bclass=["'][^"']*\bBookPageMetadataSection__description\b[^"']*["'][\s\S]{0,800}?<span\b[^>]*class=["'][^"']*Formatted[^"']*["'][^>]*>([\s\S]{1,10000}?)<\/span>/i)?.[1];
     const description = plain(schema?.description || summary || og["og:description"]);
     const result = score ?? rating(visible, 5);
-    return result === null && !description ? null : {id, title, rating:result, description};
+    if (result === null && !description) return null;
+    // A work can point at a different edition. This is a candidate, never
+    // a verified match. Do not fetch it or bind it until the reader confirms.
+    if (edition) return {id:edition, title, rating:result, description, candidateFor:id};
+    return {id, title, rating:result, description};
   }
   if (imdb) {
     const description = plain(schema?.description);
     if (score === null && !description) return null;
     return { id, title, rating: score, description };
   }
-  const average = html.match(/\bclass\s*=\s*["'][^"']*\bfilm-rating-average\b[^"']*["'][^>]*>([\s\S]{0,300}?)(?:<\/(?:div|span|strong|b)>|$)/i);
+  if (/anubis-challenge|anubis_version|botstopper|cf-chl-|challenge-platform/i.test(html)) throw Error("not-available");
+  const average = html.match(/\bclass\s*=\s*["'][^"']*\bfilm-rating-average\b[^"']*["'][^>]*>([\s\S]{0,380})/i);
   const percent = plain(average?.[1]).match(/^(\d{1,3}(?:[.,]\d+)?)\s*%/);
-  const result = percent ? rating(percent[1], 100) : score;
+  const meta = Array.from(html.matchAll(/<meta\b[^>]{1,2048}>/gi), match => attrs(match[0]));
+  const micro = key => meta.find(tag => tag.itemprop === key)?.content;
+  const itemScore = Number(micro("bestRating")) === 100 ? rating(micro("ratingValue"),100) : null;
+  const titleScore = title.match(/\(\d{4}\)\s*(?:[·|\-]\s*)?(\d{1,3})\s*%\s*(?:\||$)/)?.[1];
+  const result = percent ? rating(percent[1], 100) : score ?? itemScore ?? rating(titleScore,100);
+  if (result === null && !average) throw Error(og["og:title"] || heading ? "no-rating" : "no-preview");
   return result === null ? null : { id, title, rating: result };
 }
 
@@ -236,7 +251,7 @@ export function createSourceCatalogueHandler({
     // Report only a small, fixed set of reason codes to the authenticated
     // caller. Never return a remote body, error message or request URL.
     const reason = error => signal.aborted ? "timeout" :
-      /^(?:http-\d{3}|redirect|canonical|missing-title|not-available|edition-mismatch)$/.test(error?.message) ? error.message :
+      /^(?:http-\d{3}|redirect|canonical|missing-title|not-available|edition-mismatch|no-rating|no-preview)$/.test(error?.message) ? error.message :
       error instanceof SyntaxError ? "invalid-format" : "unavailable";
     const load = async (provider, sourceId) => {
       if (!sourceId || signal.aborted) return;
@@ -244,7 +259,7 @@ export function createSourceCatalogueHandler({
       try {
         const item = provider === "imdb" ? await getMovie(sourceId, send, signal) : await fetchPage(provider, sourceId, send, signal);
         if (item && !signal.aborted) {
-          data[key] = { ...item, fetchedAt: new Date(now()).toISOString() };
+          data[item.candidateFor ? "candidate" : key] = { ...item, fetchedAt: new Date(now()).toISOString() };
         } else issues[key] = signal.aborted ? "timeout" : "missing-data";
       } catch (error) { issues[key] = reason(error); }
     };
