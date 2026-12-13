@@ -1,4 +1,4 @@
-import { HABIT_DEFAULTS, shiftISO, tmHabitStats } from "./practice.js";
+import { HABIT_DEFAULTS, shiftISO, tmHabitStats, practiceDayHeld } from "./practice.js";
 import { areaReviewWeek } from "./areaReviews.js";
 
 const kinds = { 3:"training", 4:"screens", 7:"meditation" };
@@ -23,7 +23,7 @@ export function overviewPeriod(selected, today) {
 }
 
 export function overviewRows(st, end, definitions, questions, wbOf, plain) {
-  const bySlot = new Map(definitions.map(def => [def.slot,{slot:def.slot,name:def.name,kind:practiceKind(def)}]));
+  const bySlot = new Map(definitions.map(def => [def.slot,{slot:def.slot,name:def.name,icon:def.icon,iconId:def.iconId,kind:practiceKind(def)}]));
   return Array.from({length:90},(_,i)=>{
     const date=shiftISO(end,i-89);
     const hidden=!!st.coll?.praxeStart && date<st.coll.praxeStart;
@@ -57,7 +57,7 @@ export function overviewWeek(dny, rows, {start,end}, today) {
   // Only an open today gets a grace period. A finished Sunday counts as it is.
   const history=tmHabitStats(recent,[...slots.keys()],end);
   const last=kept.at(-1);
-  const complete=last?.d===end && last.n>0 && last.c===last.n;
+  const complete=last?.d===end && practiceDayHeld(last);
   const stats=tmHabitStats(kept,[],end);
   const habits=[...slots.values()].map(h=>{
     const counted=last?.d===end && last.habitSlots?.includes(h.slot) && [1,2].includes(last.h?.[h.slot]);

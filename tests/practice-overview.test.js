@@ -115,3 +115,46 @@ test("select a day, open the exact journal and landscape, return to that evening
   st.compassAvailable=false;st.journalAvailable=false;
   assert.doesNotMatch(render(()=>mod.exports.PracticeOverviewContent({...props,L:(cz,en)=>en})),/data-open-landscape|Journal/);
 });
+
+function overviewMarkup(edits,selected=end,english=false) {
+  const {st,dny}=fixture(edits,{},selected);
+  const props={st,questions,stats:{end,dny,...p.tmHabitStats(dny,[],end)},
+    L:(cs,en)=>english?en:cs,t:{text:"#112211",success:"#375E43"},wbDates:p.tmWbDates,
+    plain:x=>x,wbOf:p.tmWbOf,seals:[],go:()=>{},onDay:()=>{}};
+  return render(()=>mod.exports.PracticeOverviewContent(props));
+}
+const words=markup=>markup.replace(/<[^>]*>/g," ").replace(/\s+/g," ").trim();
+
+test("current days held stay live even on a different week and deliberate deferrals count in full",()=>{
+  const edits={"2026-12-06":{h:[1]}};
+  for(let i=0;i<7;i++)edits[p.shiftISO(end,-i)]={h:later};
+  const text=words(overviewMarkup(edits,"2026-12-06"));
+  assert.match(text,/7 dní v kuse/);
+  assert.match(text,/Den držen/);
+  assert.match(text,/0\/7 Udržené dny/);
+  assert.doesNotMatch(text,/erfektní/);
+  edits[end].h=[1];
+  assert.match(words(overviewMarkup(edits)),/6 dní v kuse.*Do včerejška/);
+  assert.match(words(overviewMarkup(edits,end,true)),/6 days in a row/);
+});
+
+test("zero shows the unfinished date and score or missing record, without implying a gap for a new user",()=>{
+  const edits={"2026-12-11":{h:done},"2026-12-12":{h:done.slice(0,8)}};
+  assert.match(words(overviewMarkup(edits)),/0 dní v kuse.*Včera.*12\. 12\..*8\/9 splněno/);
+  delete edits["2026-12-12"];
+  assert.match(words(overviewMarkup(edits)),/Včera.*bez záznamu návyků/);
+  assert.doesNotMatch(words(overviewMarkup({})),/Včera/);
+  assert.match(words(overviewMarkup({[end]:{h:Array(9).fill(2)}})),/1 den v kuse.*Den držen/);
+});
+
+test("habit grid is always visible with distinct marks and no side rule",()=>{
+  const html=overviewMarkup({[end]:{h:later}});
+  const grid=html.match(/<section data-habits-by-day[^]*?<\/section>/)?.[0];
+  assert.ok(grid);
+  assert.doesNotMatch(grid,/<details|<summary/);
+  assert.equal((grid.match(/data-habit-mark="1"/g)||[]).length,8);
+  assert.equal((grid.match(/data-habit-mark="2"/g)||[]).length,1);
+  assert.match(grid,/data-habit-mark="0"/);
+  assert.match(grid,/tm-cellpop/);
+  assert.doesNotMatch(html,/border-left:/);
+});

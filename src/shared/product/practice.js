@@ -336,6 +336,7 @@ export const tmPrahMa = (day, klic) => {
 // A deliberate deferral (2) earns the same credit as completion (1).
 // The original marks remain available for the daily view and the matrix.
 const kept = mark => mark === 1 || mark === 2;
+export const practiceDayHeld = day => day?.n > 0 && day.c === day.n;
 const activeSlots = defs => [...new Set((defs || HABIT_DEFAULTS)
   .filter(row => row && !row.archived && validHabitSlot(row.slot)).map(row => row.slot))];
 
@@ -384,7 +385,7 @@ export function tmHabitStats(dny, sloty, end = todayISO()) {
   const splneno = dny.reduce((a, e) => a + (e.c || 0), 0);
   const zeVsech = dny.reduce((a, e) => a + (e.n || 0), 0);
   const avg = zeVsech ? Math.round((splneno / zeVsech) * 100) : 0;
-  const full = day => day.n > 0 && day.c === day.n;
+  const full = practiceDayHeld;
   const perfect = dny.filter(full).length;
   // Today may still be in progress. A missing or unfinished past day breaks the run.
   const currentRun = matches => {

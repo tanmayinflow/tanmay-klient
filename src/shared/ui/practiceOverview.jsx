@@ -2,7 +2,7 @@ import React, { useRef, useState } from "react";
 import { overviewPeriod, overviewRows, overviewWeek } from "../product/practiceOverview.js";
 import { compassFocus } from "../product/areaReviews.js";
 import { openPracticeJournal, practiceJournalLink } from "../product/practiceLinks.js";
-import { shiftISO } from "../product/practice.js";
+import { shiftISO, practiceDayHeld, tmHabitStats } from "../product/practice.js";
 import { PracticeInsights } from "./practiceInsights.jsx";
 import { PracticeTrends } from "./practiceTrends.jsx";
 
@@ -59,32 +59,63 @@ function WeekGrid({period,today,stats,t,L,number,pick,formatDay,shortDays}) {
   </>;
 }
 
-function HabitBreakdown({stats,shortDays,period,pick,t,L,formatDay}) {
-  const cols={display:"grid",alignItems:"center",gridTemplateColumns:"minmax(0,1fr) repeat(7,clamp(24px,6.6%,38px))",fontSize:12};
+function HabitBreakdown({stats,shortDays,period,pick,t,L,formatDay,HabitGlyph,hexA}) {
   const dayMarks=stats.visible.map(r=>new Map(r.habits.map(item=>[item.slot,item.value])));
-  return <details>
-    <summary style={{...reset,display:"list-item",padding:"12px 0",fontFamily:font,fontSize:18}}>{L("Návyky po dnech","Habits by day")}</summary>
-    <div style={{...cols,color:t.textSec}}><span>{L("Provedeno / odloženo","Done / deferred")}</span>{shortDays.map(d=><span key={d} style={{textAlign:"center",fontSize:11}}>{d}</span>)}</div>
-    {stats.habits.map(h=><div key={h.slot} style={{...cols,padding:"8px 0",borderTop:"1px solid "+t.borderSoft}}>
-      <div style={{paddingRight:4}}>
-        <div style={{fontSize:13}}>{h.name || L("Dřívější návyk","Former habit")+" "+(h.slot+1)}</div>
-        <div style={{color:t.textSec}}>{h.done} / {h.deferred} · {L("série","streak")} {h.streak}</div>
-      </div>
-      {shortDays.map((d,i)=>{
-        const v=dayMarks[i]?.get(h.slot);
-        if(v==null) return <span key={d}/>;
-        const date=shiftISO(period.start,i);
-        const title=v===1?L("provedeno","done"):v===2?L("vědomě odloženo","deliberately deferred"):L("bez záznamu","no entry");
-        return <button key={d} type="button" aria-label={h.name+" · "+formatDay(date)+" · "+title}
-          style={{...reset,color:v===1?t.success || t.text:v===2?t.accentInk || t.accent:t.textMuted,fontSize:v===1?12:16}}
-          onClick={()=>pick(date,true)}>{v===1?"●":v===2?"–":"·"}</button>;
-      })}
-    </div>)}
-    <p style={{fontSize:12,color:t.textSec,margin:"4px 0 14px"}}>
-      {L("● Provedeno · čárka znamená vědomé odložení. Obojí se počítá do série. Tečka značí chybějící zápis, prázdné místo den mimo plán.",
-      "● Done. A dash means deliberately deferred. Both count towards your streak. A dot means no record, a blank means not scheduled.")}
+  const ink=t.accentInk || t.accent;
+  const green=t.success || t.sage || ink;
+  const shade=(color,opacity)=>hexA ? hexA(color,opacity) : t.borderSoft;
+  const square=value=><span aria-hidden="true" className="tm-cellpop" style={{
+    display:"inline-flex",alignItems:"center",justifyContent:"center",width:17,height:17,borderRadius:4,flexShrink:0,
+    background:value===1 ? green : value===2 ? shade(green,.24) : shade(t.text,.065),
+  }}>{value===2 && <span style={{width:9,height:2,borderRadius:1,background:t.text}}/>}</span>;
+  return <section data-habits-by-day="" style={{containerType:"inline-size",padding:"12px 0"}}>
+    <style>{`
+      [data-habits-by-day] .tm-habit-week {display:grid;align-items:center;grid-template-columns:minmax(0,1fr) repeat(7,clamp(24px,7cqi,36px)) 40px;font-size:12px}
+      @container (max-width:310px) {
+        [data-habits-by-day] .tm-habit-week {grid-template-columns:repeat(7,minmax(0,1fr)) 40px}
+        [data-habits-by-day] .tm-habit-name {grid-column:1/-1}
+      }
+    `}</style>
+    <div style={{fontFamily:font,fontSize:19,marginBottom:10}}>{L("Návyky po dnech","Habits by day")}</div>
+    <div className="tm-habit-week" style={{color:t.textSec}}>
+      <span className="tm-habit-name"/>
+      {shortDays.map(d=><span key={d} style={{textAlign:"center",fontSize:11}}>{d}</span>)}
+      <span style={{textAlign:"right",fontSize:11}}>{L("V kuse","Streak")}</span>
+    </div>
+    {stats.habits.map(h=>{
+      const name=h.name || L("Dřívější návyk","Former habit")+" "+(h.slot+1);
+      const totals=L("Provedeno ","Done ")+h.done+L(" · vědomě odloženo "," · deliberately deferred ")+h.deferred;
+      return <div key={h.slot} className="tm-habit-week" style={{padding:"5px 0",borderTop:"1px solid "+t.borderSoft}}>
+        <div className="tm-habit-name" style={{display:"flex",alignItems:"center",gap:6,paddingRight:4}}>
+          {HabitGlyph && <HabitGlyph slot={h.slot} icon={h.icon} iconId={h.iconId} size={16}/>}
+          <div style={{minWidth:0}}>
+            <div style={{fontSize:13}}>{name}</div>
+            <div style={{color:t.textSec,fontSize:12}} aria-label={totals} title={totals}>{h.done}×{h.deferred>0 && <span> · {h.deferred} {L("odloženo","deferred")}</span>}</div>
+          </div>
+        </div>
+        {shortDays.map((d,i)=>{
+          const v=dayMarks[i]?.get(h.slot);
+          if(v==null) return <span key={d}/>;
+          const date=shiftISO(period.start,i);
+          const title=v===1?L("provedeno","done"):v===2?L("vědomě odloženo","deliberately deferred"):L("bez záznamu","no entry");
+          return <button key={d} type="button" aria-label={name+" · "+formatDay(date)+" · "+title}
+            aria-pressed={period.day===date} data-habit-mark={v} title={formatDay(date)+" · "+title}
+            style={{...reset,display:"grid",placeItems:"center",width:"100%",borderRadius:5,background:period.day===date ? shade(t.text,.04) : "transparent"}}
+            onClick={()=>pick(date,true)}>{square(v)}</button>;
+        })}
+        <span style={{fontSize:13,textAlign:"right",color:ink}}>{h.streak}</span>
+      </div>;
+    })}
+    <div style={{...flex,color:t.textSec,fontSize:12,marginTop:8}}>
+      {[1,2,0].map((v,i)=><span key={v} style={{display:"inline-flex",alignItems:"center",gap:5}}>
+        {square(v)}{[L("Provedeno","Done"),L("Vědomě odloženo","Deferred"),L("Bez záznamu","No entry")][i]}
+      </span>)}
+    </div>
+    <p style={{fontSize:12,color:t.textSec,margin:"8px 0 0"}}>
+      {L("Den držíš, když každý návyk splníš nebo vědomě odložíš. Prázdné místo znamená den mimo plán.",
+      "A day counts when every habit is done or deliberately deferred. A blank means the habit was not scheduled.")}
     </p>
-  </details>;
+  </section>;
 }
 
 function ReviewArchive({rows,questions,L,t,formatDay,pick}) {
@@ -124,7 +155,8 @@ function ReviewArchive({rows,questions,L,t,formatDay,pick}) {
 
 // Inspection is local to the sheet. No record is created until the person
 // actually edits a day in Practice or writes in their journal.
-export function PracticeOverviewContent({st,t,L,stats,questions,seals,plain,wbOf,wbDates,go,onDay}) {
+export function PracticeOverviewContent(props) {
+  const {st,t,L,HabitGlyph,hexA,stats,questions,seals,plain,wbOf,wbDates,go,onDay}=props;
   const {end:today,dny}=stats;
   const [selected,setSelected]=useState(null);
   const marker=useRef(null);
@@ -165,7 +197,13 @@ export function PracticeOverviewContent({st,t,L,stats,questions,seals,plain,wbOf
   const wb=current?.wb;
   const marked=seals.filter(s=>wb?.[s.k]===true);
   const deferred=current?.habits.filter(h=>h.value===2) || [];
-  const count=week.perfectStreak;
+  // The live count belongs to today, even when inspecting another week.
+  const count=stats.perfectStreak ?? tmHabitStats(dny,[],today).perfectStreak;
+  const now=st.getDay(today);
+  const held=practiceDayHeld(now);
+  const yesterday=shiftISO(today,-1);
+  const previous=(!since || yesterday>=since) ? st.getDay(yesterday) : null;
+  const gap=previous?.n>0 && !practiceDayHeld(previous) && (dny.length>0 || previous.c>0);
   const runText=L(count===1?"den":count>=2&&count<=4?"dny":"dní",count===1?"day":"days");
   const theme=String(wb?.theme || "").trim();
   const answers=current?.answers || [];
@@ -181,6 +219,22 @@ export function PracticeOverviewContent({st,t,L,stats,questions,seals,plain,wbOf
   const primary=answers.find(a=>a.key==="odnest") || answers[0];
   return <section data-practice-overview="" style={{minWidth:0,maxWidth:560,margin:"0 auto",fontFamily:body,color:t.text,fontSize:14,fontVariantNumeric:"tabular-nums",overflowWrap:"anywhere"}}>
     <div ref={marker} tabIndex={-1} style={{scrollMarginTop:56}}>
+      <div data-current-hold="" style={{padding:"5px 0 12px",borderBottom:"1px solid "+t.borderSoft}}>
+        <div style={{...flex,justifyContent:"space-between"}}>
+          <span style={{...large,fontSize:26}}>{count} {runText} {L("v kuse","in a row")}</span>
+          <button type="button" onClick={()=>pick(today)} style={{...link,fontSize:15}}>
+            {L("Dnes","Today")}{now.n>0 && " · "+now.c+"/"+now.n} ›
+          </button>
+        </div>
+        {count>0 ? <div style={muted}>
+          {held ? L("Den držen.","The day held.") : L("Do včerejška. Dnešek máš ještě otevřený.","Through yesterday. Today is still open.")}
+          {count>1 && <span> · {brief(shiftISO(today,(held?1:0)-count))} – {brief(held?today:yesterday)}</span>}
+        </div> : gap ?
+          <button type="button" style={{...link,...muted}} onClick={()=>pick(yesterday)}>
+            {L("Včera","Yesterday")} ({brief(yesterday)}) · {previous.c ? previous.c+"/"+previous.n+" "+L("splněno","kept") : L("bez záznamu návyků","no habits recorded")} ›
+          </button> :
+          <div style={muted}>{L("Den držíš, když každý návyk splníš nebo vědomě odložíš.","A day counts when every habit is done or deliberately deferred.")}</div>}
+      </div>
       <div style={{display:"grid",alignItems:"center",gridTemplateColumns:"44px minmax(0,1fr) 44px",textAlign:"center"}}>
         <button type="button" aria-label={L("Předchozí týden","Previous week")} disabled={!hasPrevious}
           onClick={()=>move(-1)} style={{...reset,color:ink,fontSize:24,opacity:hasPrevious?1:.3}}>‹</button>
@@ -190,19 +244,21 @@ export function PracticeOverviewContent({st,t,L,stats,questions,seals,plain,wbOf
       </div>
       {day!==today && <div style={{textAlign:"center"}}><button type="button" style={link} onClick={()=>pick(today)}>{L("Zpět na dnešek","Back to today")}</button></div>}
       <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",margin:"8px 0",gap:10}}>
-        <div><div style={large}>{count} {runText}</div><div style={muted}>{L("Série perfektních dnů","Perfect day streak")}</div></div>
-        <div style={{borderLeft:"1px solid "+t.borderSoft,paddingLeft:14}}>
+        <div><div style={large}>{week.perfect}/{week.possible}</div><div style={muted}>{L("Udržené dny","Days held")}</div></div>
+        <div>
           <div style={large}>{week.days?week.avg+" %":"—"}</div><div style={muted}>{L("Splněno v zapsaných dnech","Kept on recorded days")}</div>
         </div>
       </div>
       <div style={{...muted,...flex,marginBottom:14}}>
         <span>{L("Dny se záznamem návyků","Habit days")} {week.days}/{week.possible}</span>
-        <span>{L("Perfektní dny","Perfect days")} {week.perfect}/{week.possible}</span>
       </div>
       <div style={{...dividing,paddingTop:12}}><WeekGrid {...{period,today,stats:week,t,L,number,pick,formatDay,shortDays}}/></div>
     </div>
-    <section aria-live="polite" data-overview-selected={day} style={{borderLeft:"2px solid "+ink,paddingLeft:12,margin:"14px 0 6px"}}>
-      <div style={{...label,color:ink}}>{formatDay(day)}</div>
+    <section aria-live="polite" data-overview-selected={day} style={{margin:"14px 0 6px"}}>
+      <div style={{...flex,justifyContent:"space-between"}}>
+        <span style={{...label,color:ink}}>{formatDay(day)}</span>
+        {day!==today && practiceDayHeld(current?.day) && <span style={{fontFamily:font,fontStyle:"italic",fontSize:17,color:ink}}>{L("Den držen.","The day held.")}</span>}
+      </div>
       {theme && <div style={{fontFamily:font,fontSize:21,margin:"4px 0",whiteSpace:"pre-wrap"}}>{theme}</div>}
       {current?.recorded && <div style={{margin:"6px 0",fontSize:14,lineHeight:1.55}}>
         {current.day.c}/{current.day.n} · {L("provedeno","done")} {current.day.c-deferred.length} · {L("vědomě odloženo","deferred")} {deferred.length}
@@ -226,7 +282,7 @@ export function PracticeOverviewContent({st,t,L,stats,questions,seals,plain,wbOf
       onClick={()=>{st.setOpenTarget({kind:"area",id:focus.area,week:start});go("kompas");}}>
       {L("Kompas","Compass")} · {focus.area} ›{focus.step && <span style={{...muted,display:"block",whiteSpace:"pre-wrap"}}>{focus.step}</span>}
     </button>}
-    {week.habits.length>0 && <div style={dividing}><HabitBreakdown {...{stats:week,shortDays,period,pick,t,L,formatDay}}/></div>}
+    {week.habits.length>0 && <div style={dividing}><HabitBreakdown {...{HabitGlyph,hexA,stats:week,shortDays,period,pick,t,L,formatDay}}/></div>}
     <div style={{...dividing,padding:"14px 0 8px"}}>
       <div style={{...muted,marginBottom:8}}>{L("Období končí","Period ending")} {brief(end)}</div>
       <PracticeInsights rows={rows.slice(-31)} end={end} onPick={date=>pick(date,true)} t={t} L={L}/>

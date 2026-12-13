@@ -27,7 +27,7 @@ import React, { useState } from "react";
 import { PracticeCalendarExport } from "./practiceCalendar.jsx";
 import { wellbeingPalette } from "./wellbeingPalette.js";
 import { TmIcon, tmIconId, createIconUI } from "./icons.jsx";
-import { restorePracticeHabitDefaults, keepRestoredHabitTranslations, practiceWindow } from "../product/practice.js";
+import { restorePracticeHabitDefaults, keepRestoredHabitTranslations, practiceWindow, practiceDayHeld } from "../product/practice.js";
 import { bodyChartRuns, practiceReviewSummary } from "../product/practiceReview.js";
 
 export function createPracticeUI(deps) {
@@ -357,7 +357,7 @@ export function createPracticeUI(deps) {
         {empty && date === todayISO() && (
           <button className="tm-dash" onClick={() => { const id = uid(); st.addEntry("journal", { id, date, title: "", tag: "Den", text: "" }); setSel(id); }} style={{ background: "transparent", border: `1px solid transparent`, borderRadius: 8, padding: "10px 14px", cursor: "pointer", color: t.inkSand, fontFamily: "var(--tm-font-body)", fontSize: 13, width: "100%", textAlign: "left" }}><FamilyIcon id="add" size={16} label={L("Přidat","Add")} style={{ display: "inline-block", verticalAlign: "middle" }} />{L("Zápis dne…", "Today's entry…")}</button>
         )}
-        {empty && date !== todayISO() && <div style={{ fontFamily: "var(--tm-font-body)", fontStyle: "italic", fontSize: 13, color: t.textMuted }}>{L("K tomuto dni není zápisek. Nechat to tak je taky odpověď.", "No entry for this day. Leaving it be is also an answer.")}</div>}
+        {empty && date !== todayISO() && <div style={{ fontFamily: "var(--tm-font-body)", fontStyle: "italic", fontSize: 13, color: t.textMuted }}>{L("K tomuto dni není zápisek.", "No entry for this day.")}</div>}
         {mine.map((e) => row(
           e.id, e.title || L("Zápis dne", "Day entry"),
           e.tag && <Tag label={e.tag} color={TC[e.tag] || "default"} />,
@@ -1199,7 +1199,7 @@ export function createPracticeUI(deps) {
         )}
 
         {/* PEČEŤ · při plném dni jediný tichý řádek — vrchol a konec, žádné konfety */}
-        {DEN > 0 && day.c >= DEN && !st.editMode && (
+        {practiceDayHeld(day) && !st.editMode && (
           <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 9, margin: "16px 0 0", animation: "tmsettle .6s ease-out" }}>
             <Bindu size={6} />
             <span style={{ fontFamily: "var(--tm-font-display)", fontStyle: "italic", fontSize: 17, color: t.inkSand || t.sand }}>{L("Den držen.", "The day held.")}</span>
@@ -1246,7 +1246,7 @@ export function createPracticeUI(deps) {
     const { t } = useT();
     const st = useStore();
     const stats = usePraxeStats();
-    return <PracticeOverviewContent st={st} t={t} L={L} stats={stats}
+    return <PracticeOverviewContent HabitGlyph={HabitGlyph} hexA={hexA} st={st} t={t} L={L} stats={stats}
       questions={[...PLAN_QS,...PLAN_QS_HLOUBKA,...PLAN_QS_STARE]}
       seals={WB_ZNAMENI} plain={tmPlain} wbOf={tmWbOf} wbDates={tmWbDates} go={go}
       onDay={(date,phase)=>{st.setSelDate(date); onDay?.(phase);}}/>;
