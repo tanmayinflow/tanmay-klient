@@ -1,3 +1,5 @@
+import { tmMotionMode, tmScrollBehavior, centerDock } from "./shared/product/motion.js";
+import { motionCss } from "./shared/ui/motionCss.js";
 import { startClientAiBridge } from "./ai/bridge.js";
 import { AiConnectionsSettings } from "./shared/ui/AiConnectionsSettings.jsx";
 import { AppNotices } from "./shared/ui/AppNotices.jsx";
@@ -139,6 +141,7 @@ import { renameCompassFocus } from "./shared/product/areaReviews.js";
 import { createCompassUI } from "./shared/ui/compass.jsx";
 import { createListUI } from "./shared/ui/lists.jsx";
 import { createSourcesUI } from "./shared/ui/sources.jsx";
+import { createListPreviewCache } from "./shared/product/listPreviews.js";
 import { createDocumentReader } from "./shared/ui/documentReader.jsx";
 import { documentKind } from "./shared/product/documentContent.js";
 import { tmSazec } from "./typesetter.js";
@@ -1105,38 +1108,6 @@ function TmIcChev({ size = 13 }) { return <FamilyIcon id="forward" size={size} /
 
 function TrendIcon({ size = 15 }) { return <FamilyIcon id="trend" size={size} />; }
 
-// hold ~0.4s on touch, then drag over rows carrying `attr` to reorder
-function useHoldReorder(ref, id, attr, onOverRef, disabledRef) {
-  const [dragging, setDragging] = useState(false);
-  React.useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    let timer = null, sx = 0, sy = 0, active = false;
-    const onStart = (e) => {
-      if (disabledRef && disabledRef.current) return;
-      if (e.target && e.target.closest && e.target.closest("textarea, input, button, a, select")) return;
-      const p = e.touches[0]; sx = p.clientX; sy = p.clientY;
-      timer = setTimeout(() => { active = true; setDragging(true); try { navigator.vibrate && navigator.vibrate(12); } catch {} }, 400);
-    };
-    const onMove = (e) => {
-      const p = e.touches[0];
-      if (!active) { if (Math.abs(p.clientX - sx) > 12 || Math.abs(p.clientY - sy) > 12) clearTimeout(timer); return; }
-      e.preventDefault();
-      const hit = document.elementFromPoint(p.clientX, p.clientY);
-      const row = hit && hit.closest && hit.closest(`[${attr}]`);
-      const overId = row && row.getAttribute(attr);
-      if (overId && overId !== id && onOverRef.current) onOverRef.current(overId);
-    };
-    const onEnd = () => { clearTimeout(timer); if (active) { active = false; setDragging(false); } };
-    el.addEventListener("touchstart", onStart, { passive: true });
-    el.addEventListener("touchmove", onMove, { passive: false });
-    el.addEventListener("touchend", onEnd);
-    el.addEventListener("touchcancel", onEnd);
-    return () => { el.removeEventListener("touchstart", onStart); el.removeEventListener("touchmove", onMove); el.removeEventListener("touchend", onEnd); el.removeEventListener("touchcancel", onEnd); };
-  }, [id]);
-  return dragging;
-}
-
 async function tmSdilejPrilohu(a) {
   let f;
   try {
@@ -1994,7 +1965,7 @@ function useStranky(ref, on, opts) {
     const jdi = (cil, hladce) => {
       const w = krok();
       const k = Math.min(pocet() - 1, Math.max(0, cil));
-      try { el.scrollTo({ left: k * w, behavior: hladce === false ? "auto" : "smooth" }); }
+      try { el.scrollTo({ left: k * w, behavior: tmScrollBehavior(hladce !== false) }); }
       catch { el.scrollLeft = k * w; }
     };
     jdiRef.current = jdi;
@@ -2010,7 +1981,7 @@ function useStranky(ref, on, opts) {
       if (tah || hasTextSelection()) return;
       const w = krok();
       const cil = Math.round(el.scrollLeft / w) * w;
-      if (Math.abs(cil - el.scrollLeft) > 1) { try { el.scrollTo({ left: cil, behavior: "smooth" }); } catch { el.scrollLeft = cil; } }
+      if (Math.abs(cil - el.scrollLeft) > 1) { try { el.scrollTo({ left: cil, behavior: tmScrollBehavior() }); } catch { el.scrollLeft = cil; } }
     };
     const priRolovani = () => { prepocti(); window.clearTimeout(doskok); doskok = window.setTimeout(dorovnej, 170); };
     el.addEventListener("scroll", priRolovani, { passive: true });
@@ -2840,8 +2811,8 @@ function PsaciLista({ exec, onImage, imageInputId, attachmentInputId, onZen, zen
           if (r.bottom <= strop) return;
           // roluje nejbližší rolující předek: klidné psaní, list s poznámkou, jinak stránka
           const box = (uzel && tmRolujiciPredek(uzel)) || document.querySelector(".tm-zen");
-          if (box) box.scrollBy({ top: r.bottom - strop + 16, behavior: "smooth" });
-          else window.scrollBy({ top: r.bottom - strop + 16, behavior: "smooth" });
+          if (box) box.scrollBy({ top: r.bottom - strop + 16, behavior: tmScrollBehavior() });
+          else window.scrollBy({ top: r.bottom - strop + 16, behavior: tmScrollBehavior() });
         } catch {}
       }, 120);
     };
@@ -3357,7 +3328,7 @@ function NoteOutline({ bodyRef }) {
     const el = bodyRef && bodyRef.current;
     if (!el) return;
     const h = el.querySelectorAll(".tm-rich > h1, .tm-rich > h2, .tm-rich > h3")[i];
-    if (h && h.scrollIntoView) h.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (h && h.scrollIntoView) h.scrollIntoView({ behavior: tmScrollBehavior(), block: "start" });
     setOpen(false);
   };
   return (
@@ -4190,7 +4161,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
     }
     const x = r.left - box.getBoundingClientRect().left + box.scrollLeft;
     const cil = Math.max(0, Math.floor(x / w)) * w;
-    if (Math.abs(cil - box.scrollLeft) > 2) { try { box.scrollTo({ left: cil, behavior: "smooth" }); } catch { box.scrollLeft = cil; } }
+    if (Math.abs(cil - box.scrollLeft) > 2) { try { box.scrollTo({ left: cil, behavior: tmScrollBehavior() }); } catch { box.scrollLeft = cil; } }
   }, []);
   React.useEffect(() => {
     if (!strankyOn) return;
@@ -5342,7 +5313,8 @@ function NotebookCard({ entry, tags, selecting, selected, onToggleSel, onDragSel
   const selTags = entryTags(entry);
   const toggleTag = (name) => { const cur = entryTags(entry); const next = cur.includes(name) ? cur.filter((x) => x !== name) : [...cur, name]; st.updateEntry(kind, entry.id, { tags: next, tag: next[0] || "" }); };
   const isTouchDragging = isTouchDraggingLocal;
-  const preview = tmPlain(entry.text).split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 2).join(" · ");
+  const showPreview = !effOpen || selecting;
+  const preview = React.useMemo(() => showPreview ? tmPlain(entry.text).split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 2).join(" · ") : "", [entry.text, showPreview]);
   return (
     <div
       ref={rootRef}
@@ -5751,18 +5723,17 @@ function PageNotebook({ koren, korenNazev }) {
   // poznámka v jiném zobrazení · tvář v galerii je první obrázek v textu,
   // jinak iniciála názvu — poznámka bez obrázku má pořád svůj obličej
   const colorOfTag = (n) => ((vseTagy.find((x) => x[0] === n)) || [])[1] || "default";
-  const nItem = (e) => {
-    const img = tmFirstImg(e.text);
-    const plain = tmPlain(e.text).split("\n").map((x) => x.trim()).filter(Boolean).join(" ");
+  const [nPreviews] = useState(() => createListPreviewCache(tmPlain, tmFirstImg));
+  const nItem = (e, plain, img) => {
     return {
       id: e.id,
       title: e.title || L("Bez názvu", "Untitled"),
       date: e.date || "",
       preview: plain,
       star: !!e.star,
-      meta: entryTags(e).slice(0, 2).map((n) => <Tag key={n} label={n} color={colorOfTag(n)} />),
-      metaGal: entryTags(e).slice(0, 1).map((n) => <Tag key={n} label={n} color={colorOfTag(n)} />),
-      face: { img: img ? r2Url(img) : null, text: plain.slice(0, 260) || null, ini: (e.title || "·").trim().charAt(0).toUpperCase() },
+      meta: vw === "cards" && entryTags(e).slice(0, 2).map((n) => <Tag key={n} label={n} color={colorOfTag(n)} />),
+      metaGal: vw === "gal" && entryTags(e).slice(0, 1).map((n) => <Tag key={n} label={n} color={colorOfTag(n)} />),
+      face: vw === "gal" && { img: img ? r2Url(img) : null, text: plain || null, ini: (e.title || "·").trim().charAt(0).toUpperCase() },
     };
   };
 
@@ -5930,7 +5901,7 @@ function PageNotebook({ koren, korenNazev }) {
             <NotebookCard key={e.id} entry={e} tags={tags} selecting={selecting} selected={sel.includes(e.id)} onToggleSel={toggleSel} onDragSel={dragSel} noDrag={sortBy !== "manual"} onExpand={otevri} holdManaged current={full === e.id} />
           ))}
           {vw !== "rows" && shown.length > 0 && (
-            <RoomView view={vw} items={shown.map(nItem)} selecting={selecting} selIds={sel} onToggleSel={toggleSel} onOpen={otevri} current={full} />
+            <RoomView view={vw} items={nPreviews(shown, vw, nItem)} selecting={selecting} selIds={sel} onToggleSel={toggleSel} onOpen={otevri} current={full} />
           )}
           {shown.length === 0 && <Prazdno kind={all.length ? "nic" : "prvni"} plain={all.length > 0} compact={all.length > 0} mark={!all.length && <EmptyRoomArt room="zapisnik" color={t.sand} />} fakt={all.length ? L("V téhle kategorii zatím nic není.", "Nothing in this category yet.") : L("Prázdný zápisník.", "An empty notebook.")} pozvani={!all.length && L("Místo pro tvé vlastní poznámky.", "A place for your own notes.")} />}
         </div>
@@ -6090,18 +6061,17 @@ function PageJournal() {
   const jCounts = { "Vše": all.length };
   tags.forEach(([n]) => { jCounts[n] = all.filter((e) => entryTags(e).includes(n)).length; });
   const colorOfJTag = (n) => ((tags.find((x) => x[0] === n)) || [])[1] || "default";
-  const jItem = (e) => {
-    const img = tmFirstImg(e.text);
-    const plain = tmPlain(e.text).split("\n").map((x) => x.trim()).filter(Boolean).join(" ");
+  const [jPreviews] = useState(() => createListPreviewCache(tmPlain, tmFirstImg));
+  const jItem = (e, plain, img) => {
     return {
       id: e.id,
       title: e.title || (e.date ? fmtCZ(e.date) : L("Bez data", "No date")),
       date: e.title && e.date ? fmtCZ(e.date) : "",
       preview: plain,
       star: !!e.star,
-      meta: entryTags(e).slice(0, 2).map((n) => <Tag key={n} label={n} color={colorOfJTag(n)} />),
-      metaGal: entryTags(e).slice(0, 1).map((n) => <Tag key={n} label={n} color={colorOfJTag(n)} />),
-      face: { img: img ? r2Url(img) : null, text: plain.slice(0, 260) || null, ini: (e.date || "·").slice(0, 4) },
+      meta: vw === "cards" && entryTags(e).slice(0, 2).map((n) => <Tag key={n} label={n} color={colorOfJTag(n)} />),
+      metaGal: vw === "gal" && entryTags(e).slice(0, 1).map((n) => <Tag key={n} label={n} color={colorOfJTag(n)} />),
+      face: vw === "gal" && { img: img ? r2Url(img) : null, text: plain || null, ini: (e.date || "·").slice(0, 4) },
     };
   };
   const jListRef = React.useRef(null);
@@ -6292,7 +6262,7 @@ function PageJournal() {
 
       <div ref={jListRef} className="tm-wave tm-scroll tm-dnolist" style={{ marginTop: 12, maxHeight: "min(680px, calc(64 * var(--tm-vh)))", overflowY: "auto", border: `1px solid ${jHolding ? t.accent : t.borderSoft}`, borderRadius: 12, padding: "4px 12px 12px", transition: "border-color .15s ease" }}>
         {vw !== "rows" && visible.length > 0 && (
-          <RoomView view={vw} items={visible.map(jItem)} selecting={selecting} selIds={sel} onToggleSel={toggleSel} onOpen={otevri} />
+          <RoomView view={vw} items={jPreviews(visible, vw, jItem)} selecting={selecting} selIds={sel} onToggleSel={toggleSel} onOpen={otevri} />
         )}
         {vw === "rows" && (() => {
           let lastYM = null;
@@ -8660,7 +8630,7 @@ function TExCard({ ex, onOpen, onDelete, selecting, selected, onToggleSel, drag,
       onDragLeave={() => setOver(false)}
       onDrop={drag ? (e) => { e.preventDefault(); setOver(false); const p = (e.dataTransfer.getData("text/plain") || "").split(":"); if (p[0] === "tex" && p[1] !== ex.id) st.reorderEntry("tEx", p[1], ex.id); } : undefined}
       style={{ position: "relative", display: "flex", borderRadius: 10, outline: over ? `2px solid ${t.accent}` : "none" }}>
-    <button data-tm-surface={view === "list" ? undefined : "card"} data-tm-surface-active={selecting || selected || over ? "true" : undefined} onClick={selecting ? onToggleSel : onOpen} style={{ width: "100%", height: "100%", textAlign: "left", cursor: "pointer", background: selecting && selected ? t.activeNav : t.card, border: `1px solid ${selecting && selected ? t.accent : t.border}`, borderRadius: 10, padding: 0, overflow: "hidden", transition: "all .18s ease", boxShadow: t.shadow, display: "flex", flexDirection: view === "list" ? "row" : "column", alignItems: view === "list" ? "center" : "stretch", ...(view === "list" ? { padding: "10px 0", paddingRight: selecting || showDelete ? 44 : 0, gap: 14, border: "none", borderRadius: 0, boxShadow: "none", background: "transparent" } : {}) }}>
+    <button data-pickmain="" data-tm-surface={view === "list" ? undefined : "card"} data-tm-surface-active={selecting || selected || over ? "true" : undefined} onClick={selecting ? onToggleSel : onOpen} style={{ width: "100%", height: "100%", textAlign: "left", cursor: "pointer", background: selecting && selected ? t.activeNav : t.card, border: `1px solid ${selecting && selected ? t.accent : t.border}`, borderRadius: 10, padding: 0, overflow: "hidden", transition: "all .18s ease", boxShadow: t.shadow, display: "flex", flexDirection: view === "list" ? "row" : "column", alignItems: view === "list" ? "center" : "stretch", ...(view === "list" ? { padding: "10px 0", paddingRight: selecting || showDelete ? 44 : 0, gap: 14, border: "none", borderRadius: 0, boxShadow: "none", background: "transparent" } : {}) }}>
       {view === "list" ? <ExerciseLibraryRowContent t={t} title={tExName(ex)} focus={resolveMuscleMap(ex, tMetaOf(ex)).primary.map(k => L((T_MUS[k] || {}).cz, (T_MUS[k] || {}).en)).filter(Boolean).join(" · ") || <ExerciseTaxonomySummary taxonomyOf={exerciseTaxonomy} t={t} exercise={ex} meta={tMetaOf(ex)} compact />} illustration={<TExArt ex={ex} fluid stroke={t.mode === "dark" ? t.text : t.heading} />} /> : <>
       {/* DESKA PŘES CELOU KARTU · ilustrace sahá k okrajům rámečku cviku,
           na telefonu i na počítači. Lněné pole plátu je čtvercové a vyplní
@@ -9046,8 +9016,8 @@ const tmBuzz = (pattern, on) => { if (!on || !TM_HAPTICS) return; try { if (navi
 // vůbec — proto vypadala o generaci starší. Teď je to týž soubor.
 const {
   TM_VIEWS, tmViewOk, tmViewLabel, tmNextView, TM_VW_IC, TmIcFiltr,
-  ViewCycle, VwMark, RoomView, HdrIcon, HdrSearch, HdrLbl, FiltrPill, UndoBar, useHoldSelect,
-} = createListUI({ useT, L, hexA, TmIcLupa });
+  ViewCycle, VwMark, RoomView, HdrIcon, HdrSearch, HdrLbl, FiltrPill, UndoBar, useHoldSelect, useHoldReorder,
+} = createListUI({ useT, L, hexA, TmIcLupa, onGesture: (value) => { TM_GESTURE = value; }, isHaptics: () => TM_HAPTICS });
 
 // ---- ATOMY · sdílená drobnost -------------------------------------------
 // Táž pětice jako v osobní aplikaci. Dřív se v každém domě kreslila zvlášť
@@ -9182,6 +9152,7 @@ function useFullscreen(ref) {
 // Everything above is pure. This is the only part that knows time is passing.
 function useTmEngine(compiled, cfg, onFinish) {
   const [, force] = useState(0);
+  const wake = React.useRef(null);
   const [status, setStatus] = useState("idle");   // idle · running · paused · done
   const [rounds, setRounds] = useState(0);        // AMRAP, counted by hand
   const roundsRef = React.useRef(0);             // ...and read from the tick, which never re-subscribes
@@ -9244,40 +9215,45 @@ function useTmEngine(compiled, cfg, onFinish) {
     }
   };
 
-  const tick = () => {
-    if (statusRef.current !== "running") return;
-    const el = elapsed();
-    const next = tmAdvance(compiled, cur.current, el);
-    cur.current = { idx: next.idx, segStart: next.segStart, lastEl: next.lastEl };
-    if (next.cues.length) play(next.cues, el);
-    if (next.finished) {
-      setStatus("done"); statusRef.current = "done";
-      const c = clock.current;
-      c.pausedAt = Date.now();
-      if (finRef.current) finRef.current({ elapsed: el, rounds: roundsRef.current });
-    }
-    force((x) => x + 1);
-  };
-
-  // rAF keeps the ring silky while you are looking at it; the interval is the
-  // heartbeat that survives a background tab. Both call the same idempotent tick.
+  // Sleep until the next display change, cue or end of this segment.
+  // Read the clock again after each wakeup instead of accumulating timer drift.
   React.useEffect(() => {
     if (status !== "running") return;
-    let raf = 0, alive = true;
-    const loop = () => {
-      if (!alive) return;
-      // A step that waits for a human shows nothing that moves. Painting it at 60 fps
-      // spends a phone's battery on a still image. The 500 ms heartbeat below is plenty.
-      const s = compiled.segs[cur.current.idx];
-      const still = s && s.dur == null && s.k === "set";
-      if (!still) tick();
-      raf = requestAnimationFrame(loop);
+    let timer;
+    const schedule = () => {
+      clearTimeout(timer);
+      if (statusRef.current !== "running") return;
+      const cursor = cur.current;
+      const seg = compiled.segs[cursor.idx];
+      const nextSecond = Math.floor(cursor.lastEl - cursor.segStart) + 1;
+      const boundary = cursor.segStart + Math.min(nextSecond, seg?.dur ?? Infinity);
+      const cue = tmSegCues(seg, cursor.segStart, cursor.lastEl, boundary)[0];
+      const remaining = (cue?.at ?? boundary) - elapsed();
+      timer = setTimeout(tick, Math.max(1, Math.round(remaining * 1000)));
     };
-    raf = requestAnimationFrame(loop);
-    const iv = setInterval(tick, 500);
+    const tick = () => {
+      if (statusRef.current !== "running") return;
+      const el = elapsed();
+      const last = cur.current;
+      const next = tmAdvance(compiled, last, el);
+      cur.current = { idx: next.idx, segStart: next.segStart, lastEl: next.lastEl };
+      if (next.cues.length) play(next.cues, el);
+      if (next.finished) {
+        setStatus("done"); statusRef.current = "done";
+        clock.current.pausedAt = Date.now();
+        if (finRef.current) finRef.current({ elapsed: el, rounds: roundsRef.current });
+        return;
+      }
+      if (last.idx !== next.idx || Math.floor(last.lastEl - last.segStart) !== Math.floor(el - next.segStart)) {
+        force((x) => x + 1);
+      }
+      schedule();
+    };
+    wake.current = schedule;
+    tick();
     const onVis = () => { if (document.visibilityState === "visible") tick(); };
     document.addEventListener("visibilitychange", onVis);
-    return () => { alive = false; cancelAnimationFrame(raf); clearInterval(iv); document.removeEventListener("visibilitychange", onVis); };
+    return () => { wake.current = null; clearTimeout(timer); document.removeEventListener("visibilitychange", onVis); };
   }, [status, compiled]);
 
   const startAt = (el) => {
@@ -9286,6 +9262,8 @@ function useTmEngine(compiled, cfg, onFinish) {
     cur.current = { idx: 0, segStart: 0, lastEl: el || 0 };
     setRounds(0); roundsRef.current = 0;
     setStatus("running"); statusRef.current = "running";
+    wake.current?.();
+    force((x) => x + 1);
     const first = compiled.segs[0];
     if (first) play([{ at: 0, c: "seg", idx: 0, kind: first.kind, k: first.k }], 0);
   };
@@ -9340,6 +9318,7 @@ function useTmEngine(compiled, cfg, onFinish) {
     // move time itself, so that elapsed === base right now
     c.shift += base - el;
     cur.current = { idx: target, segStart: base, lastEl: base };
+    wake.current?.();
     const seg = compiled.segs[target];
     if (seg && statusRef.current === "running") play([{ at: base, c: "seg", idx: target, kind: seg.kind, k: seg.k }], base);
     force((x) => x + 1);
@@ -9351,13 +9330,14 @@ function useTmEngine(compiled, cfg, onFinish) {
   const el = elapsed();
   const idx = cur.current.idx;
   const seg = compiled.segs[idx] || null;
-  const segEl = seg ? Math.max(0, el - cur.current.segStart) : 0;
+  const segEl = seg ? Math.max(0, Math.round((el - cur.current.segStart) * 1000) / 1000) : 0;
   const segLeft = seg && seg.dur != null ? Math.max(0, seg.dur - segEl) : null;
   const upcoming = compiled.segs[idx + 1] || null;
   const doneDur = compiled.segs.slice(0, idx).reduce((n, s) => n + (s.dur || 0), 0);
 
   return {
     status, elapsed: el, idx, seg, segEl, segLeft, upcoming, rounds, addRound,
+    readSegment: () => Math.max(0, elapsed() - cur.current.segStart),
     total: compiled.open ? null : compiled.planned,
     left: compiled.open ? null : Math.max(0, compiled.planned - el),
     progress: compiled.open ? (compiled.count > 1 ? idx / compiled.count : 0) : Math.min(1, el / (compiled.planned || 1)),
@@ -9376,16 +9356,36 @@ function useTmEngine(compiled, cfg, onFinish) {
 const TmIcon = ({ name, size = 18 }) => { return <FamilyIcon id={({plus:"add",expand:"fullscreen"})[name] || name} size={size} />; };
 
 // ---- the ring · one arc, no gradient, no glow -------------------------------
-// Segment progress on the outer arc; the whole run as a hairline inside it. The
-// arc is not animated by CSS — the engine renders 60×/s anyway, and a transition
-// on top of that would lag behind the number in the middle.
-function TmRing({ progress, tone, size, open, children }) {
+// Only the two continuous drawings need frames. The stopwatch spins in CSS
+// and the stage itself only refreshes on second boundaries or direct input.
+function useTmDrawing(active, paint) {
+  const shape = React.useRef(null);
+  const draw = React.useRef(paint);
+  React.useLayoutEffect(() => { draw.current = paint; });
+  React.useLayoutEffect(() => {
+    if (!active) return;
+    let frame;
+    const loop = () => {
+      if (!shape.current) return;
+      draw.current(shape.current);
+      frame = requestAnimationFrame(loop);
+    };
+    loop();
+    return () => cancelAnimationFrame(frame);
+  }, [active]);
+  return shape;
+}
+
+function TmRing({ progress, tone, size, open, duration, readSegment, moving, children }) {
   const { t } = useT();
   const c = TM_TONE(t, tone);
   const stroke = Math.max(4, Math.round(size * 0.022));
   const r = (size - stroke * 2) / 2 - 2;
   const circ = 2 * Math.PI * r;
   const p = Math.max(0, Math.min(1, progress || 0));
+  const arc = useTmDrawing(moving && !open && !!duration, node => {
+    node.setAttribute("stroke-dashoffset", String(circ * Math.max(0, 1 - readSegment() / duration)));
+  });
   return (
     <div style={{ position: "relative", width: size, height: size, flexShrink: 0 }}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ display: "block", transform: "rotate(-90deg)" }}>
@@ -9394,10 +9394,10 @@ function TmRing({ progress, tone, size, open, children }) {
           // an open segment has no end to draw · a slow breathing arc says "running"
           <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={c} strokeWidth={stroke} strokeLinecap="round"
             strokeDasharray={`${circ * 0.08} ${circ}`} opacity={0.9}
-            style={{ transformOrigin: "center", animation: "tmSpin 3.2s linear infinite" }} />
+            style={{ transformOrigin: "center", animation: moving ? "tmSpin 3.2s linear infinite" : "none" }} />
         ) : (
           <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={c} strokeWidth={stroke} strokeLinecap="round"
-            strokeDasharray={circ} strokeDashoffset={circ * (1 - p)} />
+            ref={arc} strokeDasharray={circ} strokeDashoffset={circ * (1 - p)} />
         )}
       </svg>
       <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2, padding: "0 8%" }}>
@@ -9410,20 +9410,20 @@ function TmRing({ progress, tone, size, open, children }) {
 // ---- box breathing · four counts in, four held, four out, four held ---------
 // Only appears on a breathing block. The circle is the instruction; the word is
 // the confirmation. Nothing else moves.
-function TmBreath({ el, size }) {
+function TmBreath({ el, size, moving, readSegment }) {
   const { t } = useT();
   const phase = Math.floor((el % 16) / 4);
-  const within = (el % 4) / 4;
-  // a breath is not linear — it swells and settles. Smoothstep is the closest
-  // honest curve that costs nothing.
-  const sm = (x) => x * x * (3 - 2 * x);
-  const scale = phase === 0 ? 0.55 + sm(within) * 0.45 : phase === 1 ? 1 : phase === 2 ? 1 - sm(within) * 0.45 : 0.55;
+  const bubble = useTmDrawing(moving, node => {
+    const seconds = readSegment() % 16;
+    const x = seconds < 4 ? seconds / 4 : seconds < 8 ? 1 : seconds < 12 ? (12 - seconds) / 4 : 0;
+    node.style.transform = "scale(" + (0.55 + x * x * (3 - 2 * x) * 0.45) + ")";
+  });
   const word = [L("nádech", "breathe in"), L("zadrž", "hold"), L("výdech", "breathe out"), L("zadrž", "hold")][phase];
   return (
     <div style={{ position: "relative", width: size, height: size, display: "flex", alignItems: "center", justifyContent: "center" }}>
       <div style={{ position: "absolute", width: size * 0.8, height: size * 0.8, borderRadius: "50%", border: `1px solid ${t.borderSoft}` }} />
-      <div style={{ position: "absolute", width: size * 0.8, height: size * 0.8, borderRadius: "50%", background: `radial-gradient(circle at 50% 42%, ${hexA(t.accent, 0.17)}, ${hexA(t.accent, 0.05)} 62%, transparent 78%)`, border: `1px solid ${t.sand}`, boxShadow: `0 0 ${Math.round(size * 0.12)}px ${hexA(t.accent, 0.16)}`, transform: `scale(${scale})`, transition: "transform 0.24s cubic-bezier(.23,.62,.22,.99)" }} />
-      <span style={{ position: "relative", fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.22em", fontSize: 13, color: t.sand }}>{word}</span>
+      <div style={{ position: "absolute", width: size * 0.8, height: size * 0.8, borderRadius: "50%", background: `radial-gradient(circle at 50% 42%, ${hexA(t.accent, 0.17)}, ${hexA(t.accent, 0.05)} 62%, transparent 78%)`, border: `1px solid ${t.sand}`, boxShadow: `0 0 ${Math.round(size * 0.12)}px ${hexA(t.accent, 0.16)}`, transform: moving ? undefined : "none" }} ref={bubble} />
+      <span style={{ position: "relative", fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.22em", fontSize: 13, color: t.sand }}>{word}{!moving && " · " + (4 - Math.floor(el % 4))}</span>
     </div>
   );
 }
@@ -9525,7 +9525,7 @@ function TmStage({ program, name, mode, onClose }) {
 
   // ---- gestures
   const touch = React.useRef(null);
-  const onTouchStart = (e) => { const p = e.touches[0]; touch.current = { x: p.clientX, y: p.clientY, t: Date.now() }; };
+  const onTouchStart = (e) => { const p = e.touches[0]; touch.current = e.touches.length === 1 ? { x: p.clientX, y: p.clientY, t: Date.now() } : null; };
   const onTouchEnd = (e) => {
     const s = touch.current; touch.current = null;
     if (!s || locked) return;
@@ -9538,6 +9538,7 @@ function TmStage({ program, name, mode, onClose }) {
   const holdRef = React.useRef(null);
   const startHold = () => {
     const t0 = Date.now();
+    if (holdRef.current != null) return;
     holdRef.current = setInterval(() => {
       const p = Math.min(1, (Date.now() - t0) / 1400);
       setHoldPct(p);
@@ -9554,7 +9555,15 @@ function TmStage({ program, name, mode, onClose }) {
   const isAmrap = !!seg && seg.k === "amrap";
   const isBreath = !!seg && !!seg.breath;
   const isRest = !!seg && seg.kind === "rest";
-  const shown = isOpen ? eng.segEl : (eng.segLeft != null ? eng.segLeft : eng.elapsed);
+  const shown = isOpen ? eng.segEl : (eng.segLeft != null ? Math.ceil(eng.segLeft) : eng.elapsed);
+  const [, refreshMotion] = useState(0);
+  React.useEffect(() => {
+    const media = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    const update = () => refreshMotion(n => n + 1);
+    media?.addEventListener?.("change", update);
+    return () => media?.removeEventListener?.("change", update);
+  }, []);
+  const moving = eng.status === "running" && tmMotionMode() === "full";
   const ringSize = 300;
 
   // How far in am I? Not "segment 7 of 19" — nobody counts their rests. If the session
@@ -9617,7 +9626,7 @@ function TmStage({ program, name, mode, onClose }) {
           [data-tm-stage] *, [data-tm-stage] { animation: none !important; transition: none !important; }
         }
       `}</style>
-      <div ref={stageRef} data-tm-stage onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}
+      <div ref={stageRef} data-tm-stage onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onTouchCancel={() => { touch.current = null; endHold(); }}
         role="region" aria-label={L("Trénink", "Training session")}
         style={{ position: "fixed", inset: 0, zIndex: 260, background: t.bg, display: "flex", flexDirection: "column",
           // fullscreen means fullscreen · on a phone the notch and the home indicator
@@ -9637,7 +9646,7 @@ function TmStage({ program, name, mode, onClose }) {
             <div style={{ fontFamily: FONT_BODY, fontSize: 11.5, color: t.textMuted }}>
               {false ? L("než začneš", "before you begin")
                 : eng.status === "done" ? L("hotovo", "complete") : where}
-              {eng.total != null && eng.status !== "done" ? " · " + L("zbývá", "left") + " " + tmFmt(eng.left) : ""}
+              {eng.total != null && eng.status !== "done" ? " · " + L("zbývá", "left") + " " + tmFmt(Math.ceil(eng.left)) : ""}
             </div>
           </div>
           <span style={{ marginLeft: "auto", display: "inline-flex", gap: 6 }}>
@@ -9653,8 +9662,8 @@ function TmStage({ program, name, mode, onClose }) {
             <TmClockSummary result={result} name={name || L(TM_MODE[mode].cz, TM_MODE[mode].en)} onSave={save} onClose={onClose} />
           ) : (
             <>
-              {isBreath ? <TmBreath el={eng.segEl} size={ringSize} /> : (
-                <TmRing progress={eng.segProgress} tone={tone} size={ringSize} open={isOpen && eng.status === "running"}>
+              {isBreath ? <TmBreath el={eng.segEl} size={ringSize} moving={moving} readSegment={eng.readSegment} /> : (
+                <TmRing progress={eng.segProgress} tone={tone} size={ringSize} open={isOpen} duration={seg?.dur} moving={moving} readSegment={eng.readSegment}>
                   <div style={{ fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.2em", fontSize: 12, color, textAlign: "center", lineHeight: 1.3 }}>{tmLabel(seg)}</div>
                   {/* aria-live is deliberately off: a number that changes every second would
                       be read aloud every second, which is torture, not accessibility. */}
@@ -13287,7 +13296,7 @@ function TmGuide({ onClose }) {
   const Ic = st0.ic ? NAV_ICONS[st0.ic] : null;
   return createPortal(
     <div onClick={close} className="tm-cs-veil" style={{ position: "fixed", inset: 0, zIndex: 90, background: t.overlay, display: "flex", alignItems: "center", justifyContent: "center", padding: "4vh 16px", animation: "tmDim .25s ease both" }}>
-      <div onClick={(e) => e.stopPropagation()} className="tm-scroll tm-centersheet" style={{ width: "min(560px, 96vw)", maxHeight: "min(86vh, 680px)", overflowY: "auto", background: t.bg, border: `1px solid ${t.border}`, borderRadius: 18, boxShadow: t.shadowLift, padding: "22px clamp(18px, 3vw, 30px) 22px", animation: "tmSheetIn .38s cubic-bezier(.23,.62,.22,.99) both", display: "flex", flexDirection: "column" }}>
+      <div onClick={(e) => e.stopPropagation()} className="tm-scroll tm-centersheet" style={{ width: "min(560px, 96vw)", maxHeight: "min(86vh, 680px)", overflowY: "auto", background: t.bg, border: `1px solid ${t.border}`, borderRadius: 18, boxShadow: t.shadowLift, padding: "22px clamp(18px, 3vw, 30px) 22px", animation: "tmSheetIn .24s cubic-bezier(.23,.62,.22,.99) both", display: "flex", flexDirection: "column" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
           <span style={{ fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.22em", fontSize: 12, color: t.accent }}>{L("Průvodce", "Guide")} · {gi + 1} / {n}</span>
           <button onClick={close} title="Esc" style={{ background: t.card, border: `1px solid ${t.borderSoft}`, borderRadius: 999, width: 30, height: 30, cursor: "pointer", color: t.textMuted, fontSize: 15, lineHeight: 1 }}><FamilyIcon id="close" size={16} style={{ display: "inline-block", verticalAlign: "middle" }} /></button>
@@ -14442,52 +14451,26 @@ export default function App() {
       m.setAttribute("content", (m.getAttribute("content") || "") + ", viewport-fit=cover");
     }
   }, []);
-  // Pevné rozvržení na telefonu · dvojklep ani dva prsty s ním nehnou.
-  // Meta patří do index.html, ale odsud ji umíme přepsat i za běhu, takže
-  // to funguje i bez zásahu do Workers projektu.
+  // Match the reading preference without suppressing a second tap or pinch zoom.
   React.useEffect(() => {
-    try {
-      let m = document.querySelector('meta[name="viewport"]');
-      if (!m) { m = document.createElement("meta"); m.setAttribute("name", "viewport"); document.head.appendChild(m); }
-      // MĚŘÍTKO ROZHRANÍ · minule to nefungovalo kvůli jedné větě ve specifikaci:
-      // když je ve výřezu zároveň `width` i `initial-scale`, prohlížeč vezme
-      // VĚTŠÍ z obou šířek. `width=305, initial-scale=1` na 390px displeji tedy
-      // skončilo na 390 — zvětšování nedělalo nic. A `width=424` naopak vyhrálo
-      // nad initial-scale, takže zmenšování zabralo, ale rozhodilo rozvržení,
-      // protože měřítko okna nikdo nesrovnal.
-      // Řešení: `width` vůbec neuvádět. Samotné initial-scale šířku výřezu
-      // odvodí (displej ÷ měřítko) a min/max ho zamknou, takže zůstane vypnuté
-      // i gesto přiblížení dvěma prsty.
-      const sc = readScale();
-      const rd = (v) => { try { document.documentElement.style.setProperty("--tm-read", v); } catch {} };
-      const one = Math.abs(sc - 1) < 0.005;
-      const q = Math.round(sc * 1000) / 1000;
-      m.setAttribute("content", one
-        ? "width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, viewport-fit=cover"
-        : "initial-scale=" + q + ", minimum-scale=" + q + ", maximum-scale=" + q + ", viewport-fit=cover");
-      // Zabralo to? Na počítači se výřez ignoruje — tam ať se zvětší aspoň
-      // čtený text, jinak by nastavení nedělalo vůbec nic.
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        try {
-          const w = document.documentElement.clientWidth || 0;
-          const scr = (window.screen && window.screen.width) || w;
-          const took = one || Math.abs(w - scr / sc) < Math.max(8, scr * 0.06);
-          rd(took ? "1" : String(sc));
-        } catch { rd("1"); }
-      }));
-      const stop = (e) => { if (e.touches && e.touches.length > 1) e.preventDefault(); };
-      document.addEventListener("touchmove", stop, { passive: false });
-      let last = 0;
-      const dbl = (e) => {
-        // Native AI controls already handle double-tap zoom through touch-action.
-        if (e.target?.closest?.(".tm-ai-settings :is(button, summary, select, input, label, a)")) return;
-        const n = Date.now();
-        if (n - last < 320) e.preventDefault();
-        last = n;
-      };
-      document.addEventListener("touchend", dbl, { passive: false });
-      return () => { document.removeEventListener("touchmove", stop); document.removeEventListener("touchend", dbl); };
-    } catch {}
+    const sc = readScale();
+    const one = Math.abs(sc - 1) < 0.005;
+    const q = Math.round(sc * 1000) / 1000;
+    let m = document.querySelector('meta[name="viewport"]');
+    if (!m) { m = document.createElement("meta"); m.setAttribute("name", "viewport"); document.head.appendChild(m); }
+    m.setAttribute("content", one
+      ? "width=device-width, initial-scale=1, viewport-fit=cover"
+      : "initial-scale=" + q + ", viewport-fit=cover");
+    // On desktop the meta tag does not resize the layout viewport.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        const w = document.documentElement.clientWidth || 0;
+        const scr = window.screen?.width || w;
+        const took = one || Math.abs(w - scr / sc) < Math.max(8, scr * 0.06);
+        document.documentElement.style.setProperty("--tm-read", took ? "1" : String(sc));
+      });
+    });
+    return () => cancelAnimationFrame(frame);
   }, [coll.readScale]);
 
   const swipeRef = React.useRef(null);
@@ -15231,13 +15214,15 @@ export default function App() {
     return next;
   });
   const reorderEntry = (kind, dragId, overId) => {
-    const arr = [...(coll[kind] || [])];
-    const from = arr.findIndex((e) => e.id === dragId);
-    const to = arr.findIndex((e) => e.id === overId);
-    if (from < 0 || to < 0 || from === to) return;
-    const [moved] = arr.splice(from, 1);
-    arr.splice(to, 0, moved);
-    persistColl((c) => ({ ...c, [kind]: arr }));
+    persistColl((c) => {
+      const arr = [...(c[kind] || [])];
+      const from = arr.findIndex((e) => e.id === dragId);
+      const to = arr.findIndex((e) => e.id === overId);
+      if (from < 0 || to < 0 || from === to) return c;
+      const [moved] = arr.splice(from, 1);
+      arr.splice(to, 0, moved);
+      return { ...c, [kind]: arr };
+    });
   };
   // ---- Goal system: Notion-shaped (status · priority · target · achievability · archive) ----
   const goalPatchOf = (name) => (coll.goalEdits || {})[name] || {};
@@ -15466,7 +15451,7 @@ export default function App() {
   const setGoalMeta = (name, patch) => persistColl((c) => ({ ...c, goalMeta: { ...(c.goalMeta || {}), [name]: { ...((c.goalMeta || {})[name] || {}), ...(typeof patch === "function" ? patch((c.goalMeta || {})[name] || {}) : patch) } } }));
   const readScale = () => { const v = +(coll.readScale || 1); return v >= 0.85 && v <= 1.45 ? v : 1; };
   const setReadScale = (v) => persistColl((c) => ({ ...c, readScale: Math.max(0.85, Math.min(1.45, +v || 1)) }));
-  React.useEffect(()=>{TM_HAPTICS=coll.ui?.haptics!==false;document.documentElement.setAttribute("data-tm-motion",coll.ui?.motion||"full");},[coll.ui]);
+  React.useLayoutEffect(()=>{TM_HAPTICS=coll.ui?.haptics!==false;document.documentElement.setAttribute("data-tm-motion",coll.ui?.motion||"full");},[coll.ui]);
   const uiCfg = () => ({ spell: true, home: "praxe", motion: "full", haptics: true, askTrash: true, readingWake: true, swipeNavigation: true, ...(coll.uiCfg || {}), ...(coll.ui || {}) });
   const setUiCfg = (patch) => persistColl((c) => ({ ...c, ui: { ...(c.uiCfg || {}), ...(c.ui || {}), ...patch } }));
   const recentIds = () => coll.recent || [];
@@ -16312,34 +16297,9 @@ export default function App() {
   const saveNavigation = navigation => persistColl(c=>({...c,ui:{...c.ui,navigation}}));
   const enableNavigationRoom = key => persistColl(c=>({...c, modules:[...new Set([...(c.modules||[]),...(CLIENT_OPTIONAL.includes(key)?[key]:[])])]}));
   React.useEffect(() => {
-    const el = tabScrollRef.current; if (!el) return;
-    const TABS = dockTabs;
-    if (TABS.length <= 3) return;
-    const idx = TABS.indexOf(page === "atomic" ? "praxe" : (page === "oblasti" || page === "cile") ? "kompas" : page);
-    if (idx < 0) return;
-    const run = () => {
-      const slot = el.scrollWidth / (3 * TABS.length);
-      if (!slot) return;
-      let target = null, best = Infinity;
-      for (let c = 0; c < 3; c++) {
-        const cand = (c * TABS.length + idx + 0.5) * slot - el.clientWidth / 2;
-        const d = Math.abs(cand - el.scrollLeft);
-        if (d < best) { best = d; target = cand; }
-      }
-      target = Math.max(0, Math.min(el.scrollWidth - el.clientWidth, target));
-      dockAnimRef.current = true;
-      el.scrollTo({ left: target, behavior: tabFirstRef.current ? "auto" : "smooth" });
-      tabFirstRef.current = false;
-    };
-    run();
-    const h = setTimeout(() => {
-      dockAnimRef.current = false;
-      const sW = el.scrollWidth / 3;
-      if (el.scrollLeft < sW * 0.6) el.scrollLeft += sW;
-      else if (el.scrollLeft > sW * 1.6) el.scrollLeft -= sW;
-    }, 620);
-    return () => clearTimeout(h);
-  }, [page, dockTabs.join(",")]);
+    const target = page === "atomic" ? "praxe" : (page === "oblasti" || page === "cile") ? "kompas" : page;
+    return centerDock(tabScrollRef.current, dockTabs.length, dockTabs.indexOf(target), dockAnimRef, tabFirstRef);
+  }, [page, dockTabs.join(","), coll.ui?.motion]);
   React.useEffect(() => {
     const owner = page === "atomic" ? "praxe" : (page === "oblasti" || page === "cile") ? "kompas" : page;
     if (page!=="__navigation" && !isEnabled(owner)) setPage("praxe");
@@ -16495,7 +16455,7 @@ export default function App() {
 
   React.useEffect(()=>{if(!openTarget)return;const note=openTarget.kind==="notebook"?(coll.notebook||[]).find(entry=>entry.id===openTarget.id):null;const dest=note?personalNotebookRoom(note,contentAvailable):({notebook:"zapisnik",journal:"denik",content:"prameny",goal:"kompas",area:"kompas",socItems:"socsite",income:"hospodareni",expenses:"hospodareni"})[openTarget.kind];if(dest&&isEnabled(dest))setPage(dest);},[openTarget?.kind,openTarget?.id,contentAvailable]);
 
-  const go = (k) => { navigationUsed.current = true; setSlideDir(null); setPage(k); setMenuOpen(false); if (typeof window !== "undefined") window.scrollTo(0, 0); };
+  const go = (k) => { navigationUsed.current = true; setSlideDir(null); setPage(k); setMenuOpen(false); tmToTop(); };
 
 
   // one nav button · shared by the four groups and by the trash at the very
@@ -16682,7 +16642,7 @@ export default function App() {
              první okamžik, než si háček plochu změří. Vodorovný posun je
              zavřený: hýbe s ním jen háček, aby jedno přejetí prstem otočilo
              jednu stránku a ne deset. */
-          .tm-stranky { scroll-behavior: smooth; overflow-x: hidden; overscroll-behavior-x: contain; touch-action: pan-y; box-sizing: border-box; padding-left: 18px; padding-right: 18px; }
+          .tm-stranky { scroll-behavior: smooth; overflow-x: hidden; overscroll-behavior-x: contain; touch-action: pan-y pinch-zoom; box-sizing: border-box; padding-left: 18px; padding-right: 18px; }
           /* SLOUPCE PATŘÍ OBALU, NE PSACÍMU POLI.
              Když sloupce nesla přímo plocha s contenteditable, Chromium jí
              po zaostření plnil sloupce jen do poloviny výšky — text se
@@ -16696,7 +16656,7 @@ export default function App() {
              pixelů výplně uvnitř dělá stejný okraj jako u čteného textu. */
           .tm-psstranky { margin-left: -16px; margin-right: -16px; padding-bottom: 22px; }
           .tm-psstranky > .tm-rich { padding-top: 2px; }
-          .tm-zen { position: fixed; inset: 0; z-index: 400; background: ${t.bg}; overflow-y: auto; padding: calc(54px + env(safe-area-inset-top)) 20px calc(40px + env(safe-area-inset-bottom)); animation: tmfade .3s cubic-bezier(.23,.62,.22,.99) both; }
+          .tm-zen { position: fixed; inset: 0; z-index: 400; background: ${t.bg}; overflow-y: auto; padding: calc(54px + env(safe-area-inset-top)) 20px calc(40px + env(safe-area-inset-bottom)); animation: tmfade .2s cubic-bezier(.23,.62,.22,.99) both; }
           .tm-zen .tm-inner { max-width: 660px; margin: 0 auto; }
           .tm-zen .tm-rich { --tm-fs: calc(17px * var(--tm-read, 1)); --tm-lh: 1.80; max-width: calc(520px * var(--tm-read, 1)); margin: 0 auto; }
           /* v klidném psaní roste text o dva body · nadpisy táhnou stejným
@@ -16718,7 +16678,6 @@ export default function App() {
           /* 'to' must be transform:none — a persisted identity transform (fill both) turns
              .tm-page into the containing block for every position:fixed child, which is
              what broke the drawers (misplaced, unclickable). */
-          @keyframes tmfade { from { opacity: 0; transform: translateY(10px) scale(.994); } to { opacity: 1; transform: none; } }
           @keyframes tminkin { 0% { transform: scale(.3); } 65% { transform: scale(1.15); } 100% { transform: none; } }
           .tmink.on { animation: tminkin .3s cubic-bezier(.2,.7,.3,1); }
           .tm-mand-card { transition: transform .3s cubic-bezier(.25,.8,.3,1), box-shadow .3s ease; }
@@ -16728,23 +16687,9 @@ export default function App() {
           @keyframes tmveilimg { from { opacity: 0; transform: translateY(20px) scale(.94); } to { opacity: 1; transform: none; } }
           .tm-veil-img { animation: tmveilimg .6s cubic-bezier(.22,.8,.3,1) both; }
           @keyframes tmsettle { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
-          .tm-page { animation: tmfade .42s cubic-bezier(.23,.62,.22,.99) backwards; }
-          /* ---- MOTION · one ease for the whole house. Quiet, confident, almost
-             invisible: things settle the way paper settles, they never bounce. ---- */
-          @keyframes tmView { from { opacity: 0; transform: translateY(12px) scale(.994); } to { opacity: 1; transform: none; } }
-          .tm-view { animation: tmView .44s cubic-bezier(.23,.62,.22,.99) backwards; }
-          @keyframes tmReveal { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: none; } }
-          .tm-reveal > * { animation: tmReveal .46s cubic-bezier(.23,.62,.22,.99) backwards; }
-          .tm-reveal > *:nth-child(2) { animation-delay: 30ms; } .tm-reveal > *:nth-child(3) { animation-delay: 60ms; }
-          .tm-reveal > *:nth-child(4) { animation-delay: 90ms; } .tm-reveal > *:nth-child(5) { animation-delay: 120ms; }
-          .tm-reveal > *:nth-child(6) { animation-delay: 150ms; } .tm-reveal > *:nth-child(7) { animation-delay: 180ms; }
-          .tm-reveal > *:nth-child(8) { animation-delay: 205ms; } .tm-reveal > *:nth-child(9) { animation-delay: 225ms; }
-          .tm-reveal > *:nth-child(n+10) { animation-delay: 240ms; }
-          @keyframes tmDrawerIn { from { opacity: 0; transform: translateX(26px); } to { opacity: 1; transform: none; } }
           @keyframes tmDim { from { opacity: 0; } to { opacity: 1; } }
-          @keyframes tmSheetIn { from { opacity: 0; transform: translateY(48px); } to { opacity: 1; transform: none; } }
           /* drawer layout lives here, not inline, so the mobile sheet can override it */
-          .tm-drawer { top: 0; right: 0; bottom: 0; width: min(460px, 94vw); border-left: 1px solid ${t.border}; box-shadow: -24px 0 60px rgba(0,0,0,0.3); animation: tmDrawerIn .32s cubic-bezier(.23,.62,.22,.99) both; }
+          .tm-drawer { top: 0; right: 0; bottom: 0; width: min(460px, 94vw); border-left: 1px solid ${t.border}; box-shadow: -24px 0 60px rgba(0,0,0,0.3); }
           .tm-drawer-grip { display: none; }
           .tm-menu-dim { display: none; }
           @media (max-width: 820px) { .tm-menu-dim { display: block; } }
@@ -16783,7 +16728,7 @@ export default function App() {
           .tm-chip { transition: background .16s ease, color .16s ease, border-color .16s ease, box-shadow .2s ease, transform .16s ease; }
           .tm-chip:active { transform: scale(.96); }
           /* press · every button answers the finger */
-          button:active:not(:disabled) { transform: scale(.97); }
+          @media (prefers-reduced-motion: no-preference) { html:not([data-tm-motion="off"]):not([data-tm-motion="calm"]) :where(button):active:not(:disabled) { scale: .98; } }
           /* sidebar · items lean toward the hand */
           .tm-sidebar .tm-nav-item { transition: background .16s ease, transform .16s ease, color .16s ease; }
           .tm-logo { transition: transform .2s cubic-bezier(.23,.62,.22,.99); }
@@ -16803,11 +16748,6 @@ export default function App() {
           .tm-cellpop { transition: transform .15s cubic-bezier(.23,.62,.22,.99); }
           .tm-motionrow { transition: background .16s ease, transform .16s ease; }
           @keyframes tmToast { from { opacity: 0; transform: translateX(-50%) translateY(12px); } to { opacity: 1; transform: translateX(-50%); } }
-          /* swipe · pages glide in the direction of the hand */
-          @keyframes tmSlideL { from { opacity: 0; transform: translateX(64px); } to { opacity: 1; transform: none; } }
-          @keyframes tmSlideR { from { opacity: 0; transform: translateX(-64px); } to { opacity: 1; transform: none; } }
-          .tm-slide-left { animation: tmSlideL .3s cubic-bezier(.23,.62,.22,.99) backwards; }
-          .tm-slide-right { animation: tmSlideR .3s cubic-bezier(.23,.62,.22,.99) backwards; }
           @media (prefers-reduced-motion: reduce) { button:active:not(:disabled), .tm-sidebar .tm-nav-item:hover, .tm-openlbl, .tm-pill .tm-arrow, .tm-cellpop:hover { transform: none; animation: none; } .tm-turn, .tm-check.on { animation: none; } }
           @media (prefers-reduced-motion: reduce) { .tm-day-pill:hover, .tm-day-pill:active, .tm-wavex:has(.tm-day-pill:hover) .tm-day-pill:not(:hover), .tm-wave:has(.tm-grow:hover) .tm-grow:not(:hover), .tm-chip:active { transform: none; } }
           @media (prefers-reduced-motion: reduce) { .tm-lift, .tm-lift:hover, .tm-lift:active, .tm-grow, .tm-grow:hover, .tm-grow:active { transform: none; transition: none; } }
@@ -16855,6 +16795,7 @@ export default function App() {
             .tm-motionrow:hover { color: ${t.text}; }
             .tm-cta:hover { transform: scale(1.01); }
           }
+          ${motionCss}
 `}</style>
 
         <TmNovaVerze />
@@ -16994,8 +16935,9 @@ export default function App() {
         {menuOpen && <div className="tm-menu-dim" onClick={() => setMenuOpen(false)} style={{ position: "fixed", inset: 0, background: t.overlay, zIndex: 55, animation: "tmDim .25s ease both" }} />}
 
         <main
-          onTouchStart={(e) => { const gesture = beginNavigationSwipe(e); let n = e.target, hs = false; while (n && n !== document.body) { if (n.scrollWidth - n.clientWidth > 8) { const o = getComputedStyle(n).overflowX; if (o === "auto" || o === "scroll") { hs = true; break; } } n = n.parentElement; } pswipeRef.current = gesture && gesture.x >= 28 && !hs ? gesture : null; }}
-          onTouchEnd={(e) => { const st0 = pswipeRef.current; pswipeRef.current = null; if (touchArmedRef.current || TM_GESTURE || tmListovaniSpi()) return; const direction = navigationSwipeDirection(st0, e, { width: window.innerWidth }); if (!direction) return; const TABS = dockTabs; if (TABS.length < 2) return; const cur = TABS.indexOf(page === "atomic" ? "praxe" : (page === "oblasti" || page === "cile") ? "kompas" : page); if (cur === -1) return; const nx = (cur + direction + TABS.length) % TABS.length; setSlideDir(direction > 0 ? "left" : "right"); setPage(TABS[nx]); if (typeof window !== "undefined") window.scrollTo(0, 0); }}
+          onTouchStart={(e) => { const gesture = beginNavigationSwipe(e); if (!gesture || (window.visualViewport?.scale || 1) > Math.max(1, readScale()) + .04) { pswipeRef.current = null; return; } let n = e.target, hs = false; while (n && n !== document.body) { if (n.scrollWidth - n.clientWidth > 8) { const o = getComputedStyle(n).overflowX; if (o === "auto" || o === "scroll") { hs = true; break; } } n = n.parentElement; } pswipeRef.current = gesture && gesture.x >= 28 && !hs ? gesture : null; }}
+          onTouchCancel={() => { pswipeRef.current = null; }}
+          onTouchEnd={(e) => { const st0 = pswipeRef.current; pswipeRef.current = null; if (touchArmedRef.current || TM_GESTURE || tmListovaniSpi()) return; const direction = navigationSwipeDirection(st0, e, { width: window.innerWidth }); if (!direction) return; const TABS = dockTabs; if (TABS.length < 2) return; const cur = TABS.indexOf(page === "atomic" ? "praxe" : (page === "oblasti" || page === "cile") ? "kompas" : page); if (cur === -1) return; const nx = (cur + direction + TABS.length) % TABS.length; setSlideDir(direction > 0 ? "left" : "right"); setPage(TABS[nx]); tmToTop(); }}
           style={{ flex: 1, minWidth: 0, position: "relative", zIndex: 1 }}>
           <div className="tm-topbar" style={{ display: "flex", alignItems: "center", gap: 12, padding: "14px 18px", borderBottom: `1px solid ${t.borderSoft}` }}>
             <button className="tm-sidetoggle" onClick={toggleSide} title={sideHidden ? L("Zobrazit panel", "Show panel") : L("Schovat panel", "Hide panel")} style={{ background: "transparent", border: `1px solid ${t.border}`, borderRadius: 6, color: t.textMuted, cursor: "pointer", padding: "6px 10px", fontSize: 13, lineHeight: 1 }}>{sideHidden ? "»" : "«"}</button>
@@ -17018,7 +16960,7 @@ export default function App() {
               <span key={mode} className="tm-turn" style={{ display: "inline-flex", alignItems: "center" }}>{mode === "dark" ? <TmIcMesic size={13} /> : <TmIcSlunce size={13} />}</span>{L("Vzhled", "Appearance")}
             </button>
           </div>
-          <div key={page} data-room={page} className={"tm-page tm-reveal" + (slideDir ? " tm-slide-" + slideDir : "")} style={{ maxWidth: 1160, margin: "0 auto", padding: "44px clamp(28px, calc(4 * var(--tm-vw)), 72px) 120px" }}>{render()}</div>
+          <div key={page} data-room={page} className={"tm-page" + (slideDir ? " tm-slide-" + slideDir : "")} style={{ maxWidth: 1160, margin: "0 auto", padding: "44px clamp(28px, calc(4 * var(--tm-vw)), 72px) 120px" }}>{render()}</div>
         </main>
 
         {/* MOBIL · spodní navigace: čtyři místnosti + mapa celého domu.

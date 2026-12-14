@@ -1,3 +1,4 @@
+import { tmScrollBehavior } from "../product/motion.js";
 import React, { useState } from "react";
 import { FONT_BODY } from "./type.js";
 
@@ -6,8 +7,7 @@ function reveal(el) {
   requestAnimationFrame(() => requestAnimationFrame(() => {
     const r = el.getBoundingClientRect();
     if (r.top >= 0 && r.top <= window.innerHeight * .34 && r.bottom > 60) return;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    el.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "nearest" });
+    el.scrollIntoView({ behavior: tmScrollBehavior(), block: "nearest" });
   }));
 }
 // The original Main disclosure is the common Plan, Review and study surface.

@@ -221,7 +221,7 @@ export function shellMobileCss(t) {
   /* Zásuvka je na telefonu taky celá stránka · pruh odkryté stránky
      nad ní nic neříkal a jen ukrajoval z místa. Držadlo zůstává:
      je to pořád ta věc, kterou se dá stáhnout dolů a zavřít. */
-  .tm-drawer { top: 0; left: 0; right: 0; bottom: 0; width: 100%; max-height: none; border-left: none; border-top: none; border-radius: 0; box-shadow: ${t.mode === "dark" ? "0 -1px 0 0 rgba(240,232,218,0.12), 0 -10px 28px -8px rgba(8,5,3,0.55), 0 -34px 76px -26px rgba(8,5,3,0.62)" : "0 -1px 0 0 rgba(22,67,61,0.08), 0 -10px 28px -10px rgba(16,42,38,0.11), 0 -34px 76px -30px rgba(22,67,61,0.19)"}; animation: tmSheetIn .34s cubic-bezier(.23,.62,.22,.99) both; }
+  .tm-drawer { top: 0; left: 0; right: 0; bottom: 0; width: 100%; max-height: none; border-left: none; border-top: none; border-radius: 0; box-shadow: ${t.mode === "dark" ? "0 -1px 0 0 rgba(240,232,218,0.12), 0 -10px 28px -8px rgba(8,5,3,0.55), 0 -34px 76px -26px rgba(8,5,3,0.62)" : "0 -1px 0 0 rgba(22,67,61,0.08), 0 -10px 28px -10px rgba(16,42,38,0.11), 0 -34px 76px -30px rgba(22,67,61,0.19)"}; }
   .tm-drawer-grip { display: flex; justify-content: center; position: sticky; top: 0; z-index: 5; padding: calc(env(safe-area-inset-top) + 11px) 0 8px; background: inherit; }
   .tm-drawer-grip span { width: 42px; height: 4px; border-radius: 999px; background: ${t.border}; }
   /* breathing room tuned to a phone, content wins over margins */

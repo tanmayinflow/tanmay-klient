@@ -8,7 +8,98 @@
 // ----------------------------------------------------------------------
 // Bez DOMu se tenhle soubor neptá na nic, takže se dá spustit v testu.
 // Komponenty, které z něj žijí, jsou v ui/overlay.jsx.
+import { tmMotionMode } from "../product/motion.js";
 import { tmStartLockedViewport } from "./overlayViewport.js";
+
+// The root's own CSS animation owns the close. A cancelled animation and a
+// missing animationend (background tab, hidden ancestor) must both release it.
+export function tmWaitForExit(node, finish) {
+  const style = node && globalThis.window?.getComputedStyle?.(node);
+  if (tmMotionMode() === "off") { finish(); return; }
+  const duration = parseFloat(style?.animationDuration);
+  const name = style?.animationName;
+  if (!name || name === "none" || !duration) {
+    // Mobile notes can reverse their opening transition. The old transition
+    // emits transitioncancel too, so follow only the new transform instance.
+    const exit = node?.getAnimations?.().find(a =>
+      a.transitionProperty === "transform" && a.effect?.target === node && a.playState !== "finished");
+    if (exit) {
+      let pending = true;
+      const stop = () => { pending = false; clearTimeout(limit); };
+      const end = () => { if (pending) { stop(); finish(); } };
+      const limit = setTimeout(end, 240);
+      exit.finished.then(end, end);
+      return stop;
+    }
+    finish();
+    return;
+  }
+  let waiting = true;
+  const cancel = () => {
+    waiting = false;
+    clearTimeout(timer);
+    node.removeEventListener("animationend", done);
+    node.removeEventListener("animationcancel", done);
+  };
+  const done = (event) => {
+    if (!waiting || (event && (event.target !== node || event.animationName !== name || event.pseudoElement))) return;
+    cancel();
+    finish();
+  };
+  const ms = duration * (style.animationDuration.endsWith("ms") ? 1 : 1000);
+  const timer = setTimeout(done, Math.min(300, Math.ceil(ms) + 60));
+  node.addEventListener("animationend", done);
+  node.addEventListener("animationcancel", done);
+  return cancel;
+}
+
+// Only the handle owns this gesture. Transform the panel directly while the
+// finger is down so children such as training plans do not rerender on drag.
+export function tmDrawerGesture(node, close) {
+  let drag = null;
+  node.style.removeProperty("--tm-drag-y");
+  node.style.transform = "";
+  node.style.transition = "";
+  node.removeAttribute("data-tm-gripped");
+  const offset = y => {
+    node.style.setProperty("--tm-drag-y", y + "px");
+    node.style.transform = "translateY(" + y + "px)";
+  };
+  const reset = () => {
+    if (!drag) return;
+    drag = null;
+    node.style.transition = tmMotionMode() === "full" ? "transform .18s cubic-bezier(.23,.62,.22,.99)" : "none";
+    offset(0);
+  };
+  const start = event => {
+    if (event.touches.length !== 1) return reset();
+    const finger = event.touches[0];
+    const transform = window.getComputedStyle(node).transform;
+    const base = transform && transform !== "none" && typeof DOMMatrixReadOnly === "function"
+      ? Math.max(0, new DOMMatrixReadOnly(transform).m42) : 0;
+    drag = { id: finger.identifier, origin: finger.clientY, base };
+    node.setAttribute("data-tm-gripped", "true");
+    node.style.transition = "none";
+    offset(base);
+  };
+  const move = event => {
+    if (!drag) return;
+    const finger = event.touches[0];
+    if (event.touches.length !== 1 || finger.identifier !== drag.id) return reset();
+    offset(Math.max(0, drag.base + finger.clientY - drag.origin));
+  };
+  const end = event => {
+    if (!drag) return;
+    const finger = event.changedTouches[0];
+    if (event.touches.length || !finger || finger.identifier !== drag.id) return reset();
+    const distance = finger.clientY - drag.origin;
+    if (distance <= 90) return reset();
+    offset(drag.base + distance);
+    drag = null;
+    close();
+  };
+  return { start, move, end, reset };
+}
 
 /* Escape patří vždycky jen nejvýš položené vrstvě. Dokud si každý překryv
    držel vlastní posluchač, jedno klepnutí zavřelo všechny naráz: hledání
@@ -247,5 +338,5 @@ export function tmToTop(smooth) {
     try { document.body.style.top = "0px"; } catch (e) {}
     return;
   }
-  try { window.scrollTo({ top: 0, behavior: smooth ? "smooth" : "auto" }); } catch (e) { window.scrollTo(0, 0); }
+  try { window.scrollTo({ top: 0, behavior: smooth && tmMotionMode() === "full" ? "smooth" : "auto" }); } catch (e) { window.scrollTo(0, 0); }
 }

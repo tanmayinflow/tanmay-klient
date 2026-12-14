@@ -16,7 +16,22 @@ import React, { useState } from "react";
 export function createListUI(deps) {
   const { useT, L, hexA, TmIcLupa } = deps;
   const onGesture = deps.onGesture || (() => {});
-  const makeGhost = deps.makeGhost || (() => null);
+  // Hosts without the custom drag label still need a visible, non-interactive
+  // preview. Use the same theme values as the row it was lifted from.
+  const makeGhost = deps.makeGhost || ((label, count, x, y) => {
+    const node = document.createElement('div');
+    node.setAttribute('aria-hidden', 'true');
+    const title = String(label || '');
+    node.textContent = title.slice(0, 22) + (title.length > 22 ? '…' : '') + (count > 1 ? ' · ' + count : '');
+    Object.assign(node.style, {
+      position:'fixed', zIndex:900, pointerEvents:'none', left:x+'px', top:y+'px',
+      transform:'translate(-50%, -160%)', padding:'6px 13px', borderRadius:'999px',
+      color:'var(--tm-heading)', background:'var(--tm-card)', border:'1px solid var(--tm-accent)',
+      boxShadow:'var(--tm-shadow-lift)', fontFamily:'var(--tm-font-body)', fontSize:'13px', whiteSpace:'nowrap',
+    });
+    document.body.appendChild(node);
+    return node;
+  });
   const isHaptics = deps.isHaptics || (() => false);
   // Gesture state is owned here; the host may also suppress its room swipe.
   let gesture = 0;
@@ -178,21 +193,38 @@ export function createListUI(deps) {
     );
   }
 
+  function trackGesture() {
+    let owned = null;
+    return active => {
+      if (active) { owned = {}; gesture = owned; onGesture(1); }
+      else {
+        const finished = owned; owned = null;
+        // Leave the host's touchend handler blocked through this event turn.
+        setTimeout(() => { if (gesture === finished) { gesture = 0; onGesture(0); } }, 0);
+      }
+    };
+  }
+
+  function useHoldReorder(ref, id, attr, onOverRef, disabledRef, allowSelf = false) {
+    const [dragging, setDragging] = useState(false);
+    React.useEffect(() => {
+      const root = ref.current;
+      if (!root) return;
+      return attachHoldSelection({
+        root, attr, singleRow: { onOverRef, disabledRef, allowSelf }, makeGhost, isHaptics,
+        onDragging: source => setDragging(source != null), onGesture: trackGesture(),
+      });
+    }, [ref, id, attr, onOverRef, disabledRef, allowSelf]);
+    return dragging;
+  }
+
   function useHoldSelect({ rootRef, attr, tabAttr, stateRef, actionsRef, mouseAny, active = true }) {
     const [dragging, setDragging] = useState(null);
     React.useEffect(() => {
       const root = rootRef.current;
       if (!active || !root) return;
-      let owned = null;
-      return attachHoldSelection({ root, attr, tabAttr, stateRef, actionsRef, mouseAny, makeGhost, isHaptics, onDragging: setDragging,
-        onGesture(active) {
-          if (active) { owned = {}; gesture = owned; onGesture(1); }
-          else {
-            const finished = owned; owned = null;
-            // Leave the host's touchend handler blocked through this event turn.
-            setTimeout(() => { if (gesture === finished) { gesture = 0; onGesture(0); } }, 0);
-          }
-        },
+      return attachHoldSelection({ root, attr, tabAttr, stateRef, actionsRef, mouseAny, makeGhost, isHaptics,
+        onDragging: setDragging, onGesture: trackGesture(),
       });
     }, [rootRef, attr, tabAttr, stateRef, actionsRef, mouseAny, active]);
     return dragging;
@@ -200,6 +232,6 @@ export function createListUI(deps) {
 
   return {
     TM_VIEWS, tmViewOk, tmViewLabel, tmNextView, TM_VW_IC, TmIcFiltr,
-    ViewCycle, VwMark, RoomView, HdrIcon, HdrSearch, HdrLbl, FiltrPill, UndoBar, useHoldSelect,
+    ViewCycle, VwMark, RoomView, HdrIcon, HdrSearch, HdrLbl, FiltrPill, UndoBar, useHoldSelect, useHoldReorder,
   };
 }

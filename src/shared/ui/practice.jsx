@@ -1,3 +1,5 @@
+import { beginPlanGesture, planChange } from "../product/practicePlan.js";
+import { tmScrollBehavior } from "../product/motion.js";
 import { TmIcon as FamilyIcon } from "./icons.jsx";
 import { PracticeOverviewContent } from "./practiceOverview.jsx";
 import { CalendarTimedRow, calendarScheduleRows } from "./calendarTimed.jsx";
@@ -623,7 +625,7 @@ export function createPracticeUI(deps) {
     for (let i = 0; i < startW; i++) cells.push(null);
     for (let d = 1; d <= ndays; d++) cells.push(d);
     const MN = L(["leden", "únor", "březen", "duben", "květen", "červen", "červenec", "srpen", "září", "říjen", "listopad", "prosinec"], ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]);
-    const pick = (iso) => { st.setSelDate(iso); if (typeof document !== "undefined") { const el = document.getElementById("dayview"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); } };
+    const pick = (iso) => { st.setSelDate(iso); if (typeof document !== "undefined") { const el = document.getElementById("dayview"); if (el) el.scrollIntoView({ behavior: tmScrollBehavior(), block: "start" }); } };
     return (
       <div className="tm-calwrap" style={{ margin: "0 0 16px", animation: "tmsettle .24s ease-out" }}>
       <div className="tm-calcard" data-tm-surface="card" style={{ border: `1px solid ${t.borderSoft}`, borderRadius: 10, padding: 16, background: t.card, boxShadow: t.shadow }}>
@@ -766,125 +768,84 @@ export function createPracticeUI(deps) {
        a puštěním. Když byly obojí jedno, úchyt se objevil při držení a zmizel
        dřív, než na něj šlo sáhnout. */
     const [vybrany, setVybrany] = useState(null);
-    const [drzi, setDrzi] = useState(null);     // { hour, mode: "move"|"resize" }
-    const [cil, setCil] = useState(null);       // rozpracovaný cíl tažení (kreslí náhled)
-    /* Tentýž cíl ještě jednou v refu. Vykreslení potřebuje stav, ale `konec`
-       běží z posluchače, který vznikl při chycení — ze stavu by četl hodnotu
-       starou jako to chycení a přesun by se pokaždé zahodil. */
-    const cilRef = React.useRef(null);
-    const nastavCil = (h) => { cilRef.current = h; setCil(h); };
-    const hnutoRef = React.useRef(false);
-    const drzRef = React.useRef(null);
+    const [drzi, setDrzi] = useState(null);
+    const [cil, setCil] = useState(null);
+    const [notice, setNotice] = useState(null);
     const rowsRef = React.useRef({});
-    const cvrnk = () => { try { if (navigator.vibrate) navigator.vibrate(12); } catch (e) {} };
-
-    const mapaRef = React.useRef([]);
-    const zmerRadky = () => {
-      mapaRef.current = HOD.map((h) => { const el = rowsRef.current[h]; if (!el) return null; const r = el.getBoundingClientRect(); return { h: h, s: r.top + r.height / 2 }; }).filter(Boolean);
-    };
-    const hodinaZBodu = (y) => {
-      let nej = null, nejd = 1e9;
-      const m = mapaRef.current;
-      for (let i = 0; i < m.length; i++) { const d = Math.abs(y - m[i].s); if (d < nejd) { nejd = d; nej = m[i].h; } }
-      return nej;
-    };
-    const konec = () => {
-      const d = drzRef.current;
-      const cil = cilRef.current;
-      if (d && cil != null) {
-        if (d.mode === "move" && cil !== d.hour) {
-          const row = sched[d.hour] || {};
-          const cilRow = sched[cil] || {};
-          // přesun · původní hodina se uvolní, cílová dostane obsah i délku
-          st.updateDay(date, (den) => {
-            const next = { ...(den.sched || {}) };
-            delete next[d.hour];
-            next[cil] = { ...cilRow, text: row.text, done: row.done, span: row.span || 1, src: row.src, gid: row.gid };
-            return { sched: next };
-          });
-        } else if (d.mode === "resize" && hnutoRef.current) {
-          const sp = Math.max(1, idxOf(cil) - idxOf(d.hour) + 1);
-          set(d.hour, { span: sp });
-        } else if (d.mode === "resize") {
-          // ťuknutí na spodní šipku · o hodinu dolů
-          set(d.hour, { span: Math.max(1, Math.min(HOD.length - idxOf(d.hour), spanOf(d.hour) + 1)) });
-        }
-      }
-      /* Když se nehnulo, blok zůstane vybraný — jinak by úchyt zmizel dřív,
-         než na něj jde sáhnout. Po skutečném tažení se výběr pouští;
-         po ťuknutí na šipku ne, aby šlo ťuknout znovu. */
-      if (d && hnutoRef.current) setVybrany(null);
-      else if (d) setVybrany(d.hour);
-      drzRef.current = null; setDrzi(null); nastavCil(null); hnutoRef.current = false;
-    };
-    const posledniRef = React.useRef(null);
+    const cleanup = React.useRef(null);
+    const latest = React.useRef({sched, calendarTimed});
+    latest.current = {sched, calendarTimed};
+    React.useEffect(() => () => cleanup.current?.(), []);
     React.useEffect(() => {
-      if (!drzi) return;
-      /* Dvě věci se tu opravily najednou.
-
-         Za prvé: v závislostech byl `cil`. Každé překročení hodiny tedy celý
-         efekt zbouralo a znovu postavilo — odpojit čtyři posluchače, připojit
-         čtyři posluchače. Šedesátkrát za vteřinu. Závislost je teď jediná:
-         drží se, nebo ne.
-
-         Za druhé: setCil šel při každém pohnutí, i když hodina zůstala stejná.
-         To znamenalo překreslit osmnáct řádků kvůli hodnotě, která se nezměnila.
-         Poslední hodina se pamatuje v refu a překresluje se jen při změně. */
-      posledniRef.current = null;
-      let ramecek = 0;
-      const move = (e) => {
-        const y = e.touches ? e.touches[0].clientY : e.clientY;
-        const h = hodinaZBodu(y);
-        if (h && h !== posledniRef.current) {
-          posledniRef.current = h;
-          const d = drzRef.current;
-          if (d && h !== d.hour) hnutoRef.current = true;
-          nastavCil(h);
-          /* Při roztahování blok roste a odsune řádky pod sebou — mapa změřená
-             při chycení tím zastará. Přeměří se po překreslení, a jen když se
-             hodina opravdu změnila. */
-          if (d && d.mode === "resize") {
-            if (ramecek) cancelAnimationFrame(ramecek);
-            ramecek = requestAnimationFrame(() => { ramecek = 0; zmerRadky(); });
+      if (!notice) return;
+      const timer = setTimeout(() => setNotice(null), 3600);
+      return () => clearTimeout(timer);
+    }, [notice]);
+    const cvrnk = () => { try { if (st.coll.ui?.haptics !== false && navigator.vibrate) navigator.vibrate(12); } catch {} };
+    const message = result => {
+      if (result?.error === "day") return L("Blok by přesáhl půlnoc.", "This block would run past midnight.");
+      if (result?.error === "changed") return L("Plán se mezitím změnil.", "The plan has changed.");
+      if (result?.error === "busy") return result.conflict + L(" už je obsazeno.", " is already taken.");
+      return "";
+    };
+    const apply = change => {
+      const result = planChange(latest.current.sched, change, latest.current.calendarTimed);
+      setNotice(result.error ? {hour:change.to || change.hour, text:message(result)} : null);
+      if (!result.sched) return;
+      // Sync can deliver another task while a drag is in flight.
+      st.updateDay(date, day => {
+        const updated = planChange(day.sched, change, day.calendarTimed || []);
+        return updated.sched ? {sched:updated.sched} : {};
+      });
+    };
+    const request = (d, target) => d.mode === "move"
+      ? {hour:d.hour, to:target, expected:d.expected}
+      : {hour:d.hour, span:Math.max(1, idxOf(target) - idxOf(d.hour) + 1), expected:d.expected};
+    const preview = drzi && cil && cil !== drzi.hour ? planChange(sched, request(drzi, cil), calendarTimed) : null;
+    const hint = preview?.error ? {hour:cil, text:message(preview)} : notice;
+    const reset = () => { setDrzi(null); setCil(null); setVybrany(null); };
+    const stisk = (hour, mode = "move") => e => {
+      if (e.touches?.length > 1 || (!e.touches && e.button !== 0)) return;
+      if (!String(sched[hour]?.text || "").trim()) return;
+      if (mode === "move" && (e.target.closest?.("button") || (e.target.tagName === "INPUT" && document.activeElement === e.target))) return;
+      if (mode === "resize") e.stopPropagation();
+      cleanup.current?.();
+      const drag = {hour, mode, expected:sched[hour]};
+      let target = hour, moved = false, rows;
+      cleanup.current = beginPlanGesture(e, {
+        immediate:mode === "resize",
+        onStart() {
+          // Keep the grid fixed during the preview. No layout reads per touchmove.
+          rows = HOD.flatMap(h => {
+            const row = rowsRef.current[h];
+            if (!row) return [];
+            const r = row.getBoundingClientRect();
+            return [{h, y:r.top+r.height/2, top:r.top, bottom:r.bottom, left:r.left, right:r.right}];
+          });
+          setNotice(null); setDrzi(drag); setVybrany(hour); setCil(hour); cvrnk();
+        },
+        onMove(x, y) {
+          const first = rows[0], last = rows[rows.length-1];
+          const outside = !first || x < first.left-18 || x > first.right+18 || y < first.top-12 || y > last.bottom+12;
+          const next = outside ? null : rows.reduce((a,b) => Math.abs(b.y-y) < Math.abs(a.y-y) ? b : a).h;
+          if (target === next) return;
+          target = next; moved = true; setCil(next);
+        },
+        onFinish() {
+          reset();
+          if (!target) return;
+          if (moved) apply(request(drag, target));
+          else {
+            setVybrany(hour);
+            if (mode === "resize") apply({hour, span:spanOf(hour)+1, expected:drag.expected});
           }
-        }
-        if (e.cancelable) e.preventDefault();
-      };
-      const up = () => konec();
-      document.addEventListener("touchmove", move, { passive: false });
-      document.addEventListener("mousemove", move);
-      document.addEventListener("touchend", up);
-      document.addEventListener("mouseup", up);
-      return () => {
-        if (ramecek) cancelAnimationFrame(ramecek);
-        document.removeEventListener("touchmove", move); document.removeEventListener("mousemove", move);
-        document.removeEventListener("touchend", up); document.removeEventListener("mouseup", up);
-      };
-    }, [drzi]);
-
-    // Dřív se chycení úchytu rovnou počítalo za pohyb, takže pouhé ťuknutí
-    // nešlo odlišit od tažení. Teď se pohyb pozná až podle pohybu.
-    const chyt = (h, mode) => { zmerRadky(); drzRef.current = { hour: h, mode: mode }; hnutoRef.current = false; setDrzi({ hour: h, mode: mode }); nastavCil(h); setVybrany(h); cvrnk(); };
-    // ťuknutí místo tažení · ±hodina, nikdy pod jednu
-    const oHodinu = (h, k) => { const sp = Math.max(1, Math.min(HOD.length - idxOf(h), spanOf(h) + k)); set(h, { span: sp }); setVybrany(h); cvrnk(); };
-    const stiskRef = React.useRef(null);
-    const stisk = (h) => (e) => {
-      if (!((sched[h] || {}).text || "").trim()) return;
-      const y0 = e.touches ? e.touches[0].clientY : e.clientY;
-      stiskRef.current = setTimeout(() => { chyt(h, "move"); }, 380);
-      const zrus = (ev) => {
-        const y = ev.touches ? (ev.touches[0] || {}).clientY : ev.clientY;
-        if (y != null && Math.abs(y - y0) > 9) { clearTimeout(stiskRef.current); odpoj(); }
-      };
-      const pust = () => { clearTimeout(stiskRef.current); odpoj(); };
-      const odpoj = () => {
-        document.removeEventListener("touchmove", zrus); document.removeEventListener("mousemove", zrus);
-        document.removeEventListener("touchend", pust); document.removeEventListener("mouseup", pust);
-      };
-      document.addEventListener("touchmove", zrus, { passive: true });
-      document.addEventListener("mousemove", zrus);
-      document.addEventListener("touchend", pust);
-      document.addEventListener("mouseup", pust);
+        },
+        onCancel:reset,
+      });
+    };
+    const oHodinu = (hour, delta) => {
+      apply({hour, span:Math.max(1,spanOf(hour)+delta)});
+      setVybrany(hour); cvrnk();
     };
 
     const bloky = [...(hasNightPlan?[["Noc", "Night", 0, 5]]:[]), ["Ráno", "Morning", 6, 11], ["Odpoledne", "Afternoon", 12, 17], ["Večer", "Evening", 18, 23]];
@@ -896,19 +857,20 @@ export function createPracticeUI(deps) {
     const bezVyberu = { userSelect: "none", WebkitUserSelect: "none", MozUserSelect: "none", WebkitTouchCallout: "none" };
     return (
       <div style={bezVyberu} onContextMenu={(e) => { if (pisu == null) e.preventDefault(); }} onCopy={(e) => { if (pisu == null) e.preventDefault(); }}>
+        <div role="status" aria-live="polite" aria-atomic="true" style={{position:"absolute",width:1,height:1,overflow:"hidden",clipPath:"inset(50%)"}}>{hint?.text}</div>
         {bloky.map(([cz, en, od, doH]) => (
           <div key={cz} style={{ marginBottom: 14 }}>
             <div style={{ ...subLabel(t), marginBottom: 4 }}>{L(cz, en)}</div>
             {calendarScheduleRows(HOD,sched,calendarTimed,od,doH).map(({hour:h,event}) => {
               if(event)return <CalendarTimedRow key={event.id} event={event} t={t} L={L} Check={Check} done={!!st.coll.calendarEventDone?.[event.id]} onToggle={()=>st.persistColl(previous=>toggleCalendarEventDone(previous,event.id))}/>;
-              if (zakryto[h]) return null;
+              if (zakryto[h] && !String(sched[h]?.text || "").trim()) return null;
               const cur = sched[h] || {};
               const psano = String(cur.text || "").trim();
               const sp = psano ? spanOf(h) : 1;
               const jeDrzeny = (drzi && drzi.hour === h) || vybrany === h;
-              const jeCil = drzi && drzi.mode === "move" && cil === h && cil !== drzi.hour;
-              const nahled = drzi && drzi.mode === "resize" && drzi.hour === h && cil ? Math.max(1, idxOf(cil) - idxOf(h) + 1) : sp;
-              const konecH = HOD[Math.min(HOD.length - 1, idxOf(h) + nahled)] || "24:00";
+              const jeCil = drzi && cil === h && cil !== drzi.hour;
+              const nahled = drzi && drzi.mode === "resize" && drzi.hour === h && cil && !preview?.error ? Math.max(1, idxOf(cil) - idxOf(h) + 1) : sp;
+              const konecH = HOD[idxOf(h) + nahled] || "24:00";
               const calendarTime = !drzi && cur.calHour === h && cur.calTime && Math.ceil(cur.calMinutes / 60) === sp;
               const calendarEnd = calendarTime ? Number(cur.calTime.split(":")[0]) * 60 + Number(cur.calTime.split(":")[1]) + cur.calMinutes : 0;
               const timeLabel = calendarTime ? cur.calTime + "–" + String(Math.floor(calendarEnd / 60)).padStart(2,"0") + ":" + String(calendarEnd % 60).padStart(2,"0") : h + (nahled > 1 ? "–" + konecH : "");
@@ -918,14 +880,15 @@ export function createPracticeUI(deps) {
                   onTouchStart={stisk(h)} onMouseDown={stisk(h)}
                   style={{ position: "relative", display: "flex", alignItems: "flex-start", gap: 10, padding: "5px 0",
                     borderBottom: `1px solid ${jeCil ? t.accent : t.borderSoft}`,
-                    minHeight: nahled > 1 ? 30 + (nahled - 1) * 26 : undefined,
+                    minHeight: sp > 1 ? 30 + (sp - 1) * 26 : undefined,
                     background: jeDrzeny ? hexA(t.accent, 0.10) : jeCil ? hexA(t.accent, 0.05) : "transparent",
                     borderRadius: jeDrzeny || jeCil ? 8 : 0,
                     boxShadow: jeDrzeny ? t.shadow : "none",
                     // výška se během tažení nesmí animovat · rozpohybovaná mřížka
                     // posouvá řádky pod prstem a cíl se pak trefuje mimo
                     transition: drzi ? "background .14s ease" : "background .14s ease, min-height .14s ease",
-                    touchAction: drzi || vybrany === h ? "none" : "auto", ...bezVyberu }}>
+                    touchAction: drzi ? "none" : "auto", ...bezVyberu }}>
+                  {hint?.hour === h && <span aria-hidden="true" style={{pointerEvents:"none",position:"absolute",left:0,bottom:"100%",zIndex:3,maxWidth:"100%",padding:"6px 10px",background:t.card,color:t.text,border:"1px solid "+t.border,borderRadius:8,fontFamily:"var(--tm-font-body)",fontSize:13,lineHeight:1.4,boxShadow:t.shadow}}>{hint.text}</span>}
                   <button onClick={() => set(h, { done: !cur.done })} title={L("Hotovo", "Done")} style={{ background: "transparent", border: "none", cursor: "pointer", padding: 0, marginTop: 1, flexShrink: 0 }}><Check done={!!cur.done} /></button>
                   {/* bindu i čas mají stejnou výšku řádku · jinak tečka plave nad linkou */}
                   <span style={{ width: 9, height: 18, flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", marginTop: 1 }}>{jeNyni && <Bindu size={5} />}</span>
@@ -950,9 +913,9 @@ export function createPracticeUI(deps) {
                           title={L("O hodinu kratší", "One hour shorter")}
                           style={{ border: "none", borderRight: `1px solid ${hexA(t.accent, 0.4)}`, background: "transparent", cursor: "pointer", color: t.accent, fontSize: 12, lineHeight: 1, width: 32, height: 22, display: "flex", alignItems: "center", justifyContent: "center" }}>⌃</button>
                       )}
-                      <button onTouchStart={(e) => { e.stopPropagation(); chyt(h, "resize"); }} onMouseDown={(e) => { e.stopPropagation(); chyt(h, "resize"); }}
+                      <button onTouchStart={stisk(h,"resize")} onMouseDown={stisk(h,"resize")} onClick={e => { if (e.detail === 0) oHodinu(h, 1); }}
                         title={L("Ťukni pro hodinu navíc · táhni pro víc", "Tap for one more hour · drag for more")}
-                        style={{ border: "none", background: "transparent", cursor: "ns-resize", color: t.accent, fontSize: 12, lineHeight: 1, width: 36, height: 22, display: "flex", alignItems: "center", justifyContent: "center" }}>⌄</button>
+                        style={{ border: "none", background: "transparent", cursor: "ns-resize", touchAction:"none", color: t.accent, fontSize: 12, lineHeight: 1, width: 36, height: 22, display: "flex", alignItems: "center", justifyContent: "center" }}>⌄</button>
                     </span>
                   )}
                 </div>
@@ -1211,7 +1174,7 @@ export function createPracticeUI(deps) {
         {prah === "den" && (
           <div data-pv="cile" style={{ marginTop: 6 }}>
             {DenVPraxi ? <DenVPraxi date={date} /> : null}
-            <Toggle key={revealPlan ? "selected-plan" : "plan"} open={revealPlan} summary={L("Plán", "Plan")} color="orange" centered bezHrany><EditableSchedule date={date} /></Toggle>
+            <Toggle key={revealPlan ? "selected-plan" : "plan"} open={revealPlan} summary={L("Plán", "Plan")} color="orange" centered bezHrany><EditableSchedule key={date} date={date} /></Toggle>
             {AllDayEvents && <AllDayEvents date={date} />}
             <PracticeCalendarExport date={date} schedule={day.sched} allDay={st.coll.calendarAllDay || []} t={t} L={L}/>
             <div style={{ height: 20 }} />

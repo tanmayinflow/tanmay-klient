@@ -1,3 +1,4 @@
+import { tmScrollBehavior } from "../product/motion.js";
 import React, { useState } from 'react';
 import { guideSteps, setSeconds, completeGuidedSet, GUIDE_PREPARATION_SEC, guidedWorkElapsed } from '../../training/guide.js';
 
@@ -223,7 +224,7 @@ function TvExStrip({ session, currentBlockId, onJump }) {
   const ref = React.useRef(null);
   React.useEffect(() => {
     const el = ref.current && ref.current.querySelector("[data-cur='1']");
-    if (el && el.scrollIntoView) { try { el.scrollIntoView({ block: "nearest", inline: "center", behavior: typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); } catch {} }
+    if (el && el.scrollIntoView) { try { el.scrollIntoView({ block: "nearest", inline: "center", behavior: tmScrollBehavior() }); } catch {} }
   }, [currentBlockId]);
   return (
     <div ref={ref} style={{ display: "flex", gap: 6, overflowX: "auto", WebkitOverflowScrolling: "touch", padding: "2px 2px 6px", scrollbarWidth: "none" }}>

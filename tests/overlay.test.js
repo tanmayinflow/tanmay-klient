@@ -340,3 +340,80 @@ test("replacing a nested sheet preserves its parent and closes normally by cross
   window.history.back();assert.deepEqual(closed,["parent"]);
   parent();await Promise.resolve();assert.equal(m.tmHistoriePocet(),0);
 });
+
+test("closing waits only for the panel's own exit and cancels its safety timer", async () => {
+  const { tmWaitForExit } = await load();
+  const panel = makeEl(), nested = makeEl();
+  window.getComputedStyle = () => ({ animationName: "tmSheetOut", animationDuration: "0.18s" });
+  let calls = 0;
+  const stop = tmWaitForExit(panel, () => { calls++; });
+  panel.dispatch("animationend", { target: nested, animationName: "tmSheetOut" });
+  panel.dispatch("animationcancel", { target: panel, animationName: "tmSheetIn" });
+  assert.equal(calls, 0);
+  panel.dispatch("animationend", { target: panel, animationName: "tmSheetOut" });
+  assert.equal(calls, 1);
+  assert.equal(panel._listeners.animationend.length, 0);
+  assert.equal(panel._listeners.animationcancel.length, 0);
+  stop();
+  const abandon = tmWaitForExit(panel, () => { calls++; });
+  abandon();
+  panel.dispatch("animationend", { target: panel, animationName: "tmSheetOut" });
+  assert.equal(calls, 1, "an unmounted or reopened panel must not be closed again");
+});
+
+test("exit without motion finishes immediately and a lost end event has a fallback", async () => {
+  const { tmWaitForExit } = await load(), panel = makeEl();
+  window.getComputedStyle = () => ({ animationName: "none", animationDuration: "0s" });
+  let calls = 0;
+  tmWaitForExit(panel, () => { calls++; });
+  assert.equal(calls, 1);
+  window.getComputedStyle = () => ({ animationName: "tmSheetOut", animationDuration: "10ms" });
+  const result = await new Promise(resolve => tmWaitForExit(panel, () => resolve("closed")));
+  assert.equal(result, "closed");
+  assert.equal(panel._listeners.animationend.length, 0);
+  assert.equal(panel._listeners.animationcancel.length, 0);
+});
+
+test("a cancelled drag springs back, a completed one exits from the finger's position", async () => {
+  const { tmDrawerGesture } = await load(), panel = makeEl();
+  panel.style.setProperty = (key, value) => { panel.style[key] = value; };
+  panel.style.removeProperty = key => { delete panel.style[key]; };
+  window.getComputedStyle = () => ({ transform: "none" });
+  let calls = 0;
+  const grip = tmDrawerGesture(panel, () => { calls++; });
+  const touch = y => ({ touches: [{ identifier: 3, clientY: y }] });
+  const release = y => ({ touches: [], changedTouches: touch(y).touches });
+  grip.start(touch(20)); grip.move(touch(138));
+  assert.equal(panel.style.transform, "translateY(118px)");
+  grip.reset();
+  grip.end(release(138));
+  assert.equal(calls, 0);
+  assert.equal(panel.style.transform, "translateY(0px)");
+  grip.start(touch(20)); grip.move(touch(42)); grip.end(release(44));
+  assert.equal(calls, 0);
+  grip.start(touch(20)); grip.move(touch(130)); grip.end(release(141));
+  assert.equal(calls, 1);
+  assert.equal(panel.style.transform, "translateY(121px)");
+  assert.equal(panel.style["--tm-drag-y"], "121px");
+  grip.end(release(141));
+  assert.equal(calls, 1);
+});
+
+test("reversing a mobile note follows only its current transform transition", async () => {
+  const { tmWaitForExit } = await load(), panel = makeEl();
+  window.getComputedStyle = () => ({ animationName: "none", animationDuration: "0s" });
+  let calls = 0, end;
+  const finished = new Promise(resolve => { end = resolve; });
+  panel.getAnimations = () => [
+    { transitionProperty: "opacity", effect: { target: panel }, finished: Promise.resolve() },
+    { transitionProperty: "transform", effect: { target: panel }, finished },
+  ];
+  const stop = tmWaitForExit(panel, () => { calls++; });
+  stop();
+  tmWaitForExit(panel, () => { calls++; });
+  await Promise.resolve();
+  assert.equal(calls, 0);
+  end();
+  await finished;
+  assert.equal(calls, 1);
+});

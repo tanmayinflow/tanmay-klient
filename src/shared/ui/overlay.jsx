@@ -22,6 +22,7 @@ import React from "react";
 import { createPortal } from "react-dom";
 import {
   tmEscVrstva, tmZamkniStranku, tmOdemkniStranku, tmChytFocus, tmHistorieVrstva,
+  tmWaitForExit, tmDrawerGesture,
 } from "./overlay.js";
 
 /**
@@ -48,12 +49,12 @@ export function useVrstva({ close, ref, zamek = true, historie = true, escKdyz }
   // posílají `close` obvykle inline, takže je po každém zápisu do úložiště
   // nová — kdyby zámek visel na ní, pouštěl by se a znovu zavíral a stránka
   // pod listem by poskakovala. Prázdné závislosti jsou tu záměr.
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     if (!zamek) return undefined;
     tmZamkniStranku();
     return () => tmOdemkniStranku();
   }, []);
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     if (!ref || !ref.current) return undefined;
     return tmChytFocus(ref.current);
   }, []);
@@ -61,6 +62,24 @@ export function useVrstva({ close, ref, zamek = true, historie = true, escKdyz }
     if (!historie) return undefined;
     return tmHistorieVrstva(() => closeRef.current());
   }, []);
+}
+
+// The close callback may be inline and change during a save. Only a genuine
+// reopen or unmount may interrupt the panel's own exit animation.
+function useLayerExit(ref, finish, open = true) {
+  const latest = React.useRef(finish);
+  latest.current = finish;
+  const [requested, request] = React.useState(false);
+  const out = requested || !open;
+  React.useLayoutEffect(() => {
+    if (!open) request(false);
+  }, [open]);
+  React.useLayoutEffect(() => {
+    if (!out) return;
+    return tmWaitForExit(ref.current, () => latest.current());
+  }, [out, ref]);
+  const close = React.useCallback(() => { if (!out) request(true); }, [out]);
+  return { out, close };
 }
 
 export function createOverlay(useT, L) {
@@ -98,14 +117,7 @@ export function createOverlay(useT, L) {
       window.addEventListener('resize', measure);
       return () => { observer.disconnect(); window.removeEventListener('resize', measure); };
     }, []);
-    // zavření si vybere svých dvě stě milisekund · list odplouvá, neuteče
-    const [out, setOut] = React.useState(false);
-    const outRef = React.useRef(false);
-    const close = React.useCallback(() => {
-      if (outRef.current) return;
-      outRef.current = true; setOut(true);
-      setTimeout(() => { try { onClose(); } catch (e) {} }, 195);
-    }, [onClose]);
+    const { out, close } = useLayerExit(korenRef, onClose);
     // Klidné psaní má vlastní vrstvu · dokud se píše, Escape patří jemu
     useVrstva({
       close,
@@ -115,7 +127,7 @@ export function createOverlay(useT, L) {
     // The veil still covers the whole viewport for modal dismissal/focus.
     // Desktop padding reserves the shell; mobile sheets keep their full area.
     return createPortal(
-      <div ref={veilRef} onClick={close} className={"tm-cs-veil tm-dim" + (out ? " tm-out" : "")} style={{ position: "fixed", inset: 0, zIndex: vrstva, background: t.overlay, display: "flex", alignItems: "center", justifyContent: "center", padding: "calc(4 * var(--tm-vh)) 16px", animation: "tmDim .25s ease both" }}>
+      <div ref={veilRef} onClick={close} className={"tm-cs-veil tm-dim" + (out ? " tm-out" : "")} style={{ position: "fixed", inset: 0, zIndex: vrstva, background: t.overlay, display: "flex", alignItems: "center", justifyContent: "center", padding: "calc(4 * var(--tm-vh)) 16px", animation: "tmDim .18s ease both" }}>
         <div
           ref={korenRef}
           role="dialog"
@@ -123,7 +135,7 @@ export function createOverlay(useT, L) {
           aria-label={typeof title === "string" ? title : undefined}
           onClick={(e) => e.stopPropagation()}
           className={"tm-scroll tm-cs " + (center ? "" : "tm-centersheet") + (out ? " tm-out" : "") + " " + className}
-          style={{ width: "min(920px, calc(96 * var(--tm-vw)))", maxHeight: "min(calc(88 * var(--tm-vh)), 980px)", overflowY: "auto", overscrollBehavior: "contain", background: t.bg, border: `1px solid ${t.border}`, borderRadius: "var(--tm-r-sheet)", boxShadow: t.shadowSheet, padding: "24px clamp(18px, calc(3 * var(--tm-vw)), 34px) 34px", animation: "tmSheetIn .38s cubic-bezier(.23,.62,.22,.99) both" }}
+          style={{ width: "min(920px, calc(96 * var(--tm-vw)))", maxHeight: "min(calc(88 * var(--tm-vh)), 980px)", overflowY: "auto", overscrollBehavior: "contain", background: t.bg, border: `1px solid ${t.border}`, borderRadius: "var(--tm-r-sheet)", boxShadow: t.shadowSheet, padding: "24px clamp(18px, calc(3 * var(--tm-vw)), 34px) 34px", animation: "tmSheetIn .24s cubic-bezier(.23,.62,.22,.99) both" }}
         >
           <div className="tm-cs-head" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 16, position: "sticky", top: -24, zIndex: 2, background: t.bg, padding: "6px 0" }}>
             {/* Název místnosti je cesta zpátky. Vypadá dál jako popisek —
@@ -154,53 +166,43 @@ export function createOverlay(useT, L) {
   // (≤820 px, přes CSS) je z ní spodní list s držadlem — stáhnout přes ~90 px
   // a zavře se, jinak se vrátí.
   function Drawer({ open, onClose, children, titulek, vrstva = 190, className = "" }) {
-    const { t } = useT();
-    const korenRef = React.useRef(null);
-    const [dragY, setDragY] = React.useState(0);
-    const [snapping, setSnapping] = React.useState(false);
-    const [touched, setTouched] = React.useState(false); // jakmile je true, vstupní animace ustoupí prstu
-    const startRef = React.useRef(null);
-    // Zásuvka odchází stejně vědomě, jako přišla · bez toho to jen zmizí
     const [live, setLive] = React.useState(open);
-    const [out, setOut] = React.useState(false);
-    React.useEffect(() => { if (!open) { setDragY(0); setSnapping(false); setTouched(false); } }, [open]);
-    React.useEffect(() => {
-      if (open) { setLive(true); setOut(false); return undefined; }
-      if (!live) return undefined;
-      setOut(true);
-      const h = setTimeout(() => { setLive(false); setOut(false); }, 230);
-      return () => clearTimeout(h);
-    }, [open]);
+    React.useLayoutEffect(() => { if (open) setLive(true); }, [open]);
     if (!live) return null;
+    // Keep the portal present for external open=false (Pomodoro) and let
+    // conditional parents like the plan wizard unmount it after its own exit.
+    const finish = () => {
+      setLive(false);
+      if (open) onClose();
+    };
     return (
-      <DrawerTelo
-        t={t} korenRef={korenRef} out={out} onClose={onClose} titulek={titulek} vrstva={vrstva} className={className}
-        dragY={dragY} setDragY={setDragY} snapping={snapping} setSnapping={setSnapping}
-        touched={touched} setTouched={setTouched} startRef={startRef}
-      >{children}</DrawerTelo>
+      <DrawerTelo open={open} onClose={finish} titulek={titulek} vrstva={vrstva} className={className}>
+        {children}
+      </DrawerTelo>
     );
   }
 
-  /* Tělo je vlastní komponenta, aby hooky vrstvy (Escape, zámek, focus,
-     historie) běžely jen po dobu, kdy zásuvka opravdu stojí. Kdyby seděly
-     v `Drawer`, běžely by i zavřené a Escape by patřil neexistující vrstvě. */
-  function DrawerTelo({ t, korenRef, out, onClose, titulek, vrstva, children, dragY, setDragY, snapping, setSnapping, touched, setTouched, startRef, className }) {
-    useVrstva({ close: onClose, ref: korenRef });
-    const onGripStart = (e) => { startRef.current = e.touches[0].clientY; setTouched(true); setSnapping(false); };
-    const onGripMove = (e) => {
-      if (startRef.current == null) return;
-      const dy = e.touches[0].clientY - startRef.current;
-      setDragY(dy > 0 ? dy : 0);
-    };
-    const onGripEnd = () => {
-      if (startRef.current == null) return;
-      startRef.current = null;
-      if (dragY > 90) { setDragY(0); onClose(); }
-      else { setSnapping(true); setDragY(0); }
-    };
+  function DrawerTelo({ open, onClose, titulek, vrstva, children, className }) {
+    const { t } = useT();
+    const korenRef = React.useRef(null);
+    const grip = React.useRef(null);
+    const { out, close } = useLayerExit(korenRef, onClose, open);
+    useVrstva({ close, ref: korenRef });
+    React.useLayoutEffect(() => {
+      if (out) return;
+      const gesture = tmDrawerGesture(korenRef.current, close);
+      grip.current = gesture;
+      window.addEventListener("blur", gesture.reset);
+      document.addEventListener("visibilitychange", gesture.reset);
+      return () => {
+        grip.current = null;
+        window.removeEventListener("blur", gesture.reset);
+        document.removeEventListener("visibilitychange", gesture.reset);
+      };
+    }, [close, out]);
     return createPortal(
       <>
-        <div onClick={onClose} className={"tm-dim" + (out ? " tm-out" : "")} style={{ position: "fixed", inset: 0, background: t.overlay, backdropFilter: "blur(2.5px)", WebkitBackdropFilter: "blur(2.5px)", zIndex: vrstva - 10, animation: "tmDim .28s ease both" }} />
+        <div onClick={close} className={"tm-dim" + (out ? " tm-out" : "")} style={{ position: "fixed", inset: 0, background: t.overlay, backdropFilter: "blur(2.5px)", WebkitBackdropFilter: "blur(2.5px)", zIndex: vrstva - 10, animation: "tmDim .18s ease both" }} />
         <div
           ref={korenRef}
           role="dialog"
@@ -209,16 +211,16 @@ export function createOverlay(useT, L) {
           className={"tm-drawer" + (out ? " tm-out" : "") + " " + className}
           style={{
             position: "fixed", zIndex: vrstva, background: t.bg, overflowY: "auto", WebkitOverflowScrolling: "touch",
-            animation: touched ? "none" : undefined,
-            transform: dragY ? `translateY(${dragY}px)` : undefined,
-            transition: snapping ? "transform .26s cubic-bezier(.23,.62,.22,.99)" : undefined,
           }}
         >
-          <div className="tm-drawer-grip" onTouchStart={onGripStart} onTouchMove={onGripMove} onTouchEnd={onGripEnd} onTouchCancel={onGripEnd}>
+          <div className="tm-drawer-grip"
+            onTouchStart={e => grip.current?.start(e)} onTouchMove={e => grip.current?.move(e)}
+            onTouchEnd={e => grip.current?.end(e)} onTouchCancel={() => grip.current?.reset()}
+          >
             <span />
           </div>
           <div style={{ padding: "22px 26px calc(40px + env(safe-area-inset-bottom))" }}>
-            <button onClick={onClose} title={L("Zavřít", "Close")} aria-label={L("Zavřít", "Close")} style={{ background: "transparent", border: "none", color: t.textMuted, cursor: "pointer", fontSize: 15, width: 34, height: 34, padding: 0, float: "right" }}><FamilyIcon id="close" size={16} style={{ display: "inline-block", verticalAlign: "middle" }} /></button>
+            <button onClick={close} title={L("Zavřít", "Close")} aria-label={L("Zavřít", "Close")} style={{ background: "transparent", border: "none", color: t.textMuted, cursor: "pointer", fontSize: 15, width: 34, height: 34, padding: 0, float: "right" }}><FamilyIcon id="close" size={16} style={{ display: "inline-block", verticalAlign: "middle" }} /></button>
             <div style={{ clear: "none" }}>{children}</div>
           </div>
         </div>

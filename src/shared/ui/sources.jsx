@@ -26,6 +26,7 @@ import { SourceCover } from "./sourceCover.jsx";
 import React, { useState } from "react";
 import { SOURCE_ORIGIN, mayEditSourceField, sourceOriginLabel } from "../product/sources.js";
 import { todayISO } from "../product/practice.js";
+import { createListPreviewCache } from "../product/listPreviews.js";
 import { sourceSearchFilter, sourceCategories } from "../product/sourceSearch.js";
 import { sourceProgressPatch, sourceProgressChanges, undoSourceProgress } from "../product/sourceCompletion.js";
 
@@ -355,6 +356,7 @@ export function createSourcesUI(deps) {
     const meta = st.pageMetaOf("prameny");
     // Prameny mají obálky · knihovna se prohlíží očima, ne po řádcích
     const showCovers = meta.showCovers !== false;
+    const [previewItems] = useState(() => createListPreviewCache(tmPlain));
     const vw = meta.view === shelfView.k ? shelfView.k : tmViewOk(meta.view || "gal");
     const setVw = (v) => st.setPageMeta("prameny", { view: v });
     const sortBy = meta.sort || "manual";
@@ -532,24 +534,25 @@ export function createSourcesUI(deps) {
       fontFamily:"var(--tm-font-body)",fontSize:"clamp(13px,3.55vw,15px)",color:on ? t.accentInk || t.accent : t.textSec
     });
     // titul v jiném zobrazení · obálka je tvář, jinak glyf typu
-    const cItem = (e) => ({
+    const previewText = e => e.origin === SOURCE_ORIGIN.COACH ? (e.note || e.why || "") : e.text;
+    const cItem = (e, plain) => ({
       id: e.id,
       title: e.title || L("Bez názvu", "Untitled"),
       date: e.score ? e.score + "/10" : "",
-      preview: [e.author, tmPlain(e.origin === SOURCE_ORIGIN.COACH ? (e.note || e.why || "") : e.text).split("\n").map((x) => x.trim()).filter(Boolean).join(" ")].filter(Boolean).join(" · "),
+      preview: vw === "cards" ? [e.author, plain].filter(Boolean).join(" · ") : "",
       star: !!e.star,
-      meta: <>
+      meta: vw === "cards" && <>
         <Tag status={e.progress} label={C_PROG_LABEL(e.progress, e.type)} color={C_PROG_COLOR[e.progress] || "default"} />
         {e.category ? <Tag label={C_CAT_LABEL(e.category)} color="default" /> : null}
         {e.origin === SOURCE_ORIGIN.COACH ? <OriginBadge s={e} /> : null}
       </>,
-      metaGal: <>
+      metaGal: vw === "gal" && <>
         <span style={{display:"inline-flex",color:t.textSec}}>{React.createElement(glyfTypu(e.type),{size:14})}</span>
         <Tag status={e.progress} label={C_PROG_LABEL(e.progress, e.type)} color={C_PROG_COLOR[e.progress] || "default"} />
         {e.origin === SOURCE_ORIGIN.COACH ? <OriginBadge s={e} /> : null}
         {e.score !== "" && e.score != null && <span style={{marginLeft:"auto",whiteSpace:"nowrap",fontFamily:"var(--tm-font-display)",fontSize:15,color:t.textSec}}>{e.score}<small style={{fontSize:10}}> /10</small></span>}
       </>,
-      face: {
+      face: vw === "gal" && {
         noDivider: true,
         cover: <SourceCover src={showCovers ? imgSrc(e.icon) : null} category={e.category} type={e.type} theme={t} glyph={glyfTypu(e.type)} />,
       },
@@ -638,7 +641,7 @@ export function createSourcesUI(deps) {
               <SourceShelf entries={shown} showCovers={showCovers} selecting={selecting} selectedIds={selIds} onOpen={setSel} onSelect={toggleSelC} />
             )}
             {vw !== "rows" && vw !== shelfView.k && shown.length > 0 && (
-              <RoomView view={vw} items={shown.map(cItem)} selecting={selecting} selIds={selIds} onToggleSel={toggleSelC} onOpen={setSel} />
+              <RoomView view={vw} items={previewItems(shown, vw, cItem, previewText)} selecting={selecting} selIds={selIds} onToggleSel={toggleSelC} onOpen={setSel} />
             )}
             {shown.length === 0 && filters.length > 0 && (
               <div style={{ textAlign: "center", padding: "24px 14px" }}>

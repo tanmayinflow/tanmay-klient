@@ -1,3 +1,4 @@
+import { tmScrollBehavior } from "../product/motion.js";
 import React from 'react';
 import { beginNavigationSwipe, navigationSwipeBlocked, navigationSwipeDirection, hasTextSelection } from './navigationGesture.js';
 
@@ -56,7 +57,7 @@ export const DocumentBookText = React.forwardRef(function DocumentBookText({ sec
     const root = viewport.current; if (!root) return;
     const index = Math.max(0, Math.min(state.current.count - 1, Math.trunc(target)));
     state.current = { ...state.current, index };
-    root.scrollTo({ left: index * root.clientWidth, behavior: smooth && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto' });
+    root.scrollTo({ left: index * root.clientWidth, behavior: tmScrollBehavior(smooth) });
     location.current = currentLocation(); progressRef.current(state.current);
   }, [currentLocation]);
   useDocumentBookGestures(viewport, navigationEnabled, direction => go(state.current.index + direction));
