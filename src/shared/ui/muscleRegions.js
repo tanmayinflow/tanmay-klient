@@ -1,24 +1,18 @@
-// Original paths registered to the 1024 × 1536 unified front/back drawing.
-// These are teaching regions, not a dissection or a diagnostic muscle atlas.
-// Only absolute M/L/C/Q/Z commands are used, so all numbers are x/y pairs.
-const AXES = { front: 270, back: 752 };
+// David • 1024 × 1536. Paths use absolute coordinate pairs, mirrored
+// within each view. Deep structures are approximate surface projections.
+const AXES = { front: 257, back: 761 };
 const pair = (side, d) => {
   let coordinate = 0;
-  const mirrored = d.replace(/-?\d+(?:\.\d+)?/g, (value) =>
+  const mirrored = d.replace(/-?\d+(?:\.\d+)?/g, value =>
     ++coordinate % 2 ? String(2 * AXES[side] - Number(value)) : value);
   return [{ side, d }, { side, d: mirrored }];
 };
 
 export const MUSCLE_REGION_META = {
-  width: 1024,
-  height: 1536,
-  viewBox: "0 0 1024 1536",
-  axes: AXES,
-  // The drawing remains clothed. These regions intentionally cross the fabric.
+  width: 1024, height: 1536, viewBox: "-10 -5 1044 1470", axes: AXES,
   throughClothing: ["qua", "ham", "glu", "add", "hipflex"],
-  // The entire group cannot be observed directly from the depicted surface.
-  surfaceProjection: ["hipflex", "rcuff", "upb"],
-  reference: "unified-muscle-figures-2026-10-02",
+  surfaceProjection: ["hipflex", "rcuff", "upb", "tibpost", "foot"],
+  reference: "david-muscles-2026-12-15",
   anatomySources: [
     "https://openstax.org/books/anatomy-and-physiology-2e/pages/11-5-muscles-of-the-pectoral-girdle-and-upper-limbs",
     "https://openstax.org/books/anatomy-and-physiology-2e/pages/11-6-appendicular-muscles-of-the-pelvic-girdle-and-lower-limbs",
@@ -26,47 +20,43 @@ export const MUSCLE_REGION_META = {
 };
 
 export const MUSCLE_REGIONS = {
-  qua: pair("front", "M170 720 C159 750 142 804 141 847 C143 883 150 915 163 937 C174 941 180 946 187 950 C199 954 210 949 218 936 C228 917 231 892 228 864 L216 802 C216 768 213 740 191 724 Z"),
-  ham: pair("back", "M642 784 C630 811 623 847 628 888 C632 917 639 942 639 965 C646 959 652 959 660 964 L681 980 C687 959 700 938 707 908 L730 805 C704 790 670 783 642 784 Z"),
-  glu: pair("back", "M658 660 C685 650 724 654 744 676 L745 743 C741 762 718 774 690 772 C666 773 646 763 635 747 C640 713 646 682 658 660 Z"),
-  cal: pair("back", "M643 987 C632 989 618 1011 612 1036 C601 1060 602 1102 616 1123 C624 1130 633 1140 640 1148 C645 1134 649 1122 650 1111 C654 1121 661 1128 667 1126 C680 1107 684 1078 679 1046 C674 1011 665 990 643 987 Z"),
-  abs: pair("front", "M259 480 C243 477 225 482 220 500 C213 517 217 529 218 536 C213 552 215 573 220 588 C218 610 222 632 230 651 L263 654 L265 499 C265 490 263 484 259 480 Z"),
-  obl: pair("front", "M171 499 C170 521 181 552 176 583 C172 602 172 616 179 625 L217 647 C211 622 206 597 209 569 C205 541 194 518 181 507 Z"),
-  low: pair("back", "M735 460 C723 490 717 518 716 548 C716 579 722 604 727 636 L744 638 L746 470 Z"),
-  // Legacy broad-back group: interscapular muscles plus lateral latissimus.
-  // Keep the lateral region outside the separate lumbar erector columns.
-  upb: [
-    ...pair("back", "M740 333 L710 346 C706 376 709 406 722 430 L741 450 Z"),
-    ...pair("back", "M626 426 C650 454 678 464 701 454 C708 481 712 509 711 540 C707 560 704 579 706 598 C687 604 671 617 654 628 C659 603 658 574 645 552 C629 526 620 479 626 426 Z"),
-  ],
-  // Upper, middle and lower trapezius form one tapering half on each side.
-  tra: pair("back", "M746 248 C739 274 733 299 721 317 C699 322 668 330 648 335 C672 338 691 348 704 365 C725 410 734 468 748 523 L748 252 Z"),
-  che: pair("front", "M248 346 C228 338 204 337 185 341 C168 354 156 378 146 410 C152 430 167 447 183 457 C201 467 225 466 244 457 C259 448 263 432 264 411 L263 374 C261 361 256 351 248 346 Z"),
+  // Three visible quadriceps bellies share one assignment. The ink layer
+  // separates them even when a whole muscle group is highlighted.
+  qua: pair("front", "M148 646 Q132 672 128 740 C123 822 137 914 161 948 Q169 962 186 962 C206 962 209 984 221 983 C238 980 236 923 236 902 C234 833 210 755 183 694 Z"),
+  add: pair("front", "M187 690 C205 700 238 723 250 746 Q257 793 240 867 Q234 798 209 745 Z"),
+  hipflex: pair("front", "M163 565 Q190 577 199 598 C205 620 212 641 219 675 L238 725 Q208 697 179 653 Q167 629 160 604 Z"),
+  ham: pair("back", "M628 758 Q688 777 749 766 C750 809 732 862 735 914 Q739 966 720 1019 C707 1009 675 995 660 1017 C666 960 634 917 628 845 Q623 807 628 758 Z"),
+  glu: pair("back", "M669 590 C681 586 709 604 735 618 Q756 634 758 676 L758 711 C743 762 665 753 629 733 C640 674 655 612 669 590 Z"),
+  cal: pair("back", "M668 1023 C643 1064 630 1104 632 1150 Q632 1184 658 1240 L681 1180 L701 1247 C736 1182 737 1125 705 1035 Q692 1013 668 1023 Z"),
+  tib: pair("front", "M163 1068 C147 1104 143 1149 152 1192 L176 1319 C179 1273 164 1208 168 1155 Q173 1100 163 1068 Z"),
+  fib: pair("front", "M152 1052 C132 1108 129 1166 146 1215 L156 1284 C157 1235 145 1204 144 1162 Q142 1115 157 1072 Z"),
+  tibpost: pair("back", "M699 1084 C718 1118 722 1152 711 1193 Q698 1253 701 1308 L710 1360 L697 1365 C687 1324 692 1270 696 1217 Q701 1166 689 1125 Z"),
+  foot: pair("front", "M175 1365 Q161 1378 151 1407 L137 1424 Q169 1432 204 1423 Q208 1385 194 1361 Z"),
+  abs: pair("front", "M250 395 C240 404 202 416 203 453 Q205 494 214 536 C217 573 229 613 236 620 L254 622 L254 405 Z"),
+  obl: pair("front", "M156 454 Q179 473 202 510 L210 551 Q215 594 227 619 Q201 615 195 593 C190 573 166 573 166 551 Q172 517 169 499 Z"),
+  serr: pair("front", "M145 383 Q153 393 170 398 L185 411 L169 410 L196 433 L177 428 L201 455 L202 476 Q182 462 172 443 L171 455 C155 437 146 417 145 383 Z"),
+  che: pair("front", "M168 287 Q215 278 246 306 C257 319 255 364 246 379 Q230 399 184 397 C154 397 138 371 130 351 Q144 317 168 287 Z"),
+  low: pair("back", "M741 459 Q754 483 757 522 L757 608 L740 606 Q735 573 722 550 C738 522 745 504 741 459 Z"),
+  // Keep the broad scapular region distinct from the lateral back.
+  upb: pair("back", "M657 300 Q690 281 705 301 C704 352 711 380 721 402 L731 446 C702 429 648 438 640 399 Q672 399 685 381 Q683 345 643 335 Z"),
+  lat: pair("back", "M644 414 C663 450 716 423 734 487 C740 517 722 532 719 550 L733 596 C707 578 688 559 685 531 C686 498 656 474 644 414 Z"),
+  tra: pair("back", "M740 211 Q720 246 655 276 C679 282 703 291 701 313 Q702 348 715 377 C739 411 749 458 758 514 L759 279 Z"),
   sho: [
-    ...pair("front", "M156 337 C122 334 101 353 92 380 C84 404 85 421 94 435 C104 424 124 419 138 410 C149 386 163 358 180 344 C174 339 165 337 156 337 Z"),
-    ...pair("back", "M641 334 C615 333 592 347 578 371 C566 390 563 410 567 428 C581 416 598 407 613 408 C632 391 649 371 650 348 Z"),
+    ...pair("front", "M162 286 Q144 275 120 284 C86 297 71 342 89 394 Q98 374 127 353 C131 333 152 312 162 297 Z"),
+    ...pair("back", "M665 292 C609 257 566 319 587 386 Q591 379 623 357 Q644 334 665 303 Z"),
   ],
-  bic: pair("front", "M137 426 C116 432 101 454 96 480 C91 503 89 530 96 546 C110 555 128 542 138 519 C149 491 152 452 137 426 Z"),
-  tri: pair("back", "M613 417 C582 431 563 450 559 475 C555 495 564 515 561 533 C563 545 569 553 578 554 C594 542 606 519 617 491 C625 466 624 438 613 417 Z"),
+  bic: pair("front", "M127 357 C97 370 81 441 89 488 Q92 521 116 490 C137 451 140 389 127 357 Z"),
+  tri: pair("back", "M622 360 Q578 384 581 441 Q583 471 578 508 Q593 502 603 516 C616 477 641 433 638 411 Z"),
   fore: [
-    ...pair("front", "M87 561 C70 567 56 589 47 626 L42 694 C48 698 61 700 64 689 C73 658 85 619 94 599 C104 577 112 563 112 554 C101 560 94 563 87 561 Z"),
-    ...pair("back", "M562 554 C550 568 540 596 538 626 L532 693 C541 700 549 699 555 685 C563 654 578 626 587 600 C595 578 592 563 585 554 C578 562 569 566 562 554 Z"),
+    ...pair("front", "M72 489 C36 537 58 603 42 681 L75 686 Q79 647 99 600 Q117 568 111 517 Q91 542 72 489 Z"),
+    ...pair("back", "M568 499 C533 561 565 592 543 681 L577 687 Q580 646 602 599 C612 571 608 552 613 528 Q589 536 568 499 Z"),
   ],
-  add: pair("front", "M224 727 C238 735 249 748 260 766 C260 788 252 818 244 846 C239 865 235 881 233 896 C232 861 226 830 217 805 C210 781 211 751 224 727 Z"),
-  hipflex: pair("front", "M231 607 C217 626 208 650 212 672 C217 700 233 723 245 742 L252 724 C247 700 239 680 239 655 L245 612 Z"),
   rcuff: [
-    // Small anterior shoulder projection of the deep subscapularis insertion;
-    // this does not depict a visible superficial muscle or the whole scapula.
-    ...pair("front", "M155 389 C151 398 148 408 147 415 C155 421 162 425 169 427 C172 414 168 401 161 391 Z"),
-    ...pair("back", "M653 351 C668 349 684 352 695 361 C700 386 695 414 680 434 C666 446 649 448 634 433 C637 417 639 402 646 389 C650 376 652 362 653 351 Z"),
+    ...pair("front", "M143 332 Q130 344 134 356 L150 374 Q159 352 143 332 Z"),
+    ...pair("back", "M636 341 C653 341 680 352 688 384 Q640 403 626 358 Z"),
   ],
-  serr: pair("front", "M156 447 C162 452 168 455 174 459 L163 465 L181 475 L169 483 L187 494 L176 502 L195 514 L193 525 C177 516 166 500 162 481 Z"),
   neck: [
-    ...pair("front", "M230 258 C231 291 239 319 253 333 L249 311 C244 292 240 277 240 267 Z"),
-    ...pair("back", "M720 251 C719 277 713 292 701 302 L724 313 C737 293 742 273 742 250 Z"),
+    ...pair("front", "M215 179 C215 219 212 245 237 265 L248 268 Q227 216 227 188 Z"),
+    ...pair("back", "M716 185 Q717 214 714 230 Q735 212 738 187 Z"),
   ],
-  // Broad lateral back, distinct from the central interscapular region.
-  lat: pair("back", "M626 426 C650 454 678 464 701 454 C714 486 724 520 733 548 L732 608 C709 609 681 619 654 633 C659 603 658 574 645 552 C629 526 620 479 626 426 Z"),
-  // Anterior compartment, lateral to the tibial crest; not the calf belly.
-  tib: pair("front", "M151 990 C142 1010 127 1045 125 1079 C125 1107 128 1139 137 1170 L143 1203 C147 1187 151 1164 153 1140 C154 1108 157 1085 161 1061 C163 1037 160 1012 151 990 Z"),
 };

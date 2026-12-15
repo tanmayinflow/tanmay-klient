@@ -80,6 +80,7 @@ export const EXERCISE_REGION_BY_MUSCLE = Object.freeze({
   neck:'neck', sho:'shoulders', rcuff:'shoulders', serr:'shoulders', che:'chest',
   upb:'back', lat:'back', tra:'back', low:'back', abs:'trunk', obl:'trunk', bic:'arms', tri:'arms',
   fore:'forearms_hands', glu:'hips', hipflex:'hips', qua:'thighs', ham:'thighs', add:'thighs', cal:'lower_legs', tib:'lower_legs',
+  tibpost:'lower_legs', fib:'lower_legs', foot:'feet',
 });
 const regionByMuscle = EXERCISE_REGION_BY_MUSCLE;
 

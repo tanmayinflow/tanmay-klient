@@ -1,7 +1,12 @@
 // Personal choices are not authorization. The authenticated Worker supplies actor.
+const muscleModels=['auto','male','female'];
 export function cleanPersonalProfile(value, defaults={}) {
   if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('invalid-profile');
-  return {name:typeof value.name==='string'?value.name.trim().slice(0,80):'',wording:['male','female','neutral'].includes(value.wording)?value.wording:'neutral',ownCycle:typeof value.ownCycle==='boolean'?value.ownCycle:!!defaults.ownCycle};
+  const profile={name:typeof value.name==='string'?value.name.trim().slice(0,80):'',wording:['male','female','neutral'].includes(value.wording)?value.wording:'neutral',ownCycle:typeof value.ownCycle==='boolean'?value.ownCycle:!!defaults.ownCycle};
+  // An absent choice follows the profile without changing legacy documents.
+  const model=value.muscleModel===undefined?defaults.muscleModel:value.muscleModel;
+  if(muscleModels.includes(model))profile.muscleModel=model;
+  return profile;
 }
 export const defaultPersonalProfile=(legacyOwner=false)=>({name:'',wording:'neutral',ownCycle:legacyOwner});
 export async function ensurePersonalProfiles(db){await db.prepare("CREATE TABLE IF NOT EXISTS personal_profiles (actor TEXT PRIMARY KEY, doc TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0)").run();}
@@ -27,7 +32,13 @@ export async function handlePersonalProfile(request,db,actor,{legacyOwner=false}
   if(request.headers.get('Origin')&&request.headers.get('Origin')!==new URL(request.url).origin)return response({ok:false,error:'origin'},403);
   if(!request.headers.get('Content-Type')?.startsWith('application/json'))return response({ok:false,error:'content-type'},415);
   const raw=await request.text();if(raw.length>3000)return response({ok:false,error:'too-large'},413);
-  let body,profile;try{body=JSON.parse(raw);profile=cleanPersonalProfile(body.profile);}catch{return response({ok:false,error:'invalid-profile'},400);}
+  let body,profile;
+  try{
+    body=JSON.parse(raw);
+    // Older clients may still submit only name, wording and cycle settings.
+    profile=cleanPersonalProfile(body.profile,{muscleModel:current.profile.muscleModel});
+    if(body.profile.muscleModel!==undefined&&!muscleModels.includes(body.profile.muscleModel))throw new Error('invalid-profile');
+  }catch{return response({ok:false,error:'invalid-profile'},400);}
   if(body.accountKey&&body.accountKey!==accountKey)return response({ok:false,error:'account-changed'},409);
   if(body.revision!==current.revision)return response({ok:false,error:'conflict'},409);
   await db.prepare('INSERT OR IGNORE INTO personal_profiles (actor,doc,revision) VALUES (?, ?, 0)').bind(actor,JSON.stringify(defaultPersonalProfile(legacyOwner))).run();

@@ -123,8 +123,24 @@ test('figure highlights represent precise selection or broad regions without cha
   assert.deepEqual(highlightedBodyMuscles(precise),['bic']);
   assert.deepEqual(highlightedBodyMuscles(completeFilters({regions:['thighs','chest']})).sort(),['add','che','ham','qua']);
   assert.deepEqual(highlightedBodyMuscles(completeFilters({regions:['whole_body']})).sort(),Object.keys(taxonomy.EXERCISE_REGION_BY_MUSCLE).sort());
-  assert.deepEqual(highlightedBodyMuscles(completeFilters({regions:['knees','feet','unknown']})),[]);
+  assert.deepEqual(highlightedBodyMuscles(completeFilters({regions:['knees','unknown']})),[]);
+  assert.deepEqual(highlightedBodyMuscles(completeFilters({regions:['feet']})),['foot']);
+  assert.deepEqual(highlightedBodyMuscles(completeFilters({regions:['lower_legs']})).sort(),['cal','fib','tib','tibpost']);
   assert.deepEqual(precise.muscles,['bic']);
+});
+
+test('foot and lower-leg muscles can be selected independently and respect secondary involvement', () => {
+  const data = buildExerciseIndex([
+    example('foot-only',['foot']), example('inversion',['tibpost'],['foot']), example('eversion',['fib'],['foot']),
+  ],{musclesOf:resolveMuscleMap});
+  const matches = filters => selectExerciseLibrary(data,filters).rows.map(row => row.id).sort();
+  const foot = toggleBodyMuscle(createExerciseFilters(),'foot');
+  assert.deepEqual(matches(foot),['foot-only']);
+  assert.deepEqual(matches({...foot,includeSecondary:true}),['eversion','foot-only','inversion']);
+  const legs = selectBodyRegions(createExerciseFilters(),['lower_legs']);
+  assert.deepEqual(matches(legs),['eversion','inversion']);
+  assert.deepEqual(matches(toggleBodyMuscle(legs,'fib')),['inversion']);
+  assert.deepEqual(matches(toggleBodyMuscle(legs,'tibpost')),['eversion']);
 });
 
 const theme = {text:'#222',heading:'#111',textMuted:'#666',textSec:'#444',border:'#bbb',borderSoft:'#ddd',accent:'#843',activeNav:'#eed',mode:'light'};

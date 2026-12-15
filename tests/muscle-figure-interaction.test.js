@@ -18,7 +18,7 @@ function figure(initial = {}) {
   vm.runInNewContext(compiled,{module,exports:module.exports,require:id=>id==='react'?hooks:id.endsWith('muscleMap.js')?muscleMap:id.endsWith('femaleMuscleRegions.js')?femaleRegions:id.endsWith('muscleRegions.js')?muscleRegions:{usePersonalProfile:()=>profile}});
   const {TmSvalyFigura}=module.exports.createMuscleFig({useT:()=>({t:{mode:'light',bg:'#eee',textMuted:'#444'}}),L:cs=>cs});
   const render=()=>{index=0;tree=TmSvalyFigura({onToggleMuscle:key=>calls.push(['muscle',key]),onToggleRegion:key=>calls.push(['region',key]),...props});};render();
-  return {calls,get all(){return nodes(tree);},get tree(){return tree;},set(next){props={...props,...next};render();},profile(wording){profile={...profile,profile:{wording}};render();},
+  return {calls,get all(){return nodes(tree);},get tree(){return tree;},set(next){props={...props,...next};render();},profile(wording,muscleModel,accountKey='synthetic'){profile={...profile,accountKey,profile:{wording,muscleModel}};render();},
     image(layer,event='onLoad'){const image=nodes(tree).find(node=>node.type==='image'&&node.props.href.includes(`-${layer}-`));assert.ok(image,layer);image.props[event]();render();},
     region(key){return nodes(tree).find(node=>node.props?.['data-body-area']===key);},muscle(key){return nodes(tree).find(node=>node.props?.['data-muscle']===key);},rerender:render,
   };
@@ -57,7 +57,7 @@ test('whole-body marks knee and foot areas without falsely checking individual c
 test('female markers use registered female landmarks and wait for the new figure',()=>{
   const f=figure({selectedRegions:['knees']});f.image('original');const male=nodes(f.region('knees')).find(node=>node.type==='ellipse').props.cy;
   f.profile('female');assert.equal(f.region('knees'),undefined);f.image('original');
-  const female=nodes(f.region('knees')).find(node=>node.type==='ellipse').props.cy;assert.equal(male,978);assert.equal(female,1007);
+  const female=nodes(f.region('knees')).find(node=>node.type==='ellipse').props.cy;assert.equal(male,1004);assert.equal(female,1007);
 });
 
 test('a failed original keeps loading mask layers and a successful composite remains interactive',()=>{
@@ -71,7 +71,43 @@ test('a failed mask uses the original while failure of both usable routes expose
   assert.equal(broken.all.filter(node=>node.props?.role==='checkbox').length,0);assert.ok(broken.all.find(node=>node.props?.role==='status'));assert.equal(broken.all.filter(node=>node.type==='svg').length,0);
 });
 
-test('exercise detail remains a non-selectable anatomical display with no added area controls',()=>{
+test('exercise detail keeps its highlights separate from library filters with no added area controls',()=>{
   const f=figure({mp:['qua'],onToggleMuscle:undefined,onToggleRegion:undefined});f.image('original');
   assert.equal(f.all.filter(node=>node.props?.role==='checkbox').length,0);assert.equal(f.region('knees'),undefined);
+});
+
+test('saved model overrides wording only for the current account and falls back on sign-out',()=>{
+  const f=figure();
+  const model=()=>f.all.find(node=>node.props?.['data-muscle-figure']).props['data-muscle-figure'];
+  for(const [wording,choice,expected] of [
+    ['male','female','female'],['female','male','unified'],['female','auto','female'],
+    ['male','auto','unified'],['neutral','female','female'],['female',undefined,'female'],
+  ]){
+    f.profile(wording,choice);assert.equal(model(),expected);
+    const images=f.all.filter(node=>node.type==='image');
+    assert.equal(images.length,3);
+    for(const {props:{href}} of images){
+      assert.ok(href.startsWith('/svaly/'+(expected==='female'?'venus':'david')+'-muscles-'));
+      assert.ok(fs.existsSync('public'+href));
+    }
+  }
+  f.profile('female','female',null);assert.equal(model(),'unified');
+});
+
+test('front feet target muscles and rear feet can still select the broader area',()=>{
+  const f=figure();f.image('original');
+  assert.deepEqual(nodes(f.region('feet')).filter(node=>node.type==='ellipse').map(node=>node.props.pointerEvents),['none','none',undefined,undefined]);
+  f.muscle('foot').props.onClick();f.region('feet').props.onClick();
+  assert.deepEqual(f.calls,[['muscle','foot'],['region','feet']]);
+});
+
+test('a card can expand and highlight a named muscle without changing assignments',()=>{
+  const f=figure({mp:['qua'],ms:['glu'],illustration:'art',onToggleMuscle:undefined,onToggleRegion:undefined});
+  assert.equal(f.muscle('qua'),undefined);f.image('original');
+  const expand=()=>f.all.find(node=>node.props?.['aria-expanded']!==undefined);
+  expand().props.onClick();f.rerender();assert.equal(expand().props['aria-expanded'],true);
+  f.muscle('glu').props.onClick();f.rerender();
+  assert.equal(f.muscle('qua').props.opacity,0.2);assert.equal(f.muscle('glu').props['data-role'],'secondary');
+  f.all.find(node=>node.props?.['aria-pressed']===true).props.onClick();f.rerender();
+  assert.equal(f.muscle('qua').props.opacity,1);assert.deepEqual(f.calls,[]);
 });

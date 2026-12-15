@@ -23,6 +23,37 @@ test('profile is actor-isolated, revision guarded and cannot set privileges',asy
   assert.equal((await call(null)).status,401);
   assert.equal((await call('coach:tanmay',{revision:1,profile:result.profile,accountKey:other.accountKey})).error,'account-changed');
 });
+test('muscle model follows legacy profiles by default, then persists independently per account',async()=>{
+  const {call}=fixture(),actor='coach:tanmay',other='client:b';
+  const legacy={name:'A',wording:'male',ownCycle:true};
+  assert.equal(Object.hasOwn((await call(actor)).profile,'muscleModel'),false);
+  assert.deepEqual((await call(actor,{revision:0,profile:legacy})).profile,legacy);
+  const female={...legacy,muscleModel:'female'};
+  assert.deepEqual((await call(actor,{revision:1,profile:female})).profile,female);
+  assert.deepEqual((await call(actor)).profile,female);
+  assert.equal(Object.hasOwn((await call(other)).profile,'muscleModel'),false);
+  const male={name:'B',wording:'female',ownCycle:false,muscleModel:'male'};
+  assert.deepEqual((await call(other,{revision:0,profile:male})).profile,male);
+  const renamed={...legacy,name:'New name'};
+  assert.deepEqual((await call(actor,{revision:2,profile:renamed})).profile,{...renamed,muscleModel:'female'});
+  const auto={...renamed,muscleModel:'auto'};
+  assert.deepEqual((await call(actor,{revision:3,profile:auto})).profile,auto);
+  assert.deepEqual((await call(actor)).profile,auto);
+  assert.deepEqual((await call(other)).profile,male);
+});
+test('invalid, stale and cross-account model changes leave the last saved choice intact',async()=>{
+  const {call}=fixture(),actor='coach:tanmay';
+  const profile={name:'A',wording:'neutral',ownCycle:false,muscleModel:'female'};
+  const saved=await call(actor,{revision:0,profile});
+  const next={...profile,muscleModel:'male'};
+  assert.equal((await call(actor,{revision:0,profile:next})).error,'conflict');
+  const other=await call('client:b');
+  assert.equal((await call(actor,{revision:1,profile:next,accountKey:other.accountKey})).error,'account-changed');
+  for(const muscleModel of ['unknown',null,{},['male']]){
+    assert.equal((await call(actor,{revision:1,profile:{...profile,muscleModel}})).status,400);
+  }
+  assert.deepEqual(await call(actor),saved);
+});
 test('calendar configuration stays per account and cannot export through a missing or replaced pairing',async()=>{
   const {together,sql}=fixture();
   const empty=await together('coach:tanmay','/calendar');assert.equal(empty.config.calendarId,'');

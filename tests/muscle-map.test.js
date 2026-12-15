@@ -51,6 +51,22 @@ test("muscle dictionary separates the front shin and latissimus from calves and 
   assert.match(legacyBack.note.en, /not one isolated muscle/);
 });
 
+test("foot and lower-leg assignments retain their existing roles without inferring muscles from an id", () => {
+  const shortFoot = resolveMuscleMap({ id: "ex26_mob_shortfoot", sessionRole: "prep", mp: ["foot"], ms: [] });
+  assert.deepEqual(shortFoot.primary, ["foot"]);
+  assert.equal(shortFoot.mode, "mobility");
+  for (const [id, key] of [["ex26_band_inversion", "tibpost"], ["ex26_band_eversion", "fib"]]) {
+    const row = { id, sessionRole: "coordination_skill", mp: [key], ms: ["foot"] };
+    const map = resolveMuscleMap(row);
+    assert.deepEqual(map.primary, [key]);
+    assert.deepEqual(map.secondary, ["foot"]);
+    assert.deepEqual(map.unknown, []);
+    assert.equal(map.corrected, false);
+    assert.deepEqual(resolveMuscleMap({ id }).primary, []);
+    assert.deepEqual(muscleMapEdit(row, "secondary", []), { mp: [key], ms: [] });
+  }
+});
+
 test("reviewed front levers name latissimus while rows retain scapular regions too", () => {
   const frontLever = resolveMuscleMap({ id: "frontlever", mp: ["upb", "abs"], ms: ["fore", "glu", "low"] });
   assert.deepEqual(frontLever.primary, ["lat", "abs"]);
