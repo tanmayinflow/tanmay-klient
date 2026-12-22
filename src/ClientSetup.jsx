@@ -27,8 +27,8 @@ export function SetupSteps({ lang, onLanguage, onExit, onSkip, firstRun, rooms, 
   modules, icons, saving, onSave, canSave }) {
   const cs = lang === 'cs';
   const L = (cz, en) => cs ? cz : en;
-  const labels = [L('Jméno', 'Name'), L('Vzhled', 'Appearance'), L('Stránky', 'Pages')];
-  const titles = [L('Jak ti mám říkat?', 'What should I call you?'), L('Jaký motiv ti sedí?', 'Which theme feels right?'),
+  const labels = [L('Jméno', 'Name'), L('Vzhled', 'Theme'), L('Stránky', 'Pages')];
+  const titles = [L('Jak ti mám říkat?', 'What should I call you?'), L('Vyber si motiv', 'Pick a theme'),
     L('Co chceš mít po ruce?', 'What do you want to see?')];
   const [step, setStep] = useState(0);
   const [draft, setDraft] = useState(null);

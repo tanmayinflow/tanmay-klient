@@ -64,10 +64,15 @@
   .tcs .tcs-page:hover { background: #fff9ee10 }
 }
 @media (max-width: 339px) {
-  .tcs-swatches { grid-template-columns: repeat(4,minmax(44px,1fr)) }
   .tcs-steps { font-size: 14px; gap: 5px }
   .tcs-steps li { gap: 2px }
   .tcs-steps li:not([aria-current]) > span { display: none }
+}
+@media (min-width: 320px) and (max-width: 339px) {
+  .tcs .tcg-body:has(.tcs-swatches) { padding-inline: 16px; scrollbar-width: none }
+}
+@media (max-width: 319px) {
+  .tcs-swatches { grid-template-columns: repeat(4,minmax(44px,1fr)) }
 }
 @media (max-height: 675px) {
   .tcs.tcg-content { padding-block: 6px 12px }
@@ -76,6 +81,12 @@
   .tcs-book { margin: 10px 0; padding-block: 5px }
   .tcs-book > span { height: 78px }
   .tcs .tcg-foot { padding-top: 6px }
+  .tcs .tm-look-preview-sheet[data-compact="true"] { min-height: 154px }
+  .tcs .tm-look-preview-sheet[data-compact="true"] .tm-look-preview-ridge { max-height: 24px }
+  .tcs .tm-look-preview-quote { display: none }
+  .tcs .tm-look-preview-strip { margin-block: 2px 4px }
+  .tcs-theme { min-height: 34px; margin-top: 0 }
+  .tcs-theme strong { font-size: 20px }
 }
 @media (max-height: 500px) {
   .tcs .tcg-foot .tcs-recap { flex: 1 1 100%; margin-bottom: 0 }
