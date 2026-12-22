@@ -77,6 +77,7 @@ import { TogetherPage, TogetherIcon } from "./shared/ui/together.jsx";
 import { AppGuide } from "./shared/ui/appGuide.jsx";
 import { ClientGuide } from "./ClientGuide.jsx";
 import { guideDestination, startPrivately } from "./clientGuide.js";
+import { applySetup } from "./clientSetup.js";
 import { APP_GUIDE_VERSION } from "./shared/product/appGuide.js";
 import { GuideNavigationProvider, useGuideAction } from "./shared/ui/guideNavigation.jsx";
 import {createSettingsUI,setButton,setHint} from "./shared/ui/settingsControls.jsx";
@@ -13709,7 +13710,6 @@ const MODULES = [
   { key: "hospodareni", icon: <TmIcHospodareni size={20}/>, label: "Stewardship", lcs: "Hospodaření", dcs: "Tvoje příjmy, výdaje a měsíční přehled.", den: "Your income, expenses and monthly overview." },
   { key: "socsite", icon: <TmIcSocsite size={20}/>, label: "Content", lcs: "Tvorba obsahu", dcs: "Nápady, vlastní podklady a plán publikování.", den: "Ideas, your own resources and publishing plans." },
 ];
-const MOD_KEYS = MODULES.map((m) => m.key);
 
 // ————————————————————————————————————————————————————————————
 // NOVÁ VERZE JE NASAZENÁ — TO JEŠTĚ NEZNAMENÁ, ŽE JI NĚKDO VIDÍ
@@ -13836,15 +13836,8 @@ function InviteGate() {
   );
 }
 
-/** Soukromé místnosti a vědomé sdílení — první spuštění i pozdější správa.
- *  Dům samotný se nevybírá: Praxe, Trénink, Termíny a Kompas tu jsou
- *  vždycky. Při uvítání se vybírají vlastní místnosti; později tento panel
- *  spravuje jen souhlasy se sdílením s trenérem.
- *  Motiv se bere z tokenů, ne z pevných barev — jinak by uvítání svítilo
- *  tmavě i v Linen a bylo by to první, co člověk v domě uvidí jinak. */
-function ModulePicker({ t, firstRun, current, initialName, initialShare, nahled, onConfirm, onClose }) {
-  const [sel, setSel] = useState(() => current || []);
-  const [name, setName] = useState(initialName || "");
+// Explicit consent stays separate from personal setup.
+function SharingPicker({ t, initialShare, nahled, onConfirm, onClose }) {
   const [share, setShare] = useState(() => ({ habits: false, goals: false, training: false, ...(initialShare || {}) }));
   // Náhled před potvrzením · ne popis toho, co by odejít mohlo, ale přesně to,
   // co odejde ze skutečných dat. Kdo nevidí, co posílá, nesouhlasil.
@@ -13864,46 +13857,9 @@ function ModulePicker({ t, firstRun, current, initialName, initialShare, nahled,
       </span>
     </button>
   );
-  const toggle = (key) => setSel((s) => (s.indexOf(key) !== -1 ? s.filter((k) => k !== key) : [...s, key]));
-  const ordered = MODULES.map((m) => m.key).filter((k) => sel.indexOf(k) !== -1);
   const content = (
       <div style={{ width: "100%", minWidth: 0, boxSizing: "border-box", textAlign: "center" }}>
-        {firstRun && <>
-        <div style={{ textAlign: "left", marginBottom: 18 }}>
-          <div style={{ fontFamily: FONT_BODY, color: t.textSec, fontSize: 14, marginBottom: 8 }}>
-            {L("Jak ti mám říkat? Jméno je volitelné.", "What should I call you? Your name is optional.")}
-          </div>
-          <input
-            value={name}
-            aria-label={L("Tvoje jméno", "Your name")}
-            onChange={(e) => setName(e.target.value)}
-            placeholder={L("jméno", "name")}
-            style={{ width: "100%", boxSizing: "border-box", background: t.sheet, border: `1px solid ${t.border}`, borderRadius: 10, padding: "12px 16px", color: t.text, fontFamily: FONT_BODY, fontSize: 16, outline: "none" }}
-          />
-        </div>
-        <div style={{ fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.24em", fontSize: 10.5, color: t.sage, marginBottom: 8, textAlign: "left" }}>
-          {L("Soukromé místnosti", "Private rooms")}
-        </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: 10, textAlign: "left" }}>
-          {MODULES.map((m) => {
-            const on = sel.indexOf(m.key) !== -1;
-            return (
-              <button key={m.key} onClick={() => toggle(m.key)} aria-pressed={on} style={{ display: "flex", alignItems: "flex-start", gap: 12, minHeight: 48, padding: "13px 14px", borderRadius: 10, cursor: "pointer", textAlign: "left", background: on ? hexA(t.accent, 0.10) : t.callout, border: `1px solid ${on ? t.accent : t.borderSoft}`, transition: "all .25s ease" }}>
-                <span aria-hidden="true" style={{ fontSize: 17, width: 22, textAlign: "center", flexShrink: 0, color: t.sand }}>{m.icon}</span>
-                <span style={{ minWidth: 0 }}>
-                  <span style={{ display: "block", fontFamily: FONT_BODY, fontSize: 14.5, color: t.text }}>{L(m.lcs, m.label)}</span>
-                  <span style={{ display: "block", fontFamily: FONT_BODY, fontSize: 12, color: t.textMuted, lineHeight: 1.5, marginTop: 3 }}>{L(m.dcs, m.den)}</span>
-                </span>
-                <span aria-hidden="true" style={{ marginLeft: "auto", flexShrink: 0, width: 16, height: 16, borderRadius: "50%", border: `1.5px solid ${on ? t.accent : hexA(t.textMuted, 0.4)}`, background: on ? t.accent : "transparent", marginTop: 2 }} />
-              </button>
-            );
-          })}
-        </div>
-        </>}
-        <div style={{ textAlign: "left", marginTop: firstRun ? 24 : 0 }}>
-          {firstRun && <div style={{ fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.24em", fontSize: 10.5, color: t.sage, marginBottom: 4 }}>
-            {L("Sdílení s trenérem", "Sharing with your coach")}
-          </div>}
+        <div style={{ textAlign: "left" }}>
           <div style={{ fontFamily: FONT_BODY, fontSize: 12, color: t.textMuted, lineHeight: 1.55, marginBottom: 12 }}>
             {L("Tady vybíráš obsah souhrnu pro trenéra. Vypnutím se dosavadní souhrn zneplatní. Rezervace a odeslané otázky fungují samostatně.",
                "Choose what to include in your coach’s summary. Turning sharing off invalidates the previous summary. Bookings and questions you send work separately.")}
@@ -13981,16 +13937,16 @@ function ModulePicker({ t, firstRun, current, initialName, initialShare, nahled,
           )}
         </div>
         <div style={{ marginTop: 28, display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
-          <button onClick={() => onConfirm(ordered, name, { habits: !!share.habits, goals: !!share.goals, training: !!share.training, trainingHistory: !!share.training && share.trainingHistory === true })} style={{ background: t.accent, color: t.onAccent, border: "none", borderRadius: 100, minHeight: 48, padding: "13px 38px", cursor: "pointer", fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.24em", fontSize: 12.5 }}>
-            {firstRun ? L("Uložit a vstoupit", "Save and enter") : L("Uložit", "Save")}
+          <button onClick={() => onConfirm({ habits: !!share.habits, goals: !!share.goals, training: !!share.training, trainingHistory: !!share.training && share.trainingHistory === true })} style={{ background: t.accent, color: t.onAccent, border: "none", borderRadius: 100, minHeight: 48, padding: "13px 38px", cursor: "pointer", fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.24em", fontSize: 12.5 }}>
+            {L("Uložit", "Save")}
           </button>
           <button type="button" onClick={onClose} style={{ ...tmButton(t), minHeight: 48 }}>
-            {firstRun ? L("Zpět bez uložení", "Back without saving") : L("Zavřít", "Close")}
+            {L("Zavřít", "Close")}
           </button>
         </div>
       </div>
   );
-  return <CenterSheet vrstva={90} title={firstRun ? L("Jméno, místnosti a sdílení", "Name, rooms and sharing") : L("Sdílení s trenérem", "Sharing with your coach")} onClose={onClose}>{content}</CenterSheet>;
+  return <CenterSheet vrstva={90} title={L("Sdílení s trenérem", "Sharing with your coach")} onClose={onClose}>{content}</CenterSheet>;
 }
 
 
@@ -14060,7 +14016,6 @@ export default function App() {
   const [guideRequest,setGuideRequest] = useState(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [member, setMember] = useState(null); // null = zjišťuje se / offline, false = brána
-  const [memberName, setMemberName] = useState("");
   // PWA · ikona na ploše musí být tatáž jako v osobní verzi — index.html klientského
   // projektu ji někdy nemá; doplníme odkazy za běhu (soubory /apple-touch-icon.png
   // a /manifest.webmanifest musí být nasazené vedle index.html).
@@ -14109,7 +14064,7 @@ export default function App() {
       }
       setAccountStatus(state.status);
       setAccountEmail(state.email || "");
-      if (typeof state.member === "boolean") { setMember(state.member); setMemberName(state.name); }
+      if (typeof state.member === "boolean") setMember(state.member);
       if (state.owner && ["ready", "membership"].includes(state.status)) setOwnerId(state.owner);
     };
     const unsubscribe = clientAccount.subscribe(reflect);
@@ -14124,12 +14079,6 @@ export default function App() {
     window.addEventListener("storage", storage); document.addEventListener("visibilitychange", verify);
     return () => { dead = true; unsubscribe(); window.removeEventListener("online", verify); window.removeEventListener("focus", verify); window.removeEventListener("pageshow", verify); window.removeEventListener("storage", storage); document.removeEventListener("visibilitychange", verify); };
   }, []);
-  const saveName = (name) => {
-    const v = String(name || "").trim();
-    if (v === memberName) return;
-    setMemberName(v);
-    clientFetch("/api/profile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: v }) }).catch(() => {});
-  };
   const [personalTarget,setPersonalTarget] = useState({});
   const [settingsSection,setSettingsSection] = useState(() =>
     typeof window !== "undefined" && new URLSearchParams(window.location.search).get("settings") === "ai" ? "account" : ""
@@ -15980,9 +15929,11 @@ export default function App() {
   // Uložená volba modulů z verze V1 se převede: vždy dostupné místnosti ze
   // seznamu zmizí (drží je CLIENT_ALWAYS) a nic,
   // co si člověk nezapnul, se nezapne.
-  // Coach commands change availability once, then remain the client's choice.
+  // A module command turns a null selection into an array. Wait until the
+  // client has finished or skipped setup so a background fetch can't dismiss it.
+  const setupComplete = Array.isArray(coll.modules);
   React.useEffect(() => {
-    if (!stateHydrated || member !== true || conflict || !ownerId) return;
+    if (!setupComplete || !stateHydrated || member !== true || conflict || !ownerId) return;
     let stopped = false, running = false;
     const current = () => !stopped && clientAccount.isCurrent(ownerId) && ownerLoad() === ownerId;
     const receive = async () => {
@@ -16004,7 +15955,7 @@ export default function App() {
     window.addEventListener("online", receive);
     document.addEventListener("visibilitychange", visible);
     return () => { stopped = true; window.clearInterval(timer); window.removeEventListener("focus", receive); window.removeEventListener("online", receive); document.removeEventListener("visibilitychange", visible); };
-  }, [stateHydrated, member, !!conflict, ownerId]);
+  }, [stateHydrated, member, !!conflict, ownerId, setupComplete]);
   const storedModules = migrateClientModules(coll.modules || null);
   const enabledModules = storedModules; // null = první spuštění → uvítání s výběrem
   React.useLayoutEffect(() => {
@@ -16210,6 +16161,20 @@ export default function App() {
 
   const guideRooms = [...CLIENT_ROOMS.filter(k => isEnabled(k) && !roomPlacement(navConfig, k, navDefaults).hidden), "memento", "mandala", "nastaveni"];
   const guideAllowed = member === true && stateHydrated && !conflict && accountStatus !== "changed";
+  const applyClientSetup = async ({ changes, home, look, saveName }) => {
+    const validate = () => {
+      if (!guideAllowed || !clientAccount.isCurrent(ownerId) || ownerLoad() !== ownerId) throw new Error("account-changed");
+      const current = _collRef.current;
+      if (settingsDataState.current?.conflict || applySetup(current, { changes, home }) === current) throw new Error("pages-changed");
+    };
+    validate();
+    if (saveName) await saveName();
+    validate();
+    persistColl(c => applySetup(c, { changes, home }));
+    if (look) setPreset(look.preset, look, null);
+    go(home);
+    setGuideOpen("intro");
+  };
   const finishGuide = (destination?: string) => {
     if (!guideAllowed) return;
     if (destination === "sharing") {
@@ -16272,7 +16237,6 @@ export default function App() {
   const workspaceScreen = clientWorkspaceScreen({ status: accountStatus, member, owner: clientAccount.documentOwner(), localOwner: ownerLoad(), device: readDeviceAccess() });
   // A direct intro link is a one-time view request. Leave the normal first
   // visit intact, and consume only our parameter before opening the sheet.
-  const setupComplete = enabledModules !== null;
   const introReady = workspaceScreen === "open" && guideAllowed && accountStatus === "ready" && !!ownerId;
   React.useLayoutEffect(() => {
     if (!introReady) return;
@@ -16637,17 +16601,16 @@ export default function App() {
         {guideAllowed && !pickerOpen && !setsOpen && !findOpen && !confirmBox && (!enabledModules || guideOpen === "help" || guideOpen === "intro") && (
           <ClientGuide key={ownerId || "offline"} t={t} lang={lang} firstRun={!enabledModules} replay={guideOpen === "intro"}
             rooms={guideRooms} delivery={tvDelivered()} sharing={!!enabledModules && !!coll.share?.training}
+            appearance={appearance} home={uiCfg().home} modules={MODULES} icons={NAV_ICONS}
+            canSave={!!ownerId} onApply={applyClientSetup}
             onLanguage={toggleLang} onExit={() => finishGuide()} onDestination={finishGuide} onTour={() => finishGuide("tour")} />
         )}
         {guideAllowed && pickerOpen && (
-          <ModulePicker
+          <SharingPicker
             t={t}
-            firstRun={!enabledModules}
-            current={enabledModules}
-            initialName={memberName}
             initialShare={enabledModules ? coll.share : null}
             nahled={(sh) => _sharePreview({ ...(_collRef.current || coll), share: sh }, _editsRef.current || edits)}
-            onConfirm={(list, name, share) => { persistColl((c) => ({ ...c, modules: list, share })); if (!enabledModules && name.trim()) saveName(name); setPickerOpen(false); const ownerP = page === "atomic" ? "praxe" : (page === "oblasti" || page === "cile") ? "kompas" : page; if (MOD_KEYS.includes(ownerP) && list.indexOf(ownerP) === -1) setPage(list[0] || "praxe"); }}
+            onConfirm={share => { persistColl(c => ({ ...startPrivately(c), share })); setPickerOpen(false); }}
             onClose={() => setPickerOpen(false)}
           />
         )}

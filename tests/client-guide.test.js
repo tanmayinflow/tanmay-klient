@@ -65,7 +65,7 @@ function harness(options={}) {
   const state = [], calls = [], exports = {};
   let i, tree;
   const props = {rooms, firstRun:true, lang:'cs', onExit:()=>calls.push('exit'), onTour:()=>calls.push('tour'),
-    onDestination:key=>calls.push(key), onLanguage:()=>{props.lang=props.lang==='cs'?'en':'cs';}, ...options};
+    onReplay:()=>calls.push('setup'), onDestination:key=>calls.push(key), onLanguage:()=>{props.lang=props.lang==='cs'?'en':'cs';}, ...options};
   const hooks = {...React, useRef:()=>({current:null}), useLayoutEffect:()=>{},
     useState(value) {
       const index=i++;
@@ -121,7 +121,7 @@ test('first visit with a plan leads to preview and can be skipped without a seco
   skip.click('Vstoupit bez sdílení');
   assert.deepEqual(skip.calls,['exit']);
   const settings=harness();
-  settings.click('Jméno, místnosti a sdílení');
+  settings.click('Sdílení s trenérem');
   assert.deepEqual(settings.calls,['sharing']);
 });
 
@@ -158,10 +158,12 @@ test('manual guide respects sharing, includes the existing anchored tour and has
   assert.doesNotMatch(limited.text(),/Strength basics|Try logging|How do I book/);
 });
 
-test('returning clients can replay the welcome from the top of the guide without redoing setup', () => {
-  const ui=harness({firstRun:false,sharing:true});
-  assert.ok(ui.text().indexOf('Spustit úvod znovu') < ui.text().indexOf('Kde najdu svůj plán?'));
-  ui.click('Spustit úvod znovu');
+test('returning clients can open setup from the guide and skip to the optional example', () => {
+  const menu=harness({firstRun:false,sharing:true});
+  assert.ok(menu.text().indexOf('Spustit úvod znovu') < menu.text().indexOf('Kde najdu svůj plán?'));
+  menu.click('Spustit úvod znovu');
+  assert.deepEqual(menu.calls, ['setup']);
+  const ui=harness({firstRun:false,sharing:true,replay:true});
   assert.match(ui.text(), /Úvod do aplikace/);
   assert.doesNotMatch(ui.text(), /Vstoupit bez sdílení|Sdílení výsledků je vypnuté|Jméno, místnosti/);
   ui.click('O jedno méně');
@@ -172,7 +174,7 @@ test('returning clients can replay the welcome from the top of the guide without
   assert.deepEqual(ui.calls, ['exit']);
 });
 
-test('direct replay opens the real plan welcome and never offers to reset an existing account', () => {
+test('skipping setup opens the real plan welcome and never offers to reset an existing account', () => {
   const ui=harness({firstRun:false,replay:true,lang:'en',delivery});
   assert.match(ui.text(), /Your plan is here/);
   assert.match(ui.text(), /Strength basics/);

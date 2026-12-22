@@ -32,6 +32,7 @@ try {
   check("studený start bez chyby stránky", errs.length === 0, errs.slice(0, 2).join(" | "));
   check("otisk vlastníka se zapsal", (await page.evaluate(() => localStorage.getItem("tm_owner_v1"))) === accountA.owner);
 
+  await page.getByRole("button", { name: /Skip setup|Přeskočit nastavení/i }).click();
   await page.getByRole("button", { name: /Enter without sharing|Vstoupit bez sdílení/i }).click();
   // Finishing the private welcome must not open another dialog.
   await page.locator(".tcg-dialog").waitFor({ state: "detached" });

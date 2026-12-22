@@ -23,7 +23,7 @@ export function createAccountFixture() {
         return perform('/api/me');
       }
       if (url.pathname === '/__peek') return perform('/api/state');
-      if (url.pathname !== '/api/me' && url.pathname !== '/api/state') return null;
+      if (!['/api/me', '/api/state', '/api/personal-profile'].includes(url.pathname)) return null;
       const method = request.method;
       const chunks = [];
       if (method !== 'GET' && method !== 'HEAD') for await (const chunk of request) chunks.push(chunk);

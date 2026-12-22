@@ -1,0 +1,82 @@
+/* The guide's paper remains still while the person tries different papers inside it. */
+.tcs.tcg-content { --side: clamp(22px,6.6vw,38px); padding-block: 12px 16px }
+.tcs .tcg-body { padding-top: 12px; scroll-padding-block: 12px }
+.tcs-steps {
+  display: flex; justify-content: space-between; gap: 8px; padding: 0;
+  margin: 4px var(--side) 0; list-style: none; font-size: 15px;
+}
+.tcs-steps li {
+  border-top: 2px solid #fff9ee55; padding-top: 8px; flex: 1;
+  display: flex; align-items: center; gap: 6px; justify-content: center;
+}
+.tcs-steps li[aria-current], .tcs-steps li[data-done=true] { border-color: currentColor }
+.tcs-steps li[aria-current] { font-weight: 700 }
+.tcs-steps li > span {
+  display: inline-grid; place-items: center; width: 21px; height: 21px;
+  border-radius: 50%; font-size: 13px; font-variant-numeric: tabular-nums;
+}
+.tcs-steps li[aria-current] > span { background: #fff9ee; color: #542f25 }
+.tcs-book {
+  display: grid; grid-template-columns: minmax(0,1fr) 35%; gap: 4px; align-items: center;
+  background: var(--look-paper); color: var(--look-text); border-radius: 9px;
+  margin: 20px 0; padding: 10px 12px 10px 22px;
+}
+.tcs-book small { font: 12px var(--tcg-tag); letter-spacing: .14em; text-transform: uppercase }
+.tcs-book strong {
+  margin-top: 6px; font: 400 clamp(27px,7vw,37px)/1.08 var(--tcg-title);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.tcs-book > span {
+  height: clamp(100px,17vh,155px); background-color: currentColor;
+  mask: var(--tree) center/contain no-repeat; -webkit-mask: var(--tree) center/contain no-repeat;
+}
+.tcs-field { display: grid; gap: 6px; font-size: 15px }
+.tcs-field :is(input, select) {
+  font: inherit; font-size: 17px; width: 100%; min-width: 0; box-sizing: border-box;
+  background: #fff9ee; color: #432720; border: 0; padding: 10px 13px;
+  min-height: 48px; border-radius: 8px; color-scheme: light;
+}
+.tcs-field :is(input, select):focus-visible { outline: 2px solid #fff9ee; outline-offset: 3px }
+.tcs-field input::placeholder { color: #7d635b }
+.tcs-error { font-size: 15px; font-weight: 600 }
+.tcs .tcs-error button, .tcs-theme button { text-decoration: underline; text-underline-offset: 4px }
+.tcs-theme { display: flex; align-items: center; justify-content: space-between; min-height: 40px; margin-top: 6px }
+.tcs-theme strong { font: 23px/1.1 var(--tcg-title) }
+.tcs-swatches { display: grid; grid-template-columns: repeat(6,minmax(44px,1fr)); row-gap: 4px }
+.tcs-swatches button { position: relative; border-radius: 36px }
+.tcs-swatches button > span {
+  width: 32px; height: 32px; border-radius: 50%; color: var(--ink); justify-content: center;
+  background: linear-gradient(40deg,var(--band) 27%,var(--page) 28%); border: 1px solid #fff9ee99;
+}
+.tcs-swatches button[aria-pressed=true] > span { outline: 2px solid #fff9ee; outline-offset: 3px }
+.tcs .tm-look-preview-dock button { font: 13px/1.15 var(--tcg-tag); min-width: 0; letter-spacing: .04em }
+.tcs .tcs-page {
+  display: grid; grid-template-columns: 24px minmax(0,1fr) 22px; gap: 12px; width: 100%;
+  min-height: 58px; padding: 9px 0; border-top: 1px solid #fff9ee38; line-height: 1.24; font-size: 17px;
+}
+.tcs-page small { display: block; font-size: 14px; color: #f7e6d6; margin-top: 3px }
+.tcs-mark { width: 20px; height: 20px; border: 1px solid currentColor; border-radius: 50%; justify-content: center }
+.tcs-page[aria-pressed=true] .tcs-mark { background: #fff9ee; color: #542f25; border-color: #fff9ee }
+.tcs-recap { text-align: center; font-size: 15px; margin-bottom: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.tcs .tcg-foot { grid-template-columns: minmax(0,1fr) }
+@media (hover:hover) {
+  .tcs-swatches button:hover > span { outline: 1px solid currentColor; outline-offset: 3px }
+  .tcs .tcs-page:hover { background: #fff9ee10 }
+}
+@media (max-width: 339px) {
+  .tcs-swatches { grid-template-columns: repeat(4,minmax(44px,1fr)) }
+  .tcs-steps { font-size: 14px; gap: 5px }
+  .tcs-steps li { gap: 2px }
+  .tcs-steps li:not([aria-current]) > span { display: none }
+}
+@media (max-height: 675px) {
+  .tcs.tcg-content { padding-block: 6px 12px }
+  .tcs .tcg-body { padding-top: 6px }
+  .tcs .tcg-body h2 { font-size: 28px }
+  .tcs-book { margin: 10px 0; padding-block: 5px }
+  .tcs-book > span { height: 78px }
+  .tcs .tcg-foot { padding-top: 6px }
+}
+@media (max-height: 500px) {
+  .tcs .tcg-foot .tcs-recap { flex: 1 1 100%; margin-bottom: 0 }
+}
