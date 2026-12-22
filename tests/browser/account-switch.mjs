@@ -33,7 +33,9 @@ try {
   check("otisk vlastníka se zapsal", (await page.evaluate(() => localStorage.getItem("tm_owner_v1"))) === accountA.owner);
 
   await page.getByRole("button", { name: /Enter without sharing|Vstoupit bez sdílení/i }).click();
-  await page.getByRole("button", { name: /Close guide|Zavřít průvodce/i }).click();
+  // Finishing the private welcome must not open another dialog.
+  await page.locator(".tcg-dialog").waitFor({ state: "detached" });
+  check("vstup bez sdílení neotevřel další prohlídku", await page.locator(".tm-app-guide-panel").count() === 0);
   await page.getByRole("tab", { name: /^(morning|ráno)$/i }).click();
   const note = page.getByRole("textbox", { name: /Today I am|Dnes jsem/i });
   await note.fill("SYNTHETIC-ACCOUNT-A");

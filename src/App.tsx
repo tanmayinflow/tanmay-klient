@@ -75,6 +75,8 @@ import { davidFor } from "./shared/ui/davidArt.js";
 import { ExerciseAtlasImage, EmptyExerciseImage } from './shared/ui/ExerciseAtlasImage.jsx';
 import { TogetherPage, TogetherIcon } from "./shared/ui/together.jsx";
 import { AppGuide } from "./shared/ui/appGuide.jsx";
+import { ClientGuide } from "./ClientGuide.jsx";
+import { guideDestination, startPrivately } from "./clientGuide.js";
 import { APP_GUIDE_VERSION } from "./shared/product/appGuide.js";
 import { GuideNavigationProvider, useGuideAction } from "./shared/ui/guideNavigation.jsx";
 import {createSettingsUI,setButton,setHint} from "./shared/ui/settingsControls.jsx";
@@ -128,7 +130,7 @@ import { detectLang, setLang as tmSetLang, getLang, L, LV, GS, PL, tvar } from "
 import { navGroupsFor, dockTabsFor, ROOM_COPY } from "./shared/product/rooms.js";
 import {
   ROLES, deriveCapabilities, roomVisible,
-  CLIENT_ALWAYS, CLIENT_OPTIONAL, migrateClientModules,
+  CLIENT_OPTIONAL, migrateClientModules,
 } from "./shared/product/roles.js";
 import { applyClientModuleCommands, moduleCommandRevisions } from "./shared/product/clientModules.js";
 import { assignedTrainingShare, isCoachAssignedSession } from "./training/coachShare.js";
@@ -12486,7 +12488,7 @@ function TvClientRunner({ sessionId, onClose, onOpenEx, reply }: { sessionId: st
               <TEffort value={eff} onChange={value=>{setEff(value);patch(s=>({...s,effort:value}));}} />
             </div>
             <label style={{fontFamily:FONT_BODY,color:t.textSec}}><input type="checkbox" checked={pain} onChange={e=>{const value=e.target.checked;setPain(value);patch(s=>({...s,painJoints:value?["reported"]:[]}));}}/>{L("Při cvičení se objevila bolest", "I experienced pain while exercising")}</label>
-            {pain?<p>{L("Bolestivý cvik neopakuj. Do poznámky napiš, kde a při čem se bolest objevila, a domluv úpravu s trenérem.", "Do not repeat the painful exercise. Note where and when it occurred and agree on an adjustment with your coach.")}</p>:null}
+            {pain?<p>{L("Bolestivý cvik neopakuj. Toto políčko ani soukromou poznámku trenér nevidí. Napiš mu přímo, kde a při čem se bolest objevila, a domluv s ním úpravu.", "Do not repeat the painful exercise. Your coach cannot see this checkbox or your private note. Contact them directly to discuss what hurt and how to adjust the workout.")}</p>:null}
             <details><summary>{L("Technika k probrání", "Technique to discuss")}</summary>{ses.blocks.map(b=><label key={b.id} style={{display:"block",padding:"7px 0"}}><input type="checkbox" checked={technique.includes(b.id)} onChange={()=>{const next=technique.includes(b.id)?technique.filter(id=>id!==b.id):[...technique,b.id];setTechnique(next);patch(s=>({...s,blocks:s.blocks.map(x=>({...x,techniqueFlagged:next.includes(x.id)}))}));}}/>{tvName(tvClientRec(st, b.exId)) || TL(b.name)}</label>)}</details>
             <label style={{ display: "grid", gap: 5, color: t.textSec, fontFamily: FONT_BODY, fontSize: 14 }}>
               {L("Moje soukromá poznámka", "My private note")}
@@ -12864,6 +12866,12 @@ function PageTrenink() {
   const [run, setRun] = useState(null);
   React.useEffect(() => {
     const target = st.openTarget;
+    if (target?.kind === "trainingView") {
+      const view = { "trenink.plan": "plan", "trenink.library": "knihovna", "trenink.results": "zaznam" }[target.id];
+      if (view) setTab(view);
+      st.setOpenTarget(null);
+      return;
+    }
     if (target?.kind !== "trainingSession") return;
     const session = st.tvSessionOf(target.id);
     if (session?.state === "done" && !session.who) setRun(session.id);
@@ -13110,313 +13118,9 @@ function OfflineBadge() {
 }
 
 
-// ---- PRŮVODCE · one quiet tour, four faces: owner / client × desktop / phone.
-// Client builds: TM_GUIDE_VARIANT = "client" (+ TM_GUIDE_AUTOSHOW = true → opens
-// once on first launch, remembers via localStorage "tmGuideSeen").
-/* PRŮVODCE MÁ VERZI, NE JEN VLAJKU.
-   Nová významná verze se smí ukázat i tomu, kdo starou už viděl. Starý
-   `tmGuideSeen` se čte jako verze 1 a nikdy se nemaže; nic jiného
-   v nastavení se tím nedotkne. */
+// First visit belongs to this account's hydrated setup, never to a browser-wide
+// version flag. Keep the existing in-place tour available on request.
 const TM_GUIDE_VERZE = APP_GUIDE_VERSION;
-const tmGuideVidel = () => {
-  try {
-    const v = parseInt(localStorage.getItem("tmGuideVersion") || "", 10);
-    if (!isNaN(v)) return v;
-    return localStorage.getItem("tmGuideSeen") ? 1 : 0;
-  } catch { return 0; }
-};
-const tmGuideOznac = () => { try { localStorage.setItem("tmGuideVersion", String(TM_GUIDE_VERZE)); } catch {} };
-
-// Průvodce se v klientské aplikaci smí otevřít jednou při prvním spuštění
-// a pak už jen tehdy, když přijde významně nová verze.
-const TM_GUIDE_AUTOSHOW = true;
-const TM_GUIDE_VARIANT = "client"; // "owner" | "client"
-
-function TmGuide({ onClose }) {
-  const { t } = useT();
-  const [gi, setGi] = useState(0);
-  const isM = typeof window !== "undefined" && (window.matchMedia ? window.matchMedia("(max-width: 820px)").matches : window.innerWidth <= 820);
-  const client = TM_GUIDE_VARIANT === "client";
-
-  // ---- skici · malé kresby místo dlouhých vět ----
-  const bx = (extra) => ({ background: t.card, border: `1px solid ${t.borderSoft}`, borderRadius: 8, boxShadow: t.shadow, ...extra });
-  const VisRooms = (
-    <div style={{ display: "flex", gap: 8, alignItems: "flex-end", justifyContent: "center" }}>
-      <div style={bx({ width: 44, height: 34 })} />
-      <div style={bx({ width: 52, height: 44, boxShadow: t.shadowLift, borderColor: hexA(t.accent, 0.5) })} />
-      <div style={bx({ width: 44, height: 34 })} />
-    </div>
-  );
-  const VisCal = (
-    <div style={{ display: "flex", gap: 5, justifyContent: "center" }}>
-      {[0.9, 0, 0.5, 1, 0, 0.35, 0].map((o, i) => (
-        <div key={i} style={bx({ width: 26, height: 26, boxShadow: "none", border: i === 3 ? `1.5px solid ${t.accent}` : `1px solid ${t.borderSoft}`, display: "flex", alignItems: "flex-end", justifyContent: "center", paddingBottom: 4 })}>
-          <span style={{ width: 5, height: 5, borderRadius: "50%", background: o ? hexA(t.accent, 0.35 + o * 0.65) : "transparent" }} />
-        </div>
-      ))}
-    </div>
-  );
-  const VisStrip = (
-    <div style={{ display: "flex", gap: 5, justifyContent: "center", alignItems: "center" }}>
-      {[0, 1, 2, 3, 4].map((i) => (
-        <div key={i} style={bx({ width: i === 2 ? 34 : 28, height: i === 2 ? 40 : 34, boxShadow: i === 2 ? t.shadowLift : "none", border: i === 2 ? `1.5px solid ${t.accent}` : `1px solid ${t.borderSoft}`, background: i === 2 ? t.activeNav : t.card, display: "flex", alignItems: "flex-end", justifyContent: "center", paddingBottom: 4 })}>
-          <span style={{ width: 4, height: 4, borderRadius: "50%", background: i % 2 ? t.sage : hexA(t.accent, 0.8) }} />
-        </div>
-      ))}
-    </div>
-  );
-  const VisCards = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 5, alignItems: "center" }}>
-      <div style={bx({ width: 150, height: 18, boxShadow: "none" })} />
-      <div style={bx({ width: 160, height: 24, boxShadow: t.shadowLift, borderColor: hexA(t.accent, 0.45) })} />
-      <div style={bx({ width: 150, height: 18, boxShadow: "none", opacity: 0.65 })} />
-    </div>
-  );
-  const VisCompass = (
-    <div style={{ display: "flex", gap: 6, justifyContent: "center", alignItems: "center", flexWrap: "wrap" }}>
-      {[t.sage, t.sand, hexA(t.accent, 0.8)].map((c, i) => (
-        <div key={i} style={bx({ borderRadius: 999, padding: "4px 12px", boxShadow: "none", display: "flex", alignItems: "center", gap: 6 })}>
-          <span style={{ width: 6, height: 6, borderRadius: "50%", background: c }} />
-          <span style={{ width: 26 + i * 8, height: 5, borderRadius: 3, background: t.borderSoft }} />
-        </div>
-      ))}
-    </div>
-  );
-  const VisNotes = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "center" }}>
-      <div style={bx({ width: 160, height: 16, boxShadow: "none", borderStyle: "dashed", display: "flex", alignItems: "center", paddingLeft: 8 })}><span style={{ color: t.sand, fontSize: 10, lineHeight: 1 }}><FamilyIcon id="add" size={16} label={L("Přidat","Add")} style={{ display: "inline-block", verticalAlign: "middle" }} /></span></div>
-      <div style={bx({ width: 160, height: 20, boxShadow: "none", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 8px" })}>
-        <span style={{ width: 54, height: 5, borderRadius: 3, background: t.borderSoft }} />
-        <span style={{ fontFamily: FONT_TAG, fontSize: 8, letterSpacing: "0.1em", color: t.sage }}>8/10</span>
-      </div>
-    </div>
-  );
-  const VisWorld = (
-    <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
-      <div style={bx({ width: 70, height: 38, display: "flex", alignItems: "center", justifyContent: "center", gap: 5 })}><span style={{ width: 14, height: 14, borderRadius: "50%", border: `1.5px solid ${t.sand}` }} /><span style={{ width: 24, height: 5, borderRadius: 3, background: t.borderSoft }} /></div>
-      <div style={bx({ width: 70, height: 38, display: "flex", alignItems: "flex-end", justifyContent: "center", gap: 4, paddingBottom: 6 })}>{[14, 20, 9].map((h, i) => <span key={i} style={{ width: 9, height: h, borderRadius: 2, background: i === 1 ? hexA(t.accent, 0.7) : t.borderSoft }} />)}</div>
-    </div>
-  );
-  const VisDock = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 7, alignItems: "center" }}>
-      <div style={{ fontFamily: FONT_BODY, fontSize: 12, color: t.textMuted, display: "flex", gap: 10, alignItems: "center" }}><FamilyIcon id="back" size={12} label={L("Zpět","Back")} style={{ display: "inline-block", verticalAlign: "middle" }} /><div style={bx({ width: 56, height: 30, boxShadow: t.shadowLift })} /><FamilyIcon id="forward" size={12} label={L("Dále","Next")} style={{ display: "inline-block", verticalAlign: "middle" }} /></div>
-      <div style={bx({ borderRadius: 999, padding: "6px 12px", display: "flex", gap: 9, alignItems: "center" })}>
-        {[0, 1, 2, 3].map((i) => <span key={i} style={{ position: "relative", width: 13, height: 13, borderRadius: 4, background: i === 1 ? hexA(t.accent, 0.8) : t.borderSoft }}>{i === 1 && <span style={{ position: "absolute", top: -7, left: "50%", transform: "translateX(-50%)", width: 12, height: 2, borderRadius: 2, background: t.accent }} />}</span>)}
-        <span style={{ width: 1, height: 14, background: t.borderSoft }} />
-        <span style={{ fontSize: 10, color: t.textMuted, lineHeight: 1 }}><FamilyIcon id="menu" size={16} label={L("Nabídka","Menu")} style={{ display: "inline-block", verticalAlign: "middle" }} /></span>
-      </div>
-    </div>
-  );
-  const VisLock = (
-    <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
-      <div style={bx({ borderRadius: 999, padding: "4px 12px", boxShadow: "none", display: "flex", gap: 6, alignItems: "center" })}><span style={{ fontSize: 9, color: t.textMuted }}>●</span><span style={{ width: 34, height: 5, borderRadius: 3, background: t.borderSoft }} /></div>
-      <div style={bx({ borderRadius: 999, padding: "4px 12px", boxShadow: "none", borderColor: t.accent, background: t.activeNav, display: "flex", gap: 6, alignItems: "center" })}><span style={{ fontSize: 10, color: t.accent }}><FamilyIcon id="edit" size={16} label={L("Upravit","Edit")} style={{ display: "inline-block", verticalAlign: "middle" }} /></span><span style={{ width: 34, height: 5, borderRadius: 3, background: hexA(t.accent, 0.4) }} /></div>
-    </div>
-  );
-
-  // ---- kroky · stručně, bez balastu ----
-  /* PATNÁCT KROKŮ · shodných s Main App, jen tam, kde se svět klienta liší,
-     mluví jeho jazykem: plán připravuje trenér, Memento mori je vypnuté,
-     dokud si ho sám nezapne. Ilustrace zůstávají tam, kde skutečně něco
-     ukazují; jinde by byly jen ozdoba. */
-  const steps = [
-    {
-      vis: VisRooms, kicker: L("Než začneš", "Before you start"),
-      title: L("Praxe, která drží", "A practice that holds"),
-      body: L("Tahle aplikace tě nemá řídit ani hodnotit. Drží jedno místo pro záměr, skutečný průběh a návrat. Smysl nevzniká z toho, že všechno splníš. Vzniká z toho, že se k praxi můžeš znovu vrátit.",
-              "This app is not here to run you or to grade you. It holds one place for the intention, for what actually happened, and for coming back. Meaning does not come from completing everything. It comes from being able to return."),
-      tips: [],
-    },
-    {
-      ic: "praxe", vis: VisCal, kicker: L("Praxe", "Practice"),
-      title: L("Jeden den. Jeden rytmus.", "One day. One rhythm."),
-      body: L("Ráno pojmenuješ, co chceš nést. Přes den zaznamenáš, co se skutečně stalo. Večer uznáš den, vezmeš si z něj podstatné a připravíš první krok. Jedna karta drží celý rytmus.",
-              "In the morning you name what you want to carry. Through the day you record what actually happened. In the evening you acknowledge the day, take what matters from it and set up the first step. One card holds the whole rhythm."),
-      tips: [],
-    },
-    {
-      kicker: L("Ráno", "Morning"),
-      title: L("Dnes jsem", "Today I am"),
-      body: L("Není to úkol ani afirmace. Krátce si připomeneš charakter a příběhy, které chceš dnes držet. Pojmenuj jen to, co je dnes skutečně tvoje.",
-              "This is not a task and not an affirmation. You briefly recall the character and the stories you want to carry today. Name only what is actually yours today."),
-      tips: [],
-    },
-    {
-      kicker: L("Přes den", "Through the day"),
-      title: L("Záznam, ne rozsudek", "A record, not a verdict"),
-      body: L("Klepnutím označíš návyk jako splněný. Podržením ho vědomě odložíš. Obojí se počítá do splnění dne i do série.",
-              "Tap a habit to complete it. Hold to deliberately set it aside. Both count towards the day and your streak."),
-      tips: [L("Návyky jsou tvoje. Vezmi si z příkladů, nebo si založ vlastní.", "The habits are yours. Take from the examples or create your own.")],
-    },
-    {
-      vis: <Bindu size={9} />, kicker: L("Praxe", "Practice"),
-      title: L("Den držen", "The day held"),
-      body: L("Když se podaří držet celou zvolenou praxi, objeví se tichá pečeť. Je to uznání tohoto konkrétního dne. Není to známka tvé hodnoty ani požadavek na zítřek.",
-              "When the whole chosen practice is held, a quiet seal appears. It acknowledges this particular day. It is not a mark of your worth and not a demand on tomorrow."),
-      tips: [L("Sérii perfektních dnů najdeš v Přehledu. Na dnešek máš čas do půlnoci.", "The overview shows your streak of perfect days. You have until midnight to finish today.")],
-    },
-    {
-      kicker: L("Tělo", "Body"),
-      title: L("Čtyři údaje. Čtyři různé věci.", "Four readings. Four different things."),
-      body: L("Spánek popisuje podmínky, ve kterých den začal. Nálada jeho emoční tón. Energie kapacitu, kterou máš právě k dispozici. Potenciál dne je tvůj odhad, kolik dnes můžeš nést bez zbytečného přetlačování.",
-              "Sleep describes the conditions the day began in. Mood is its emotional tone. Energy is the capacity available to you right now. Day potential is your estimate of how much you can carry today without pushing needlessly."),
-      tips: [L("Jedno číslo nic nedokazuje. Smysl vzniká až v opakujících se souvislostech.", "One number proves nothing. Meaning appears in repeating patterns.")],
-    },
-    {
-      kicker: L("Tělo", "Body"),
-      title: L("Tři znamení", "Three marks"),
-      body: L("Miska připomíná soustředění na vděčnost a spojení s ní. Diamant kultivování vznešeného záměru, bódhičitty. Kruh chvíli, kdy se záměr a vnitřní kontemplace projevily ve skutečném jednání.",
-              "The bowl recalls connecting with gratitude. The diamond recalls cultivating the noble intention of bodhicitta. The circle marks intention and inner contemplation taking form in real action."),
-      tips: [L("Nejsou to úkoly ani skóre. Jen tiché značky, že se to dnes stalo.", "They are not tasks and not scores. Just quiet marks that it happened today.")],
-    },
-    {
-      kicker: L("Tělo", "Body"),
-      title: L("Motiv dne", "The day's motif"),
-      body: L("Jedna krátká věta může dát dni jméno, aniž ho uzavře do hodnocení. Až se k záznamům vrátíš, začnou být vidět motivy, které se opakují.",
-              "One short line can give the day a name without closing it into a judgement. When you come back to the records, the motifs that repeat start to show."),
-      tips: [],
-    },
-    {
-      ic: "kompas", vis: VisCompass, kicker: L("Kompas", "Compass"),
-      title: L("Krajina, cíl, dnešní krok", "Landscape, goal, today's step"),
-      body: L("Krajina je dlouhodobý směr. Cíl je konkrétní místo, ke kterému se dá dojít. Dnešní krok přenese cíl do skutečného dne. Kompas ukazuje směr, ale nerozhoduje za tebe.",
-              "A landscape is a long-term direction. A goal is a concrete place you can reach. Today's step carries the goal into an actual day. The compass shows direction. It does not decide for you."),
-      tips: [],
-    },
-    {
-      ic: "trenink", vis: VisStrip, kicker: L("Trénink", "Training"),
-      title: L("Plán a skutečnost", "The plan and what happened"),
-      body: L("Plán připravuje trenér. Ty zapisuješ skutečný průběh. Záznam plán nepřepisuje, ale dává trenérovi podklad pro další rozhodnutí.",
-              "Your trainer prepares the plan. You record what actually happened. The record does not overwrite the plan. It gives your trainer something real to decide from."),
-      tips: [],
-    },
-    {
-      ic: "terminy", vis: VisCal, kicker: L("Termíny", "Sessions"),
-      title: L("Kdy se vidíte", "When you meet"),
-      body: L("Uvidíš nejbližší termín, volné časy, svůj zůstatek kreditů a historii. Rezervovat, přesunout i zrušit můžeš v mezích, které jsou u každé služby napsané. Cizí rezervace ani trenérův kalendář nevidíš.",
-              "You see the next session, the free slots, your credit balance and the history. You can book, reschedule and cancel yourself within the rules written next to each service. You never see anyone else's booking or your trainer's calendar."),
-      tips: [L("Zrušení má svůj následek na kredit. Je vidět dřív, než potvrdíš.", "Cancelling has a consequence for your credit. You see it before you confirm.")],
-    },
-    {
-      kicker: L("Tvoje", "Yours"),
-      title: L("Deník a Zápisník jsou jen tvoje", "Journal and Notebook are yours alone"),
-      body: L("Obě místnosti jsou vypnuté, dokud si je neotevřeš v Nastavení → Stránky a navigace. Trenér k jejich obsahu nemá žádnou cestu, ani přes aplikaci, ani přes server. Nevidí text, názvy ani počty.",
-              "Both rooms stay closed until you open them in Settings → Pages and navigation. Your trainer has no path to what is inside. Not through the app, not through the server. No text, no titles, no counts."),
-      tips: [L("Zavření místnosti nic nemaže. Zápisy zůstanou, jen zmizí z navigace.", "Closing a room deletes nothing. The entries stay, they just leave the navigation.")],
-    },
-    {
-      kicker: L("Sdílení", "Sharing"),
-      title: L("Co uvidí Kryštof, rozhoduješ ty", "You decide what Kryštof sees"),
-      body: L("Sdílet jde průběh návyků za posledních třicet dní, názvy a stav vybraných cílů a tvoje odcvičené části plánu. Nic víc. Ohlédnutí, Deník, Zápisník, Memento ani přílohy se neposílají nikdy, ani souhrnem.",
-              "You can share the last thirty days of habit progress, the names and status of selected goals, and what you trained from the plan. Nothing else. The evening review, Journal, Notebook, Memento and attachments are never sent. Not even as a summary."),
-      tips: [L("Vypnutí platí hned a dosavadní souhrn se zneplatní. Nastavení najdeš pod Sdílení s trenérem.", "Switching it off applies immediately and voids the previous summary. Find it in Settings → Sharing with your coach.")],
-    },
-    {
-      kicker: L("Bez signálu", "Offline"),
-      title: L("Psát můžeš i bez signálu", "You can write without a signal"),
-      body: L("Praxe, zápisy i tréninkový záznam fungují offline a odešlou se, až bude spojení. Rezervace a změna sdílení potřebují server. Bez signálu se o ně nepokusí a řeknou to.",
-              "Practice, writing and the training log work offline and go up when the connection returns. Booking and changing what you share need the server. Offline they will not pretend, they will say so."),
-      tips: [],
-    },
-    {
-      kicker: L("Večer", "Evening"),
-      title: L("Ohlédnutí otevírá zítřek", "The review opens tomorrow"),
-      body: L("Nejdřív uznáš, co dnes stálo za povšimnutí. Potom si vezmeš to, co nechceš ztratit. Nakonec pojmenuješ jeden konkrétní první krok pro zítřek.",
-              "First you acknowledge what was worth noticing today. Then you take what you do not want to lose. Last you name one concrete first step for tomorrow."),
-      tips: [L("Jít hlouběji je možnost, ne povinnost.", "Going deeper is an option, not a duty.")],
-    },
-    {
-      ic: "prameny", vis: VisNotes, kicker: L("Prameny", "Sources"),
-      title: L("Co si nést dál", "What to carry forward"),
-      body: L("Kniha, film nebo rozhovor nejsou cenné počtem dokončených kusů. Pramen drží jednu větu, zkušenost nebo poznání, které má smysl přenést do vlastní praxe.",
-              "A book, a film or a conversation is not valuable for the number of items finished. A source holds one sentence, experience or insight worth carrying into your own practice."),
-      tips: [],
-    },
-    {
-      kicker: L("Volitelně", "Optional"),
-      title: L("Memento mori", "Memento mori"),
-      body: L("Memento mori je prostor pro vědomé připomenutí konečnosti a toho, na čem záleží. Není povinné a nic neslibuje.",
-              "Memento mori is a space for a deliberate reminder of finitude and of what matters. It is not required and it promises nothing."),
-      tips: [L("Zůstává vypnuté, dokud si ho nezapneš v Nastavení. Připomínky mají vlastní souhlas.", "It stays off until you switch it on yourself in Settings. Reminders have their own separate consent.")],
-    },
-    {
-      vis: isM ? VisDock : VisLock, kicker: L("Ovládání", "Getting around"),
-      title: L("Struktura má uvolnit pozornost", "Structure is there to free attention"),
-      body: isM
-        ? L("Na telefonu drží hlavní místnosti spodní dok. Obsah se mění, ale hlavní místa zůstávají stejná, pro snadnou orientaci při každém návratu.",
-            "On a phone the main rooms live in the bottom dock. The content changes, but the main places stay where they are, so you do not have to find your bearings every time.")
-        : L("Na počítači vidíš hlavní místnosti v boční navigaci. Obsah se mění, ale hlavní místa zůstávají stejná, pro snadnou orientaci při každém návratu.",
-            "On a computer you see the main rooms in the side navigation. The content changes, but the main places stay where they are, so you do not have to find your bearings every time."),
-      tips: [L("Esc zavírá okna.", "Esc closes windows.")],
-    },
-    {
-      vis: <Bindu size={10} />, kicker: L("Konec", "The end"),
-      title: L("Drž svou praxi", "Hold the practice"),
-      body: L("Důvěřuj tělu. Drž svou praxi. Naslouchej divočině. Zbytek se ukáže v opakování.",
-              "Trust the body. Hold the practice. Listen to the wild. The rest shows up in the repetition."),
-      tips: [L("Průvodce je kdykoli v Nastavení.", "This guide is always in Settings.")],
-    },
-  ];
-
-  const n = steps.length;
-  const st0 = steps[Math.max(0, Math.min(gi, n - 1))];
-  const close = () => { tmGuideOznac(); onClose(); };
-  React.useEffect(() => {
-    const h = (e) => {
-      if (e.key === "Escape") close();
-      else if (e.key === "ArrowRight") setGi((x) => Math.min(x + 1, n - 1));
-      else if (e.key === "ArrowLeft") setGi((x) => Math.max(x - 1, 0));
-    };
-    window.addEventListener("keydown", h);
-    const prev = document.body.style.overflow; document.body.style.overflow = "hidden";
-    return () => { window.removeEventListener("keydown", h); document.body.style.overflow = prev; };
-  }, []);
-  const Ic = st0.ic ? NAV_ICONS[st0.ic] : null;
-  return createPortal(
-    <div onClick={close} className="tm-cs-veil" style={{ position: "fixed", inset: 0, zIndex: 90, background: t.overlay, display: "flex", alignItems: "center", justifyContent: "center", padding: "4vh 16px", animation: "tmDim .25s ease both" }}>
-      <div onClick={(e) => e.stopPropagation()} className="tm-scroll tm-centersheet" style={{ width: "min(560px, 96vw)", maxHeight: "min(86vh, 680px)", overflowY: "auto", background: t.bg, border: `1px solid ${t.border}`, borderRadius: 18, boxShadow: t.shadowLift, padding: "22px clamp(18px, 3vw, 30px) 22px", animation: "tmSheetIn .24s cubic-bezier(.23,.62,.22,.99) both", display: "flex", flexDirection: "column" }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
-          <span style={{ fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.22em", fontSize: 12, color: t.accent }}>{L("Průvodce", "Guide")} · {gi + 1} / {n}</span>
-          <button onClick={close} title="Esc" style={{ background: t.card, border: `1px solid ${t.borderSoft}`, borderRadius: 999, width: 30, height: 30, cursor: "pointer", color: t.textMuted, fontSize: 15, lineHeight: 1 }}><FamilyIcon id="close" size={16} style={{ display: "inline-block", verticalAlign: "middle" }} /></button>
-        </div>
-        <div key={gi} className="tm-view" style={{ flex: 1, minHeight: 230 }}>
-          {Ic && <div style={{ display: "flex", justifyContent: "center", marginBottom: 8, color: t.sand }}>{React.createElement(Ic, { size: 30 })}</div>}
-          <div style={{ fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.18em", fontSize: 11, color: t.sage, textAlign: "center", marginBottom: 5 }}>{st0.kicker}</div>
-          <div style={{ fontFamily: FONT_DISPLAY, fontWeight: 400, fontSize: 24, lineHeight: 1.22, color: t.heading, textAlign: "center", marginBottom: 12 }}>{st0.title}</div>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: 58, marginBottom: 12 }}>{st0.vis}</div>
-          <p style={{ fontFamily: FONT_BODY, fontSize: 14, lineHeight: 1.6, color: t.textSec, textAlign: "center", margin: "0 auto 12px", maxWidth: 420 }}>{st0.body}</p>
-          {st0.tips.length > 0 && (
-            <div style={{ maxWidth: 420, margin: "0 auto" }}>
-              {st0.tips.map((tip, i) => (
-                <div key={i} style={{ display: "flex", gap: 9, alignItems: "flex-start", padding: "3px 0" }}>
-                  <span style={{ display: "inline-flex", alignItems: "center", height: "1.55em", fontSize: 13, flexShrink: 0 }}><Bindu size={4} /></span>
-                  <span style={{ fontFamily: FONT_BODY, fontSize: 13, lineHeight: 1.55, color: t.textMuted }}>{tip}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 16 }}>
-          <button onClick={() => setGi((x) => Math.max(x - 1, 0))} disabled={gi === 0} style={{ background: "transparent", border: `1px solid ${gi === 0 ? t.borderSoft : t.border}`, borderRadius: 20, padding: "7px 16px", cursor: gi === 0 ? "default" : "pointer", color: gi === 0 ? t.textMuted : t.text, fontFamily: FONT_BODY, fontSize: 13, opacity: gi === 0 ? 0.5 : 1 }}>{L("‹ Zpět", "‹ Back")}</button>
-          {/* Tečka je vidět sedmipixelová, ale palec má kam šlápnout: hitbox
-              má 26 px, jak žádá zbytek domu. Dřív se do ní netrefil nikdo. */}
-          <span style={{ flex: 1, display: "flex", justifyContent: "center", gap: 0, flexWrap: "wrap" }}>
-            {steps.map((_, i) => (
-              <button key={i} onClick={() => setGi(i)} title={String(i + 1)} aria-label={L("Krok ", "Step ") + (i + 1)} aria-current={i === gi ? "step" : undefined}
-                style={{ width: 26, height: 26, padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", background: "transparent", border: "none", cursor: "pointer" }}>
-                <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: "50%", background: i === gi ? t.accent : t.border, transition: "background .2s ease, transform .2s ease", transform: i === gi ? "scale(1.3)" : "none" }} />
-              </button>
-            ))}
-          </span>
-          {gi < n - 1
-            ? <button onClick={() => setGi((x) => Math.min(x + 1, n - 1))} className="tm-cta" style={{ background: t.accent, color: t.bg, border: "none", borderRadius: 20, padding: "8px 22px", cursor: "pointer", fontFamily: FONT_BODY, fontSize: 13.5 }}>{L("Další ›", "Next ›")}</button>
-            : <button onClick={close} className="tm-cta" style={{ background: t.accent, color: t.bg, border: "none", borderRadius: 20, padding: "8px 22px", cursor: "pointer", fontFamily: FONT_BODY, fontSize: 13.5 }}>{L("Začít", "Begin")}</button>}
-        </div>
-      </div>
-    </div>,
-    document.body
-  );
-}
 
 /* ════════════════════════════════════════════════════════════════════════
    TERMÍNY · rezervace pro klienta
@@ -13997,9 +13701,6 @@ function BkcKniha({ refresh = 0, open: otevreno, onOpen: setOtevreno }) {
 //
 // Prameny, soukromé psaní a Spolu jsou volitelné. Všechno je ve výchozím stavu
 // vypnuté: nikdo nemá být postaven před prázdný deník, který si nevyžádal.
-const ALWAYS_ROOMS = CLIENT_ALWAYS.map((k) => ({
-  key: k, cz: ROOM_COPY[k].cz, en: ROOM_COPY[k].en,
-}));
 const MODULES = [
   { key: "prameny", icon: <TmIcPrameny size={20}/>, label: "Sources", lcs: "Prameny", dcs: "Podklady a inspirace pro tvoji praxi.", den: "Resources and inspiration for your practice." },
   { key: "spolu", icon: <TogetherIcon size={20}/>, label: "Together", lcs: "Spolu", dcs: "Soukromý cyklus a společné plány. Sdílení určuješ ty.", den: "Private cycle tracking and shared plans. You choose what to share." },
@@ -14142,7 +13843,6 @@ function InviteGate() {
  *  Motiv se bere z tokenů, ne z pevných barev — jinak by uvítání svítilo
  *  tmavě i v Linen a bylo by to první, co člověk v domě uvidí jinak. */
 function ModulePicker({ t, firstRun, current, initialName, initialShare, nahled, onConfirm, onClose }) {
-  const [customize, setCustomize] = useState(false);
   const [sel, setSel] = useState(() => current || []);
   const [name, setName] = useState(initialName || "");
   const [share, setShare] = useState(() => ({ habits: false, goals: false, training: false, ...(initialShare || {}) }));
@@ -14169,27 +13869,9 @@ function ModulePicker({ t, firstRun, current, initialName, initialShare, nahled,
   const content = (
       <div style={{ width: "100%", minWidth: 0, boxSizing: "border-box", textAlign: "center" }}>
         {firstRun && <>
-        <Wordmark block size={40} ground={t.bg} dot={{ top: 5, left: 4 }} />
-        <div style={{ fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.3em", fontSize: 11, color: t.accentInk || t.accent, marginTop: 14 }}>
-          {firstRun ? L("Vítej ve svém prostoru", "Welcome to your space") : L("Soukromé místnosti a sdílení", "Private rooms and sharing")}
-        </div>
-        <div style={{ fontFamily: FONT_BODY, fontSize: 14.5, color: t.textSec, lineHeight: 1.7, maxWidth: "34em", margin: "14px auto 20px" }}>
-          {L("Začít můžeš bez sdílení s trenérem. Další místnosti i sdílení najdeš kdykoli v Nastavení.",
-             "You can start without sharing with your coach. Add rooms and manage sharing in Settings at any time.")}
-        </div>
         <div style={{ textAlign: "left", marginBottom: 18 }}>
-          <div style={{ fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.24em", fontSize: 10.5, color: t.sage, marginBottom: 6 }}>
-            {L("Vždycky doma", "Always here")}
-          </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-            {ALWAYS_ROOMS.map((r) => (
-              <span key={r.key} style={{ fontFamily: FONT_BODY, fontSize: 12.5, color: t.textSec, background: t.callout, border: `1px solid ${t.borderSoft}`, borderRadius: 100, padding: "4px 11px" }}>{L(r.cz, r.en)}</span>
-            ))}
-          </div>
-        </div>
-        <div style={{ textAlign: "left", marginBottom: 18 }}>
-          <div style={{ fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.24em", fontSize: 10.5, color: t.sage, marginBottom: 8 }}>
-            {firstRun ? L("Jak ti mám říkat?", "What should I call you?") : L("Tvoje jméno", "Your name")}
+          <div style={{ fontFamily: FONT_BODY, color: t.textSec, fontSize: 14, marginBottom: 8 }}>
+            {L("Jak ti mám říkat? Jméno je volitelné.", "What should I call you? Your name is optional.")}
           </div>
           <input
             value={name}
@@ -14199,8 +13881,6 @@ function ModulePicker({ t, firstRun, current, initialName, initialShare, nahled,
             style={{ width: "100%", boxSizing: "border-box", background: t.sheet, border: `1px solid ${t.border}`, borderRadius: 10, padding: "12px 16px", color: t.text, fontFamily: FONT_BODY, fontSize: 16, outline: "none" }}
           />
         </div>
-        {!customize && <button onClick={() => setCustomize(true)} style={tmButton(t)}>{L("Vybrat místnosti a sdílení", "Choose rooms and sharing")}</button>}
-        {customize && <>
         <div style={{ fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.24em", fontSize: 10.5, color: t.sage, marginBottom: 8, textAlign: "left" }}>
           {L("Soukromé místnosti", "Private rooms")}
         </div>
@@ -14220,15 +13900,13 @@ function ModulePicker({ t, firstRun, current, initialName, initialShare, nahled,
           })}
         </div>
         </>}
-        </>}
-        {(!firstRun || customize) && <>
         <div style={{ textAlign: "left", marginTop: firstRun ? 24 : 0 }}>
           {firstRun && <div style={{ fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.24em", fontSize: 10.5, color: t.sage, marginBottom: 4 }}>
             {L("Sdílení s trenérem", "Sharing with your coach")}
           </div>}
           <div style={{ fontFamily: FONT_BODY, fontSize: 12, color: t.textMuted, lineHeight: 1.55, marginBottom: 12 }}>
-            {L("Trenér uvidí jen to, co tady zapneš. Vypnutím se dosavadní souhrn zneplatní.",
-               "Your coach sees only what you enable here. Turning sharing off invalidates the previous summary.")}
+            {L("Tady vybíráš obsah souhrnu pro trenéra. Vypnutím se dosavadní souhrn zneplatní. Rezervace a odeslané otázky fungují samostatně.",
+               "Choose what to include in your coach’s summary. Turning sharing off invalidates the previous summary. Bookings and questions you send work separately.")}
           </div>
           <div style={{ fontFamily: FONT_BODY, fontSize: 12, color: t.textMuted, lineHeight: 1.55, marginBottom: 12, display: "flex", alignItems: "flex-start", gap: 8 }}>
             <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: "50%", background: t.accent, flexShrink: 0, marginTop: 6 }} />
@@ -14302,27 +13980,17 @@ function ModulePicker({ t, firstRun, current, initialName, initialShare, nahled,
             </div>
           )}
         </div>
-        </>}
         <div style={{ marginTop: 28, display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
-          <button onClick={() => onConfirm(ordered, name, firstRun && !customize ? { habits: false, goals: false, training: false } : { habits: !!share.habits, goals: !!share.goals, training: !!share.training, trainingHistory: !!share.training && share.trainingHistory === true })} style={{ background: t.accent, color: t.onAccent, border: "none", borderRadius: 100, minHeight: 48, padding: "13px 38px", cursor: "pointer", fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.24em", fontSize: 12.5 }}>
-            {firstRun && !customize ? L("Vstoupit bez sdílení", "Enter without sharing") : firstRun ? L("Vstoupit", "Enter") : L("Uložit", "Save")}
+          <button onClick={() => onConfirm(ordered, name, { habits: !!share.habits, goals: !!share.goals, training: !!share.training, trainingHistory: !!share.training && share.trainingHistory === true })} style={{ background: t.accent, color: t.onAccent, border: "none", borderRadius: 100, minHeight: 48, padding: "13px 38px", cursor: "pointer", fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.24em", fontSize: 12.5 }}>
+            {firstRun ? L("Uložit a vstoupit", "Save and enter") : L("Uložit", "Save")}
           </button>
-          {!firstRun && (
-            <button onClick={onClose} style={{ background: "transparent", color: t.textSec, border: `1px solid ${t.border}`, borderRadius: 100, minHeight: 48, padding: "13px 30px", cursor: "pointer", fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.24em", fontSize: 12.5 }}>
-              {L("Zavřít", "Close")}
-            </button>
-          )}
+          <button type="button" onClick={onClose} style={{ ...tmButton(t), minHeight: 48 }}>
+            {firstRun ? L("Zpět bez uložení", "Back without saving") : L("Zavřít", "Close")}
+          </button>
         </div>
-        {firstRun && <div style={{ fontFamily: FONT_BODY, fontStyle: "italic", fontSize: 12, color: t.textMuted, marginTop: 26 }}>
-          Trust the body. Hold the practice. Listen to the wild.
-        </div>}
       </div>
   );
-  return firstRun ? createPortal(
-    <div role="dialog" aria-modal="true" aria-label={L("Vítej ve svém prostoru", "Welcome to your space")} style={{position:"fixed",inset:0,zIndex:300,background:t.overlay,display:"flex",alignItems:"center",justifyContent:"center",padding:"max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom))",boxSizing:"border-box"}}>
-      <div style={{width:"100%",maxWidth:620,maxHeight:"100%",overflowY:"auto",overscrollBehavior:"contain",boxSizing:"border-box",background:t.bg,border:`1px solid ${t.border}`,borderRadius:14,boxShadow:t.shadowSheet,padding:"clamp(20px, 5vw, 40px)"}}>{content}</div>
-    </div>, document.body
-  ) : <CenterSheet vrstva={90} title={L("Sdílení s trenérem", "Sharing with your coach")} onClose={onClose}>{content}</CenterSheet>;
+  return <CenterSheet vrstva={90} title={firstRun ? L("Jméno, místnosti a sdílení", "Name, rooms and sharing") : L("Sdílení s trenérem", "Sharing with your coach")} onClose={onClose}>{content}</CenterSheet>;
 }
 
 
@@ -14388,7 +14056,7 @@ export default function App() {
   const [coll, setColl] = useState(() => (typeof window !== "undefined" ? loadColl() : { goals: {}, journal: [], notebook: [] }));
   const [menuOpen, setMenuOpen] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
-  const [guideOpen, setGuideOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState<"help" | "tour" | null>(null);
   const [guideRequest,setGuideRequest] = useState(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [member, setMember] = useState(null); // null = zjišťuje se / offline, false = brána
@@ -14517,7 +14185,6 @@ export default function App() {
   const tabFirstRef = React.useRef(true);
   const dockAnimRef = React.useRef(false);
 
-  const guideConsidered = React.useRef(false);
   const [sideHidden, setSideHidden] = useState(() => { try { return localStorage.getItem("tm-side-hidden") === "1"; } catch { return false; } });
   const toggleSide = () => setSideHidden((h) => { const n = !h; try { localStorage.setItem("tm-side-hidden", n ? "1" : "0"); } catch {} return n; });
   // ---- mobile · a swipe from the left edge opens the menu, a left swipe closes it.
@@ -16341,25 +16008,24 @@ export default function App() {
   const storedModules = migrateClientModules(coll.modules || null);
   const enabledModules = storedModules; // null = první spuštění → uvítání s výběrem
   React.useEffect(() => {
-    if (guideConsidered.current || !stateHydrated || member !== true || !enabledModules || conflict || accountStatus !== "ready") return;
-    guideConsidered.current = true;
-    try { if (TM_GUIDE_AUTOSHOW && tmGuideVidel() < TM_GUIDE_VERZE) setGuideOpen(true); } catch {}
-  }, [stateHydrated, member, accountStatus, !!enabledModules, !!conflict]);
+    setGuideOpen(null); setGuideRequest(null); setPickerOpen(false);
+  }, [ownerId]);
   const activeModules = enabledModules || [];
   const caps = React.useMemo(
     () => deriveCapabilities({ role: TM_ROLE, member: member !== false, modules: activeModules, share: coll.share || {} }),
     [member, activeModules.join(","), JSON.stringify(coll.share || {})]
   );
   const isEnabled = (key) => roomVisible(caps, key);
+  const canSearchNow = !!member && stateHydrated && accountStatus !== "changed" && !!enabledModules && !guideOpen && !pickerOpen;
   React.useEffect(() => {
     const onKey = event => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== "k") return;
-      if (!member || !stateHydrated || accountStatus === "changed") return;
+      if (!canSearchNow) return;
       event.preventDefault(); setFindOpen(value => !value); setMenuOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [member, stateHydrated, accountStatus]);
+  }, [canSearchNow]);
   React.useEffect(() => { setFindOpen(false); }, [ownerId, accountStatus]);
   const navDefaults = {sidebar: ["praxe","trenink","terminy","denik","kompas","zapisnik","prameny","spolu","hospodareni","socsite","kos"], dock: dockTabsFor(isEnabled)};
   const navConfig = coll.ui?.navigation || {};
@@ -16541,6 +16207,27 @@ export default function App() {
 
   const go = (k) => { navigationUsed.current = true; setSlideDir(null); setPage(k); setMenuOpen(false); tmToTop(); };
 
+
+  const guideRooms = [...CLIENT_ROOMS.filter(k => isEnabled(k) && !roomPlacement(navConfig, k, navDefaults).hidden), "memento", "mandala", "nastaveni"];
+  const guideAllowed = member === true && stateHydrated && !conflict && accountStatus !== "changed";
+  const finishGuide = (destination?: string) => {
+    if (!guideAllowed) return;
+    if (destination === "sharing") {
+      setGuideOpen(null); setPickerOpen(true);
+      return;
+    }
+    const view = destination && destination !== "tour" ? guideDestination(destination, guideRooms) : null;
+    if (destination && destination !== "tour" && !view) return;
+    if (!enabledModules) persistColl(startPrivately);
+    setGuideOpen(destination === "tour" ? "tour" : null);
+    if (view?.room === "nastaveni") {
+      setSettingsSection(view.section);
+      setSetsOpen(true);
+    } else if (view) {
+      go(view.room);
+      if (view.action) setOpenTarget({ kind: "trainingView", id: view.action });
+    }
+  };
 
   // one nav button · shared by the four groups and by the trash at the very
   // bottom (dim = infrastructure, quieter than the rooms of the house)
@@ -16935,15 +16622,20 @@ export default function App() {
         )}
         </AppNotices>
 
-        {member === true && stateHydrated && !conflict && (pickerOpen || !enabledModules) && (
+        {guideAllowed && !pickerOpen && !setsOpen && !findOpen && !confirmBox && (!enabledModules || guideOpen === "help") && (
+          <ClientGuide key={ownerId || "offline"} t={t} lang={lang} firstRun={!enabledModules}
+            rooms={guideRooms} delivery={tvDelivered()} sharing={!!enabledModules && !!coll.share?.training}
+            onLanguage={toggleLang} onExit={() => finishGuide()} onDestination={finishGuide} onTour={() => finishGuide("tour")} />
+        )}
+        {guideAllowed && pickerOpen && (
           <ModulePicker
             t={t}
             firstRun={!enabledModules}
             current={enabledModules}
             initialName={memberName}
-            initialShare={coll.share}
+            initialShare={enabledModules ? coll.share : null}
             nahled={(sh) => _sharePreview({ ...(_collRef.current || coll), share: sh }, _editsRef.current || edits)}
-            onConfirm={(list, name, share) => { const firstBuild = !enabledModules; persistColl((c) => ({ ...c, modules: list, share })); saveName(name); setPickerOpen(false); const ownerP = page === "atomic" ? "praxe" : (page === "oblasti" || page === "cile") ? "kompas" : page; if (MOD_KEYS.includes(ownerP) && list.indexOf(ownerP) === -1) setPage(list[0] || "praxe"); if (firstBuild) setGuideOpen(true); }}
+            onConfirm={(list, name, share) => { persistColl((c) => ({ ...c, modules: list, share })); if (!enabledModules && name.trim()) saveName(name); setPickerOpen(false); const ownerP = page === "atomic" ? "praxe" : (page === "oblasti" || page === "cile") ? "kompas" : page; if (MOD_KEYS.includes(ownerP) && list.indexOf(ownerP) === -1) setPage(list[0] || "praxe"); }}
             onClose={() => setPickerOpen(false)}
           />
         )}
@@ -16958,17 +16650,14 @@ export default function App() {
             <button className="tm-gear" onClick={() => { setMenuOpen(false); setSettingsSection(v => v === "appearance" ? "" : v); setSetsOpen(true); }} title={L("Nastavení", "Settings")} style={{ display: "none", alignItems: "center", justifyContent: "center", width: 36, height: 36, marginTop: -12, background: "transparent", border: "none", borderRadius: 10, color: t.navIcon, cursor: "pointer", flexShrink: 0 }}><TmIcNastaveni size={19} /></button>
           </div>
           {/* jedno pole pro celý dům · na počítači ⌘K, na telefonu tenhle řádek */}
-          {/* Jeden rámeček, dvoje dveře: vlevo „najdi mi to“, vpravo „udělej
-              mi to“. Tlačítko v tlačítku nejde (neplatné HTML), takže rámeček
-              nese obal a uvnitř sedí dvě samostatná tlačítka oddělená vlasovou
-              linkou. Panel tím nepřibude ani o řádek — na telefonu se pořád
-              vejde celý a nemusí rolovat. */}
+          {/* Vyhledávání a průvodce jsou dostupné vedle sebe na všech šířkách. */}
           <div className="tm-sidebar-search" style={{ display: "flex", alignItems: "stretch", minHeight: 44, marginBottom: 16, borderRadius: 9, border: `1px solid ${t.navHairline}`, overflow: "hidden" }}>
             <button className="tm-nav-item" aria-label={L("Hledat všude", "Search everywhere")} title={L("Hledat všude", "Search everywhere")} aria-keyshortcuts="Meta+K Control+K" onClick={() => { setMenuOpen(false); setFindOpen(true); }}
               style={{ flex: 1, minWidth: 0, textAlign: "left", display: "flex", alignItems: "center", gap: 10, padding: "9px 8px", border: "none", borderRadius: 0, background: "transparent", cursor: "pointer", color: t.navTextSec, fontFamily: FONT_BODY, fontSize: 13 }}>
               <span style={{ width: 20, display: "inline-flex", justifyContent: "center", color: t.navIcon }}><TmIcLupa size={15} /></span>
             </button>
-
+            <button type="button" className="tcg-menu" onClick={() => { setMenuOpen(false); setGuideOpen("help"); }}
+              aria-label={L("Průvodce aplikací", "App guide")} title={L("Průvodce aplikací", "App guide")} style={{ color: t.navTextSec }}><TmIcPruvodce size={19}/></button>
           </div>
           {[...NAV_GROUPS_ALL,NAV_EXTRAS].map((g) => {
             const items = g.items.filter((f) => isEnabled(f.key) && sideRooms.includes(f.key));
@@ -17003,17 +16692,10 @@ export default function App() {
               ))}
               <span style={{ width: 4 }} />
             </div>
-            {/* NASTAVENÍ. Na počítači k němu dosud nevedla ŽÁDNÁ cesta — ozubené
-                kolečko v hlavičce panelu je schované za mobilním dotazem, takže
-                se na širokém okně nikdy neukázalo. Tady sedí vedle Průvodce,
-                kam patří: obojí je o aplikaci, ne o obsahu. */}
+            {/* Settings fallback for shells without the gear. */}
             <button className="tm-nav-item tm-mhide" onClick={() => { setSettingsSection(v => v === "appearance" ? "" : v); setSetsOpen(true); }} title={L("Nastavení aplikace", "App settings")} style={{ width: "100%", textAlign: "left", display: "flex", alignItems: "center", gap: 10, minHeight: 40, padding: "8px", borderRadius: 9, border: "none", background: "transparent", cursor: "pointer", color: t.navTextSec, fontFamily: FONT_BODY, fontSize: 13 }}>
               <span style={{ width: 20, display: "inline-flex", justifyContent: "center", color: t.navIcon }}><TmIcNastaveni size={15} /></span>
               {L("Nastavení", "Settings")}
-            </button>
-            <button className="tm-nav-item tm-mhide" onClick={() => setGuideOpen(true)} title={L("Průvodce aplikací", "App guide")} style={{ width: "100%", textAlign: "left", display: "flex", alignItems: "center", gap: 10, padding: "7px 8px", borderRadius: 8, border: "none", cursor: "pointer", background: "transparent", color: t.navMuted, fontFamily: FONT_BODY, fontSize: 13 }}>
-              <span style={{ width: 20, display: "inline-flex", justifyContent: "center", color: t.navIcon }}><TmIcPruvodce size={15} /></span>
-              {L("Průvodce", "Guide")}
             </button>
           </div>
         </aside>
@@ -17079,11 +16761,11 @@ export default function App() {
         {findOpen && member && stateHydrated && accountStatus !== "changed" && <ClientSearch key={ownerId || "offline"} t={t} lang={lang} records={coll} goals={allGoals()} sources={allSources()} enabled={key=>isEnabled(key)&&!roomPlacement(navConfig,key,navDefaults).hidden} Sheet={CenterSheet}
           onClose={() => setFindOpen(false)} onPick={hit => { if (!isEnabled(hit.room)) return; setFindOpen(false); setOpenTarget({ kind: hit.kind, id: hit.id }); go(hit.room); }} />}
 
-        {guideOpen && <AppGuide registerEscape={tmEscVrstva} t={t} lang={lang} role="client" currentRoom={setsOpen?"nastaveni":page}
-          availableRooms={[...CLIENT_ROOMS.filter(k=>isEnabled(k)&&!roomPlacement(navConfig,k,navDefaults).hidden),"memento","mandala","nastaveni"]}
+        {guideAllowed && enabledModules && guideOpen === "tour" && <AppGuide registerEscape={tmEscVrstva} t={t} lang={lang} role="client" currentRoom={setsOpen?"nastaveni":page}
+          availableRooms={guideRooms}
           contextBlocked={!stateHydrated||member!==true||!enabledModules||!!conflict||menuOpen||pickerOpen||findOpen||!!confirmBox}
           onNavigate={(room,step)=>{setMenuOpen(false);if(room==="nastaveni"){setSetsOpen(true);setSettingsSection(({account:"account",rooms:"rooms",calendar:"calendar",version:"version"})[step.anchor.split(".")[1]]||"account");}else{setSetsOpen(false);go(room);}setGuideRequest({room,action:step.action,nonce:Date.now()});}}
-          onClose={()=>{tmGuideOznac();setGuideOpen(false);setGuideRequest(null);}} /> }
+          onClose={()=>{setGuideOpen(null);setGuideRequest(null);}} /> }
 
         <PersonalSettingsBridge onOpen={target=>{setPersonalTarget(target);setSettingsSection(({profile:"account",calendar:"calendar",sources:"version"})[target.section]||"account");setSetsOpen(true);}}/>
         {setsOpen && (
@@ -17191,7 +16873,7 @@ export default function App() {
             {dataMessage && (settingsSection==="data" || settingsSection==="account") && <p role="status" style={{ fontFamily: FONT_BODY, fontSize: 13, color: t.textSec, margin: "8px", lineHeight: 1.55 }}>{dataMessage}</p>}
 
             <SetSection title={L("O aplikaci", "About")} id="version" open={settingsSection==="version"} onOpen={setSettingsSection}>
-              <SetAction label={L("Průvodce aplikací", "App guide")} onClick={() => { setSetsOpen(false); setGuideOpen(true); }} />
+              <SetAction label={L("Průvodce aplikací", "App guide")} onClick={() => { setSetsOpen(false); setGuideOpen("help"); }} />
               <PersonalSettingsSections t={t} lang={lang} section="sources" topic={personalTarget.topic} reveal={personalTarget.section==="sources"} trainingSources={APP_METHOD_SOURCES}/>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontFamily: FONT_BODY, fontSize: 13, color: t.textSec, padding: "3px 8px" }}>
                 <span>{L("Verze", "Version")}</span>
@@ -17206,8 +16888,8 @@ export default function App() {
               <span style={{ fontFamily: FONT_TAG, letterSpacing: "0.08em", color: t.textMuted }}>v{TM_GUIDE_VERZE}</span>
               </div>
               <p style={{ ...setHint(t), marginTop: 10 }}>
-                {L("Tvoje data leží ve tvém vlastním prostoru. Kryštof vidí jen to, co si zapneš ve Sdílení. Deník, Zápisník ani Ohlédnutí mezi to nepatří a nikdy patřit nebudou.",
-                   "Your data lives in your own space. Kryštof sees only what you switch on in Sharing. Journal, Notebook and the evening review are not part of it and never will be.")}
+                {L("Sdílení výsledků si nastavíš v části Sdílení s trenérem. Rezervace a odeslané otázky vidí Kryštof i bez něj. Deník, Zápisník a Ohlédnutí zůstávají soukromé.",
+                   "You control results in Sharing with your coach. Kryštof can see bookings and questions you send independently. Journal, Notebook and your evening reflection stay private.")}
               </p>
             </SetSection>
             </div>

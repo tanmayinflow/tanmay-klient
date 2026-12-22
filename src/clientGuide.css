@@ -1,0 +1,100 @@
+.tm-sidebar-search .tcg-menu {
+  display: grid; flex: 0 0 44px; min-height: 44px; place-items: center;
+  background: transparent; padding: 0; border: 0; cursor: pointer;
+}
+.tm-sidebar-search .tcg-menu:focus-visible { outline: 2px solid currentColor; outline-offset: -4px }
+/* A single sheet cut from the same material as the in-place tour. */
+.tcg-layer {
+  position: fixed; inset: 0; z-index: 310; display: grid; place-items: center;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr); box-sizing: border-box;
+  padding: max(10px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+    max(10px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+}
+.tcg-dialog {
+  position: relative; isolation: isolate; display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr);
+  width: min(100%, 480px); max-height: 100%; color: #fff9ee; overflow-wrap: anywhere;
+}
+.tcg-material { position: absolute; inset: 0; pointer-events: none; z-index: -1 }
+.tcg-content {
+  --side: clamp(24px, 7vw, 42px);
+  display: grid; grid-template-rows: auto minmax(0,1fr) auto; grid-template-columns: minmax(0,1fr);
+  min-height: 0; padding-block: 18px 22px; box-sizing: border-box;
+  font-size: 15px; line-height: 1.48;
+}
+.tcg-dialog button {
+  display: inline-flex; gap: 8px; align-items: center; justify-content: center;
+  padding: 0; min-height: 44px; min-width: 44px; background: transparent; color: inherit;
+  font: inherit; text-align: left; border: 0; cursor: pointer; touch-action: manipulation;
+}
+.tcg-dialog button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px }
+.tcg-dialog button:disabled { opacity: .46; cursor: default }
+.tcg-dialog button > [aria-hidden=true], .tcg-symbol, .tcg-status, .tcg-plan, .tcg-result div:first-child {
+  display: inline-flex; align-items: center; gap: 9px;
+}
+.tcg-bar { display: flex; align-items: center; padding: 0 calc(var(--side) - 6px) 2px var(--side); font-size: 14px }
+.tcg-spacer { flex: 1 }
+.tcg-dialog .tcg-status { flex-wrap: wrap; gap: 5px 8px; letter-spacing: .08em }
+.tcg-close { font-size: 27px; font-weight: 300; line-height: 1 }
+.tcg-kicker, .tcg-status {
+  font: 12px/1.35 var(--tcg-tag); text-transform: uppercase; letter-spacing: .14em;
+}
+.tcg-body {
+  padding: 6px var(--side) 4px; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: #f4f0eb88 transparent;
+}
+.tcg-body h2 {
+  margin: 4px 0 12px; color: inherit; font: 400 clamp(29px, 7vw, 38px)/1.08 var(--tcg-title);
+  text-wrap: balance; outline: none;
+}
+.tcg-body p { font: inherit; margin: 10px 0 14px; color: inherit; text-wrap: pretty }
+.tcg-body .tcg-note, .tcg-target, .tcg-invite span { font-size: 14px; color: #f7e6d6 }
+.tcg-body .tcg-row {
+  width: 100%; justify-content: start; gap: 13px; padding: 10px 0; min-height: 50px;
+}
+.tcg-row > span:nth-child(2) { flex: 1; min-width: 0 }
+.tcg-body .tcg-settings { font-size: 14px; text-decoration: underline; text-underline-offset: 4px }
+.tcg-plan { font: 400 24px/1.2 var(--tcg-title); margin: 10px 0; gap: 16px }
+.tcg-plan span:first-child { flex-shrink: 0 }
+.tcg-example {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; justify-content: center;
+  padding: 4px 0 6px; text-align: center;
+}
+.tcg-art { width: clamp(92px, 30vw, 128px); display: grid; place-items: center }
+.tcg-exercise { font: 400 26px/1.1 var(--tcg-title) }
+.tcg-stepper { display: flex; align-items: center; margin-top: 8px }
+.tcg-stepper button { font-size: 24px; background: #fff9ee1c; border-radius: 50% }
+.tcg-stepper output { min-width: 56px; font-size: 26px; font-variant-numeric: tabular-nums }
+.tcg-result { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; margin-block: 26px }
+.tcg-result div { display: grid; font-size: 14px }
+.tcg-result div:first-child { flex: 1; font: 24px var(--tcg-title) }
+.tcg-result strong { font: 34px/1.1 var(--tcg-title) }
+.tcg-invite { margin: 8px 0 14px }
+.tcg-invite strong { display: block; font: 24px/1.2 var(--tcg-title); margin-top: 4px }
+.tcg-body ol { padding-left: 1.3em; margin: 20px 0 10px }
+.tcg-body li { padding-left: 7px; margin-bottom: 16px }
+.tcg-body li::marker { font: 18px var(--tcg-title) }
+.tcg-foot { display: grid; padding: 12px var(--side) 0 }
+.tcg-foot:empty { display: none }
+.tcg-foot .tcg-main {
+  background: #f4f0eb; color: #542f25; border-radius: 28px; min-height: 50px;
+  padding: 10px 18px; gap: 14px; font-weight: 600; text-align: center;
+}
+.tcg-foot .tcg-skip { font-size: 14px; margin-top: 4px; text-align: center }
+@media (hover:hover) {
+  .tcg-dialog button:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 4px }
+  .tcg-dialog .tcg-main:hover { background: white }
+}
+@media (max-width: 359px) {
+  .tcg-example { gap: 4px 10px }
+  .tcg-art { width: 78px }
+  .tcg-stepper output { min-width: 46px }
+}
+@media (max-height: 500px) {
+  .tcg-content { padding-block: 10px 16px }
+  .tcg-foot { padding-top: 4px; display: flex; flex-wrap: wrap; gap: 4px 12px }
+  .tcg-foot button { flex: 1 1 120px }
+}
+@media (max-height: 320px) {
+  .tcg-content { display: block; overflow: auto; overscroll-behavior: contain }
+  .tcg-body { overflow: visible }
+}
