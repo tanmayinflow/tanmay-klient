@@ -157,3 +157,50 @@ test('manual guide respects sharing, includes the existing anchored tour and has
   const limited=harness({firstRun:false,lang:'en',rooms:['praxe'],delivery});
   assert.doesNotMatch(limited.text(),/Strength basics|Try logging|How do I book/);
 });
+
+test('returning clients can replay the welcome from the top of the guide without redoing setup', () => {
+  const ui=harness({firstRun:false,sharing:true});
+  assert.ok(ui.text().indexOf('Spustit úvod znovu') < ui.text().indexOf('Kde najdu svůj plán?'));
+  ui.click('Spustit úvod znovu');
+  assert.match(ui.text(), /Úvod do aplikace/);
+  assert.doesNotMatch(ui.text(), /Vstoupit bez sdílení|Sdílení výsledků je vypnuté|Jméno, místnosti/);
+  ui.click('O jedno méně');
+  ui.click('Zapsat nanečisto');
+  assert.match(ui.text(),/Zapsáno7/);
+  assert.deepEqual(ui.calls, []);
+  ui.click('Zavřít úvod');
+  assert.deepEqual(ui.calls, ['exit']);
+});
+
+test('direct replay opens the real plan welcome and never offers to reset an existing account', () => {
+  const ui=harness({firstRun:false,replay:true,lang:'en',delivery});
+  assert.match(ui.text(), /Your plan is here/);
+  assert.match(ui.text(), /Strength basics/);
+  assert.doesNotMatch(ui.text(), /Enter without sharing|Result sharing is off/);
+  ui.click('App guide');
+  assert.doesNotMatch(ui.text(), /Replay introduction/);
+  ui.click('Back');
+  ui.click('Open My plan');
+  assert.deepEqual(ui.calls,['plan']);
+});
+
+test('intro link waits for verified readiness and consumes only its own query flag once', () => {
+  const code=app.slice(app.indexOf('if (!introReady) return;'),app.indexOf('}, [introReady, setupComplete]'));
+  function open(ready, configured, url='https://example.test/?other=kept&onboarding=1#focus') {
+    const location={href:url};
+    const history={state:{tmOverlay:'preserve'},replaceState(state,_,next) {
+      assert.equal(state,this.state);
+      location.href=next.href;
+    }};
+    const calls=[];
+    const context={URL,location,history,introReady:ready,setupComplete:configured,setGuideOpen:key=>calls.push(key)};
+    for (let n=0;n<2;n++) vm.runInNewContext('(()=>{'+code+'})()', context);
+    return {href:location.href,calls};
+  }
+  assert.deepEqual(open(true,true),{href:'https://example.test/?other=kept#focus',calls:['intro']});
+  assert.deepEqual(open(true,false).calls,[]);
+  assert.deepEqual(open(false,true).calls,[]);
+  assert.match(open(false,true).href,/onboarding=1/);
+  assert.deepEqual(open(true,true,'https://example.test/?onboarding=0').calls,[]);
+  assert.match(app,/if \(!enabledModules\) persistColl\(startPrivately\)/);
+});

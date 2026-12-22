@@ -14056,7 +14056,7 @@ export default function App() {
   const [coll, setColl] = useState(() => (typeof window !== "undefined" ? loadColl() : { goals: {}, journal: [], notebook: [] }));
   const [menuOpen, setMenuOpen] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
-  const [guideOpen, setGuideOpen] = useState<"help" | "tour" | null>(null);
+  const [guideOpen, setGuideOpen] = useState<"help" | "tour" | "intro" | null>(null);
   const [guideRequest,setGuideRequest] = useState(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [member, setMember] = useState(null); // null = zjišťuje se / offline, false = brána
@@ -16007,7 +16007,7 @@ export default function App() {
   }, [stateHydrated, member, !!conflict, ownerId]);
   const storedModules = migrateClientModules(coll.modules || null);
   const enabledModules = storedModules; // null = první spuštění → uvítání s výběrem
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     setGuideOpen(null); setGuideRequest(null); setPickerOpen(false);
   }, [ownerId]);
   const activeModules = enabledModules || [];
@@ -16270,6 +16270,18 @@ export default function App() {
   };
 
   const workspaceScreen = clientWorkspaceScreen({ status: accountStatus, member, owner: clientAccount.documentOwner(), localOwner: ownerLoad(), device: readDeviceAccess() });
+  // A direct intro link is a one-time view request. Leave the normal first
+  // visit intact, and consume only our parameter before opening the sheet.
+  const setupComplete = enabledModules !== null;
+  const introReady = workspaceScreen === "open" && guideAllowed && accountStatus === "ready" && !!ownerId;
+  React.useLayoutEffect(() => {
+    if (!introReady) return;
+    const url = new URL(location.href);
+    if (url.searchParams.get("onboarding") !== "1") return;
+    url.searchParams.delete("onboarding");
+    history.replaceState(history.state, "", url);
+    if (setupComplete) setGuideOpen("intro");
+  }, [introReady, setupComplete]);
   const canWarmTraining = workspaceScreen === "open" && stateHydrated && accountStatus === "ready" &&
     member === true && !conflict && isEnabled("trenink") && page !== "trenink";
   React.useEffect(() => {
@@ -16622,8 +16634,8 @@ export default function App() {
         )}
         </AppNotices>
 
-        {guideAllowed && !pickerOpen && !setsOpen && !findOpen && !confirmBox && (!enabledModules || guideOpen === "help") && (
-          <ClientGuide key={ownerId || "offline"} t={t} lang={lang} firstRun={!enabledModules}
+        {guideAllowed && !pickerOpen && !setsOpen && !findOpen && !confirmBox && (!enabledModules || guideOpen === "help" || guideOpen === "intro") && (
+          <ClientGuide key={ownerId || "offline"} t={t} lang={lang} firstRun={!enabledModules} replay={guideOpen === "intro"}
             rooms={guideRooms} delivery={tvDelivered()} sharing={!!enabledModules && !!coll.share?.training}
             onLanguage={toggleLang} onExit={() => finishGuide()} onDestination={finishGuide} onTour={() => finishGuide("tour")} />
         )}
@@ -16782,6 +16794,7 @@ export default function App() {
             {[
               { ic: editMode ? "✎" : "●", lbl: editMode ? L("Editace zapnuta: klepni pro zamčení", "Editing on: tap to lock") : L("Zamčeno: klepni pro editaci", "Locked: tap to edit"), act: editMode, on: () => setEditMode((e) => !e) },
               { icn: TmIcSdileni, lbl: L("Sdílení s trenérem", "Sharing with your coach"), on: () => setPickerOpen(true) },
+              { icn: TmIcPruvodce, lbl: L("Spustit úvod znovu", "Replay introduction"), on: () => { setSetsOpen(false); setGuideOpen("intro"); } },
             ].map((r, i) => (
               <button key={i} className="tm-nav-item" onClick={r.on} style={{ width: "100%", textAlign: "left", display: "flex", alignItems: "center", gap: 12, background: r.act ? t.activeNav : "transparent", border: `1px solid ${r.act ? t.accent : "transparent"}`, borderRadius: 10, padding: "13px 12px", cursor: "pointer", color: r.act ? t.accent : t.text, fontFamily: FONT_BODY, fontSize: 14 }}>
                 <span aria-hidden="true" style={{ width: 26, display: "inline-flex", justifyContent: "center", color: r.act ? t.accent : t.sand, fontFamily: FONT_TAG, fontSize: 13 }}>{r.icn ? React.createElement(r.icn, { size: 15 }) : r.ic}</span>

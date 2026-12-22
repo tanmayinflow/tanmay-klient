@@ -12,10 +12,12 @@ const squat = { base: '/media/david/v3/drep' };
 const icon = (id, size = 21) => <span aria-hidden="true"><TmIcon id={id} size={size}/></span>;
 
 // Local only. This component never receives a workout or a sharing setter.
-export function GuideContent({ firstRun, lang, rooms, delivery, sharing, onExit, onLanguage, onDestination, onTour }) {
+export function GuideContent({ firstRun, replay = false, lang, rooms, delivery, sharing, onExit, onLanguage, onDestination, onTour }) {
   const cs = lang === 'cs';
   const L = (cz, en) => cs ? cz : en;
-  const [trail, setTrail] = useState([firstRun ? 'welcome' : 'topics']);
+  const [trail, setTrail] = useState([firstRun || replay ? 'welcome' : 'topics']);
+  const inIntro = trail[0] === 'welcome';
+  const reviewing = inIntro && !firstRun;
   const [reps, setReps] = useState(sampleTarget);
   // A slow plan refresh must not replace the controls under the client's finger.
   const [touched, setTouched] = useState(false);
@@ -62,17 +64,17 @@ export function GuideContent({ firstRun, lang, rooms, delivery, sharing, onExit,
     <div className="tcg-bar">
       {trail.length > 1
         ? <button type="button" onClick={back}>{icon('back', 16)}{L('Zpět', 'Back')}</button>
-        : <span className="tcg-kicker">{firstRun ? 'tanmay' : L('Průvodce', 'Guide')}</span>}
+        : <span className="tcg-kicker">{reviewing ? L('Úvod do aplikace', 'Introduction') : firstRun ? 'tanmay' : L('Průvodce', 'Guide')}</span>}
       <span className="tcg-spacer"/>
       <button type="button" lang={cs ? 'en' : 'cs'} onClick={onLanguage} aria-label={L('Switch to English', 'Přepnout do češtiny')}>{cs ? 'EN' : 'CZ'}</button>
       <button type="button" onClick={onExit} aria-label={L('Zavřít průvodce', 'Close guide')}><span aria-hidden="true" className="tcg-close">×</span></button>
     </div>
     <div className="tcg-body" ref={contentRef}>
-      {firstRun && (welcome || screen === 'result') && <div className="tcg-status">
+      {inIntro && (welcome || screen === 'result') && <div className="tcg-status">
         {icon('check', 17)}{L('Přihlášení', 'Signed in')}
         {hasSample && <>{icon('forward', 13)}{screen === 'result' && icon('check', 17)}{L('Zápis nanečisto', 'Try a set')}</>}
       </div>}
-      {sample && (!firstRun || screen !== 'result') && <div className="tcg-status">{L('Ukázka bez uložení', 'Practice only · not saved')}</div>}
+      {sample && (!inIntro || screen !== 'result') && <div className="tcg-status">{L('Ukázka bez uložení', 'Practice only · not saved')}</div>}
       {topic && <div className="tcg-symbol">{icon(topic.icon, 36)}</div>}
       <h2 tabIndex={-1} ref={titleRef}>{title}</h2>
       {welcome && plan && !touched && <>
@@ -112,6 +114,11 @@ export function GuideContent({ firstRun, lang, rooms, delivery, sharing, onExit,
         {row('retry', 'repetition', L('Upravit zkušební zápis', 'Edit example'), back)}
       </>}
       {index && <>
+        {!inIntro && row('intro', 'guide', L('Spustit úvod znovu', 'Replay introduction'), () => {
+          setReps(sampleTarget);
+          setTouched(false);
+          setTrail(['welcome']);
+        })}
         {training && <div className="tcg-invite">{plan ? <>
           <span>{L('Plán od trenéra', 'From your coach')}</span>
           {plan.title && <strong>{plan.title}</strong>}
@@ -131,6 +138,7 @@ export function GuideContent({ firstRun, lang, rooms, delivery, sharing, onExit,
       {(welcome || screen === 'result') && <>
         {rooms.includes('terminy') && row('sessions', 'calendar', L('Chci si domluvit termín', 'I want to book a session'), checkSessions)}
         {!trail.includes('topics') && row('help', 'guide', L('Průvodce aplikací', 'App guide'), () => forward('topics'))}
+        {reviewing && <p className="tcg-note">{L('Tvoje nastavení sdílení zůstává stejné.', 'Your sharing settings stay as they are.')}</p>}
         {firstRun && <p className="tcg-note">{L('Sdílení výsledků je vypnuté. Průvodce najdeš i v Nastavení.', 'Result sharing is off. You can reopen this guide in Settings.')}</p>}
         {firstRun && <button type="button" className="tcg-settings" onClick={open('sharing')}>{L('Jméno, místnosti a sdílení', 'Name, rooms and sharing')}</button>}
       </>}
@@ -144,6 +152,7 @@ export function GuideContent({ firstRun, lang, rooms, delivery, sharing, onExit,
         : screen === 'result' ? button(L('Prohlédnout cviky', 'Explore exercises'), open('library'))
         : index && training ? button(L('Vyzkoušet zápis série', 'Try logging a set'), trial)
         : !index ? button(L('Vybrat téma', 'Choose a topic'), () => forward('topics')) : null}
+      {reviewing && <button type="button" className="tcg-skip" onClick={onExit}>{L('Zavřít úvod', 'Close introduction')}</button>}
       {firstRun && <button type="button" className="tcg-skip" onClick={onExit}>{L('Vstoupit bez sdílení', 'Enter without sharing')}</button>}
     </div>
   </div>;
