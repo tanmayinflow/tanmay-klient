@@ -71,7 +71,8 @@
 .tcg-invite { margin: 8px 0 14px }
 .tcg-invite strong { display: block; font: 24px/1.2 var(--tcg-title); margin-top: 4px }
 .tcg-filters { display: flex; flex-wrap: wrap; gap: 0 4px; margin: 0 -4px 10px }
-.tcg-filters button { font-size: 14px; padding: 0 10px; border-bottom: 2px solid transparent }
+.tcg-filters button { font-size: 14px; padding: 0 9px; gap: 5px; border-bottom: 2px solid transparent }
+.tcg-filters small { font-size: 13px; font-variant-numeric: tabular-nums; color: #f7e6d6 }
 .tcg-filters button[aria-pressed=true] { border-color: currentColor; background: #fff9ee18; font-weight: 600 }
 .tcg-goals h3 { margin: 22px 0 4px; font: 14px/1.4 var(--tcg-tag); text-transform: uppercase; letter-spacing: .1em }
 .tcg-goals .tcg-row { border-top: 1px solid #fff9ee38; line-height: 1.28; gap: 10px }

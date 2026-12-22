@@ -34,7 +34,7 @@ export function GuideContent({ firstRun, replay = false, arrival, onReplay, lang
     const key = guideDestination(item.link, rooms)?.room;
     return ['trenink', 'terminy', 'praxe', 'kompas'].includes(key) ? key : 'other';
   };
-  const groups = [...new Set(topics.map(category))];
+  const groups = ['trenink', 'terminy', 'praxe', 'kompas', 'other'].filter(key => topics.some(item => category(item) === key));
   const chosen = groups.includes(filter) ? filter : 'all';
   const groupName = key => ({
     all: L('Vše', 'All'), trenink: L('Trénink', 'Training'), terminy: L('Termíny', 'Sessions'),
@@ -148,7 +148,9 @@ export function GuideContent({ firstRun, replay = false, arrival, onReplay, lang
         {training && plan && sampleLink()}
         <div className="tcg-filters" role="group" aria-label={L('Vybrat oblast','Filter guides')}>
           {['all', ...groups].map(key => <button key={key} type="button" aria-pressed={chosen === key}
-            onClick={() => setFilter(key)}>{groupName(key)}</button>)}
+            aria-label={groupName(key)} onClick={() => setFilter(key)}>{groupName(key)}
+            <small aria-hidden="true">{key === 'all' ? topics.length : topics.filter(item => category(item) === key).length}</small>
+          </button>)}
         </div>
         {groups.filter(key => chosen === 'all' || key === chosen).map(key => <section key={key} className="tcg-goals">
           <h3>{key === 'other' ? L('Soukromí a moje stránky', 'Privacy and my pages') : groupName(key)}</h3>

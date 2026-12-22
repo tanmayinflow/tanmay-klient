@@ -135,6 +135,7 @@ test('first opening starts at Notebook, lists four selected and three optional p
   assert.equal(ui.field('preview').look.preset,'notebook');
   await ui.click('Vybrat stránky');
   assert.equal(ui.field('input').checked,true);
+  assert.match(ui.text(),/Sdílet tréninky s trenéremZapnuto/);
   const pages=ui.pages();
   assert.deepEqual(pages.map(row=>row[1]),[true,true,true,true,false,false,false]);
   assert.deepEqual(pages.map(row=>row[0].match(/^(Praxe|Trénink|Termíny|Kompas|Prameny|Deník|Zápisník)/)[1]),
@@ -142,6 +143,7 @@ test('first opening starts at Notebook, lists four selected and three optional p
   assert.doesNotMatch(ui.text(),/Hospodaření|Tvorba obsahu|Spolu/);
   assert.match(ui.text(),/4\/7/);
   ui.share(false);
+  assert.match(ui.text(),/Sdílet tréninky s trenéremVypnuto/);
   await ui.click('Zpět');
   await ui.click('Vybrat stránky');
   assert.equal(ui.field('input').checked,false);

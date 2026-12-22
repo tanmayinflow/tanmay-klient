@@ -160,9 +160,15 @@ export function SetupSteps({ lang, onLanguage, onExit, onSkip, firstRun, rooms, 
         {error === 'pages' && <p role="alert">{L('Nabídka se mezitím změnila. Zkontroluj úvodní stránku a výběr znovu potvrď.',
           'The menu changed. Review your starting page and confirm again.')}</p>}
         {offerSharing ? <div className="tcs-share">
-          <label><input type="checkbox" checked={shareTraining} disabled={saving} aria-describedby="tcs-scope"
-            onChange={event => setShareTraining(event.target.checked)}/>
-            {L('Sdílet tréninky s trenérem', 'Share workouts with my coach')}</label>
+          <label>
+            <span>{L('Sdílet tréninky s trenérem', 'Share workouts with my coach')}</span>
+            <input type="checkbox" checked={shareTraining} disabled={saving} aria-describedby="tcs-scope"
+              onChange={event => setShareTraining(event.target.checked)}/>
+            <span className="tcs-switch" aria-hidden="true">
+              <span className="tcs-track"><span>{shareTraining && symbol('check', 14)}</span></span>
+              {shareTraining ? L('Zapnuto','On') : L('Vypnuto','Off')}
+            </span>
+          </label>
           <p id="tcs-scope" className="tcg-note" aria-live="polite">{shareTraining
             ? L('Trenér uvidí rozvrh a výsledky dokončených zadání včetně úsilí a vzkazů. Návyky a cíle zůstanou soukromé.',
               'Your coach will see scheduled dates and completed assignments, including effort and messages. Habits and goals stay private.')
