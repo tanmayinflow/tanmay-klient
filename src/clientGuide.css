@@ -81,7 +81,11 @@
 }
 .tcg-foot .tcg-skip { font-size: 14px; margin-top: 4px; text-align: center }
 @media (hover:hover) {
-  .tcg-dialog button:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 4px }
+  .tcg-dialog .tcg-row:hover > span:nth-child(2), .tcg-dialog .tcg-skip:hover {
+    text-decoration: underline; text-underline-offset: 4px;
+  }
+  .tcg-stepper button:hover:not(:disabled) { background: #fff9ee38; text-decoration: none }
+  .tcg-bar button:hover { background: #fff9ee18; border-radius: 22px }
   .tcg-dialog .tcg-main:hover { background: white }
 }
 @media (max-width: 359px) {
