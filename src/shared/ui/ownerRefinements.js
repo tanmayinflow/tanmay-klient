@@ -67,6 +67,23 @@ html[data-appearance] .tm-page-title[data-art-room="prameny"]::before { top: 18p
 
 /* Compact phone library: four complete cards in two rows while browsing. */
 .tm-exercise-grid, .tm-exercise-card { min-width: 0; }
+/* A single sheet from illustration to caption. Keep the drawing full-size. */
+.tm-exercise-card-art {
+  isolation: isolate;
+  aspect-ratio: 1;
+  background-color: var(--look-exercise-backing, transparent);
+}
+[data-exercise-round-image], [data-movement-example] > div, [data-exercise-plate] {
+  background-color: var(--look-exercise-backing, var(--tm-depth-card-fill, var(--tm-card))) !important;
+}
+.tm-exercise-card .tm-exercise-card-copy { flex: 1; }
+.tm-exercise-card .tm-exercise-card-title { overflow-wrap: anywhere; text-wrap: pretty; }
+[data-movement-example] > div { border-radius: 12px; }
+.tm-exercise-card > button[data-pickmain]:focus-visible,
+.tm-exercise-row > button[data-pickmain]:focus-visible {
+  outline: 2px solid var(--tm-heading);
+  outline-offset: 2px;
+}
 @media (max-width: 820px) {
   .tm-exercise-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px !important; }
   .tm-exercise-grid .tm-exercise-card-copy { padding: 9px 10px 11px !important; }

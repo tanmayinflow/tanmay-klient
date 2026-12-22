@@ -73,7 +73,7 @@ export function SourceOverview({entries, pane, filters, onFilter, query, clearSe
           <button type="button" onClick={() => onOpen(e.id)}
             style={{...button,display:'grid',width:'100%',gridTemplateColumns:'46px minmax(0,1fr) auto',alignItems:'center',columnGap:12,padding:'12px 0',color:t.text,textAlign:'left'}}>
             <span style={{display:'block',width:46,height:64,overflow:'hidden',borderRadius:5,border:'1px solid ' + t.borderSoft}}>
-              <SourceCover src={showCovers ? imgSrc(e.icon) : null} category={e.category} type={e.type} theme={t} glyph={glyph(e.type)} variant="row"/>
+              <SourceCover src={showCovers ? imgSrc(e.icon) : null} entry={e} theme={t} glyph={glyph(e.type)} variant="row"/>
             </span>
             <span>
               <span style={{...clamp,fontFamily:display,fontSize:18,lineHeight:1.28,color:t.heading}}>{title}</span>

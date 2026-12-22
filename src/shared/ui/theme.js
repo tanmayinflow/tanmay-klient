@@ -3,10 +3,10 @@
 // Change it there, then run `npm run shared:sync` in the outer workspace.
 // `npm run shared:check` fails the build when a mirror drifts from its hash.
 
-// Eight fixed themes share Landscape Day construction (owner decision 2026-09-24).
+// All fixed themes share Landscape Day construction (owner decision 2026-09-24).
 // Appearance stays local to this device; it never alters sharing or content.
 import {
-  APPEARANCE_PRESETS, APPEARANCE_PRESET_IDS, FIXED_PRESETS, FIXED_PRESET_IDS,
+  APPEARANCE_PRESETS, APPEARANCE_PRESET_IDS, STUDIO_PRESET_IDS, FIXED_PRESETS, FIXED_PRESET_IDS,
   SIGNATURE_PRESET_IDS, OPTIONAL_PRESET_IDS, OPTIONAL_PRESETS,
   DEFAULT_PRESET, RECOMMENDED_PRESET, PRESET_FIELDS, PRESET_THEME_COLORS, PRESET_GRAMMARS,
   BRAND, UTILITY, FUNCTIONAL, CHART, CHART_PATTERNS, DOCUMENT_THEME,
@@ -21,7 +21,7 @@ import { contrast, composite } from "./contrast.js";
 import { mixHex } from "./color.js";
 
 export {
-  APPEARANCE_PRESETS, APPEARANCE_PRESET_IDS, FIXED_PRESETS, FIXED_PRESET_IDS,
+  APPEARANCE_PRESETS, APPEARANCE_PRESET_IDS, STUDIO_PRESET_IDS, FIXED_PRESETS, FIXED_PRESET_IDS,
   SIGNATURE_PRESET_IDS, OPTIONAL_PRESET_IDS, OPTIONAL_PRESETS,
   DEFAULT_PRESET, RECOMMENDED_PRESET, PRESET_FIELDS, PRESET_THEME_COLORS, PRESET_GRAMMARS,
   BRAND, UTILITY, FUNCTIONAL, CHART, CHART_PATTERNS, DOCUMENT_THEME,
@@ -153,6 +153,9 @@ const TAGS_BY_PRESET = (() => {
       : [pal.background, pal.surface, pal.card, pal.documentSurface,
          comp(pal.cardHover, pal.card), comp(pal.sheetHover, pal.documentSurface),
          comp(pal.elevatedSurface, pal.card)];
+    // A personal look can put tags on the tinted heading. Its stronger
+    // tint also covers the darkest linen and lightest ash under the cards.
+    if (STUDIO_PRESET_IDS.includes(preset.id)) surfaces.push(pal.hero);
     const card = preset.palette.card;
     const pole = m === "light" ? BRAND.forest : BRAND.linen;
     const chipWith = (tint) => (hex) => {

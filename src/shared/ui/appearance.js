@@ -3,7 +3,7 @@
 // Change it there, then run `npm run shared:sync` in the outer workspace.
 // `npm run shared:check` fails the build when a mirror drifts from its hash.
 
-// Eight fixed themes share Landscape Day construction (owner decision 2026-09-24).
+// Presets and personal variations share Landscape Day construction.
 // Appearance stays local to this device; it never alters sharing or content.
 import {
   APPEARANCE_VERSION, DEFAULT_PRESET,
@@ -12,6 +12,26 @@ import {
   selectAppearance, returnToSignature,
   documentThemeAttrs, pwaThemeColor, resolveTheme, presetPolarity,
 } from "./themeRegistry.js";
+import { lookPalette } from "./lookPalette.js";
+import { applyLook } from "./lookDesign.js";
+import { normalizeLook, lookKey, SAVED_LOOKS_KEY, LOOK_SURFACES } from "./lookStorage.js";
+
+// Keep the v3 preset readable by older builds. A named variant retains its
+// own recipe even if the corresponding gallery entry is later removed.
+function withLook(base, raw) {
+  const id = raw?.preset;
+  if (!id || id !== raw?.look?.preset) return base;
+  const migrated = id === "rose-garden" || id === "sage";
+  if ((migrated ? resolvePresetId(id) : id) !== base.preset) return base;
+  const look = normalizeLook(raw.look);
+  const lookId = typeof raw.lookId === "string" && /^[a-z0-9][a-z0-9_-]{0,63}$/i.test(raw.lookId) ? raw.lookId : null;
+  if (lookId) return { ...base, look, lookId };
+  return lookKey(look) === lookKey(base.preset) ? base : { ...base, look };
+}
+
+export function selectLook(pref, id, look, lookId) {
+  return withLook(selectAppearance(pref, id), { preset: id, look, lookId });
+}
 
 /** Nový klíč. Verze je i uvnitř hodnoty, ne jen v názvu. */
 export const APPEARANCE_KEY = "tm-appearance-v3";
@@ -20,10 +40,10 @@ export const LEGACY_APPEARANCE_KEY = "tm-appearance-v2";
 /** Nejstarší klíč. Čte se, nemaže se. */
 export const LEGACY_THEME_KEY = "tm-theme";
 
-// Depth is a device preference, independent of the eight color themes.
+// Older themes inherit device depth unless their recipe sets a surface.
 export const SURFACE_STYLE_KEY = "tm-surface-style-v1";
 export const DEFAULT_SURFACE_STYLE = "shadow";
-export const SURFACE_STYLE_IDS = Object.freeze(["original", "veil", "shadow", "clear"]);
+export const SURFACE_STYLE_IDS = LOOK_SURFACES;
 const SURFACE_STYLE_EVENT = "tm:surface-style-change";
 const surfaceFallbacks = new WeakMap();
 const unavailableStorage = {};
@@ -90,7 +110,8 @@ export function watchSurfaceStyle(cb, win) {
       surfaceFallbacks.delete(s || unavailableStorage);
     }
     const clean = readSurfaceStyle(s);
-    applyDocumentSurfaceStyle(clean, w.document);
+    const selected = readAppearance(s);
+    applyDocumentSurfaceStyle(selected.look?.surface || clean, w.document);
     cb(clean);
   }
   w.addEventListener(SURFACE_STYLE_EVENT, update);
@@ -120,7 +141,9 @@ export function readAppearance(store) {
   try { raw = s.getItem(APPEARANCE_KEY); } catch (e) { /* soukromý režim */ }
   try { v2 = s.getItem(LEGACY_APPEARANCE_KEY); } catch (e) { /* soukromý režim */ }
   try { legacy = s.getItem(LEGACY_THEME_KEY); } catch (e) { /* soukromý režim */ }
-  return migrateLegacyAppearance(raw || v2, legacy);
+  const base = migrateLegacyAppearance(raw || v2, legacy);
+  try { return raw ? withLook(base, JSON.parse(raw)) : base; }
+  catch { return base; }
 }
 
 /**
@@ -130,7 +153,7 @@ export function readAppearance(store) {
  */
 export function writeAppearance(pref, store) {
   const s = storage(store);
-  const clean = normalizeAppearance(pref);
+  const clean = withLook(normalizeAppearance(pref), pref);
   if (!s) return clean;
   const p = appearancePreset(clean.preset);
   try { s.setItem(APPEARANCE_KEY, JSON.stringify(clean)); } catch (e) { /* plná kvóta motiv neshodí */ }
@@ -168,6 +191,7 @@ export function watchSystemMode(cb, win) {
  * si zvolil pevný vzhled, tomu ho východ slunce nepřepne.
  */
 export function appearanceMode(pref, prefersDark) {
+  if (pref?.look?.paper && pref.look.preset === pref.preset) return lookPalette(normalizeLook(pref.look)).polarity;
   return presetPolarity(pref && pref.preset, !!prefersDark);
 }
 
@@ -181,25 +205,28 @@ export function appearanceResolved(pref, prefersDark) {
  * prohlížeče. Tohle je jediné místo, kde se vzhled dostává mimo React —
  * pre-paint skript v index.html dělá totéž a nesmí se s ním rozejít.
  */
-export function applyDocumentTheme(preset, prefersDark, doc) {
+export function applyDocumentTheme(preset, prefersDark, doc, look) {
   const d = doc || (typeof document === "undefined" ? null : document);
   if (!d) return;
-  applyDocumentSurfaceStyle(readSurfaceStyle(), d);
+  const recipe = normalizeLook(look?.preset === preset ? look : preset);
+  const surface = applyDocumentSurfaceStyle(recipe.surface || readSurfaceStyle(), d);
   const attrs = documentThemeAttrs(preset, !!prefersDark);
-  const field = appearanceField(preset, !!prefersDark);
+  const field = recipe.paper || appearanceField(preset, !!prefersDark);
+  const mode = recipe.paper ? lookPalette(recipe).polarity : attrs["data-color-mode"];
   try {
     if (d.documentElement) {
       d.documentElement.setAttribute("data-appearance", attrs["data-appearance"]);
-      d.documentElement.setAttribute("data-color-mode", attrs["data-color-mode"]);
+      d.documentElement.setAttribute("data-color-mode", mode);
       d.documentElement.setAttribute("data-frame-grammar", attrs["data-frame-grammar"]);
-      d.documentElement.style.setProperty("color-scheme", attrs["data-color-mode"]);
+      d.documentElement.style.setProperty("color-scheme", mode);
       // The root canvas can be exposed while a mobile viewport changes size
       // and the body is fixed by a sheet. It must not fall back to white.
       d.documentElement.style.backgroundColor = field;
+      applyLook(d.documentElement, recipe, surface);
     }
     if (d.body) d.body.style.background = field;
     const m = d.querySelector('meta[name="theme-color"]');
-    if (m) m.setAttribute("content", pwaThemeColor(preset, !!prefersDark));
+    if (m) m.setAttribute("content", recipe.paper || pwaThemeColor(preset, !!prefersDark));
   } catch (e) { /* vzhled nikdy neshodí render */ }
 }
 
@@ -207,7 +234,7 @@ export function applyDocumentTheme(preset, prefersDark, doc) {
 export function appearanceField(preset, prefersDark) { return resolveTheme(preset, !!prefersDark).background; }
 
 /** Klíče, které při střídání účtu patří předchozímu člověku. */
-export const APPEARANCE_KEYS = Object.freeze([APPEARANCE_KEY, LEGACY_APPEARANCE_KEY, LEGACY_THEME_KEY, SURFACE_STYLE_KEY]);
+export const APPEARANCE_KEYS = Object.freeze([APPEARANCE_KEY, LEGACY_APPEARANCE_KEY, LEGACY_THEME_KEY, SURFACE_STYLE_KEY, SAVED_LOOKS_KEY]);
 
 export {
   APPEARANCE_VERSION, DEFAULT_PRESET, resolvePresetId, isSystemAware,

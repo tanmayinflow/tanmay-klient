@@ -3,13 +3,17 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { APPEARANCE_PRESET_IDS, APPEARANCE_PRESETS, DEFAULT_PRESET, normalizeAppearance,
-  resolveTheme, documentThemeAttrs, FUNCTIONAL, STATUS_CARRIERS, statusPalette, returnToSignature } from '../src/shared/ui/themeRegistry.js';
+  resolvePresetId, resolveTheme, documentThemeAttrs, FUNCTIONAL, STATUS_CARRIERS, statusPalette, returnToSignature } from '../src/shared/ui/themeRegistry.js';
 import { readAppearance, writeAppearance, localPreviewAppearance, readSurfaceStyle } from '../src/shared/ui/appearance.js';
 import { MATERIAL_RECIPES, themeMaterialVars } from '../src/shared/ui/themeMaterials.js';
 import { contrast } from '../src/shared/ui/contrast.js';
 import { landscapeCss } from '../src/shared/ui/landscapeCss.js';
 
-const allowed = ['landscape-day','landscape-night','monument-clay','sand-burnt-earth','garnet-slate','signature-day'];
+const allowed = [
+  'landscape-day','landscape-night','monument-clay','sand-burnt-earth','garnet-slate','signature-day',
+  'notebook','porcelain','amber','terracotta','blackberry','deep-forest',
+];
+const replacements = { 'rose-garden':'porcelain', sage:'amber' };
 const removed = ['signature-auto','signature-night','slate-clay-pantone','shikon-fossil','volcanic-grey','americano-chai','quiet-ledger-night','martang-red','sertang-gold','black-sand','deep-water'];
 const store = (values = {}) => ({ getItem:k=>values[k] ?? null, setItem:(k,v)=>{values[k]=v;} });
 const boot = readFileSync(new URL('../index.html', import.meta.url),'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
@@ -22,7 +26,7 @@ function paint(values, hostname='example.com', search='') {
   return attrs;
 }
 
-test('exactly six complete themes, Landscape Day default and shared construction',()=>{
+test('twelve complete themes, Landscape Day default and shared construction',()=>{
   assert.deepEqual(APPEARANCE_PRESET_IDS,allowed);
   assert.equal(DEFAULT_PRESET,'landscape-day');
   assert.equal(returnToSignature({preset:'garnet-slate'}).preset,DEFAULT_PRESET);
@@ -31,8 +35,8 @@ test('exactly six complete themes, Landscape Day default and shared construction
     assert.equal(p.chrome.frameGrammar,'landscape');
     assert.ok(p.labelCs && p.labelEn);
     assert.equal(resolveTheme(p.id,false),resolveTheme(p.id,true));
-    // The owner's night has no light navigation (11 December 2026): its dock is one shade below the page.
-    if (p.id==='landscape-night') assert.ok(contrast(p.palette.navText,p.palette.navigation,p.palette.navigation)>=7,p.id+' dock text');
+    // Night palettes use a dock one shade below the page.
+    if (p.polarity==='dark') assert.ok(contrast(p.palette.navText,p.palette.navigation,p.palette.navigation)>=7,p.id+' dock text');
     else assert.ok(contrast(p.palette.navigation,p.palette.background,p.palette.background)>=7,p.id+' dock/canvas');
     assert.ok(contrast(p.palette.heading,p.palette.background,p.palette.background)>=4.5,p.id+' heading');
     const m=themeMaterialVars(p.id,p.palette), r=MATERIAL_RECIPES[p.id];
@@ -50,6 +54,12 @@ test('saved retained choices survive, removed and corrupt choices fall back safe
     assert.equal(writeAppearance(readAppearance(s),s).preset,id);
     assert.equal(readAppearance(s).preset,id);
   }
+  for(const [oldId,replacement] of Object.entries(replacements)) {
+    assert.ok(!allowed.includes(oldId));
+    assert.equal(resolvePresetId(oldId),replacement);
+    assert.equal(normalizeAppearance(oldId).preset,replacement);
+    assert.equal(readAppearance(store({'tm-appearance-v3':JSON.stringify({version:5,preset:oldId})})).preset,replacement);
+  }
   for(const id of removed.concat(['unknown','__proto__','constructor'])) {
     assert.equal(normalizeAppearance({preset:id}).preset,DEFAULT_PRESET,id);
   }
@@ -61,7 +71,7 @@ test('saved retained choices survive, removed and corrupt choices fall back safe
 
 test('first paint matches React for all generations and does not overwrite saved choices',()=>{
   const cases = [{}, {'tm-theme':'dark'},{'tm-theme':'light'}, {'tm-appearance-v3':'invalid'}];
-  for(const preset of allowed.concat(removed,['sand-earth','slate-clay','mulberry-paper','__proto__']))
+  for(const preset of allowed.concat(removed,Object.keys(replacements),['sand-earth','slate-clay','mulberry-paper','__proto__']))
     cases.push({'tm-appearance-v3':JSON.stringify({version:4,preset})});
   for(const family of ['signature','river-mist','teal-parchment','mulberry-paper','atlantic-sky','clay-alabaster','olive-gold','missing'])
     for(const mode of ['light','dark','system']) cases.push({'tm-appearance-v2':JSON.stringify({family,mode})});

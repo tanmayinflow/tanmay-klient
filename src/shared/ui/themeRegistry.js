@@ -3,7 +3,7 @@
 // Change it there, then run `npm run shared:sync` in the outer workspace.
 // `npm run shared:check` fails the build when a mirror drifts from its hash.
 
-// Six owner-selected themes share the Landscape Day construction.
+// All presets share the Landscape Day construction.
 // 24 September 2026 supersedes the old independent frame grammars and Signature freeze.
 // Palette roles remain semantic; status meaning and local-only persistence are unchanged.
 
@@ -33,9 +33,12 @@ export function brandInkOn(ground) {
   catch { return BRAND.forest; }
 }
 
+export const STUDIO_PRESET_IDS = Object.freeze([
+  "notebook", "porcelain", "amber", "terracotta", "blackberry", "deep-forest",
+]);
 export const APPEARANCE_PRESET_IDS = Object.freeze([
   "landscape-day", "landscape-night", "monument-clay", "sand-burnt-earth",
-  "garnet-slate", "signature-day",
+  "garnet-slate", "signature-day", ...STUDIO_PRESET_IDS,
 ]);
 export const SIGNATURE_PRESET_IDS = Object.freeze(["signature-day"]);
 export const OPTIONAL_PRESET_IDS = Object.freeze(APPEARANCE_PRESET_IDS.filter(id => id !== "signature-day"));
@@ -536,7 +539,7 @@ function makeFixed(id, def, palette, kind) {
 }
 
 // ----------------------------------------------------------------------
-// SEDM VOLITELNÝCH PALET · přesné kotvy, žádné odvozování
+// VOLITELNÉ PALETY · přesné kotvy, žádné odvozování
 // ----------------------------------------------------------------------
 // Tady se NEPOČÍTÁ. Každá role je doslovná kotva z dodané reference, nebo
 // průhlednost přesné kotvy (hierarchie písma, tiché plochy, stíny), nebo
@@ -822,15 +825,67 @@ const DEF_GARNET = {
   chrome: { frameGrammar: "corner-brackets", radius: 4, density: "restrained", frameTargets: ["document", "sheet", "selected"] },
 };
 
+// The paper, heading ink, accent and soft header are the swatches a person
+// sees in the picker. Use an opaque second ink for captions on textured paper.
+// All docks have their own dark anchor, including the two night palettes.
+function studioDefinition(labelCs, labelEn, { paper, ink, secondary, accent, tint, dock, night = false }) {
+  const polarity = night ? "dark" : "light";
+  const navText = night ? ink : BRAND.linen;
+  const navQuiet = night ? secondary : tint;
+  const hover = A(accent, .06);
+  return {
+    labelCs, labelEn, polarity, statusMode: polarity, material: "landscape",
+    anchors: { Paper: paper, Ink: ink, Secondary: secondary, Accent: accent, Tint: tint, Dock: dock, Linen: BRAND.linen },
+    background: paper, navigation: dock, surface: paper, card: paper,
+    documentSurface: paper, elevatedSurface: paper,
+    text: ink, heading: ink, textSecondary: secondary, textMuted: secondary,
+    textDisabled: secondary, placeholder: secondary,
+    border: A(ink, .3), borderStrong: secondary, borderSoft: A(ink, .16),
+    interactive: accent, interactiveText: night ? paper : BRAND.linen,
+    focus: accent, link: accent, selectionSurface: A(accent, .25), selectionText: ink,
+    quietInk: secondary, cardHover: hover, sheetHover: hover,
+    callout: hover, tableHead: hover, activeNav: A(accent, .1),
+    hero: tint, heroInk: ink, overlay: A(dock, .65),
+    chart: [ink, accent, ink, secondary, ink, accent],
+    chartSurface: paper, grid: A(ink, .18), axis: secondary,
+    atlasBorder: dock, shadowInk: dock, dockBg: dock,
+    nav: {
+      text: navText, textSec: navQuiet, kicker: navQuiet, icon: navQuiet,
+      muted: navQuiet, accent: navText, activeBg: A(navText, .08),
+      hairline: A(navText, .18), border: A(navText, .3),
+    },
+    frame: { outer: secondary, inner: paper, rail: accent, highlight: accent },
+  };
+}
+
 /* The thangka looks are retired: Nagtang and Minerály left the house on
    2026-12-11. A saved choice of either resolves to the default look. */
 
+const ORIGINAL_DAY = landscapeDefinition(false);
 const OPTIONAL_DEFS = Object.freeze({
   "monument-clay": DEF_MONUMENT,
   "sand-burnt-earth": DEF_SAND_EARTH,
   "garnet-slate": DEF_GARNET,
-  "landscape-day": landscapeDefinition(false),
+  "landscape-day": ORIGINAL_DAY,
   "landscape-night": landscapeDefinition(true),
+  // Keep the original paper and writing inks when the ornament is removed.
+  "notebook": { ...ORIGINAL_DAY, id: "notebook", labelCs: "Zápisník", labelEn: "Notebook",
+    hero: "#E1C9AA", themeColor: ORIGINAL_DAY.background, anchors: { ...ORIGINAL_DAY.anchors, Tint: "#E1C9AA" } },
+  "porcelain": studioDefinition("Porcelán", "Porcelain", {
+    paper: "#F0F3F7", ink: "#202E46", secondary: "#40536C", accent: "#304F8C", tint: "#CDDBEE", dock: "#253C63",
+  }),
+  "amber": studioDefinition("Jantar", "Amber", {
+    paper: "#FCF1CB", ink: "#35271A", secondary: "#61482C", accent: "#80500B", tint: "#F2D38A", dock: "#503516",
+  }),
+  "terracotta": studioDefinition("Terakota", "Terracotta", {
+    paper: "#F6E5CE", ink: "#40261C", secondary: "#654033", accent: "#893F26", tint: "#E4BC9E", dock: "#7C3524",
+  }),
+  "blackberry": studioDefinition("Ostružina", "Blackberry", {
+    paper: "#33202D", ink: "#FFF0E8", secondary: "#D2A9B5", accent: "#F4BABF", tint: "#482C3F", dock: "#21131D", night: true,
+  }),
+  "deep-forest": studioDefinition("Hvozd", "Deep Forest", {
+    paper: "#1D2B22", ink: "#F7F1DF", secondary: "#BFCAA9", accent: "#E3C18C", tint: "#2A4032", dock: "#142119", night: true,
+  }),
 });
 const LANDSCAPE_CHROME = Object.freeze({ frameGrammar: "landscape", radius: 8,
   density: "restrained", frameTargets: Object.freeze(["sheet", "panel", "dock"]) });
@@ -865,7 +920,10 @@ export const OPTIONAL_PRESETS = Object.freeze(OPTIONAL_PRESET_IDS.map((id) => RE
 
 /** Bezpečné id. Neznámé id nikdy nespadne — vrací výchozí. */
 export function resolvePresetId(id) {
-  return Object.prototype.hasOwnProperty.call(REGISTRY, id) ? id : DEFAULT_PRESET;
+  // Retired studio palettes still occur in active preferences and named looks.
+  if (id === "rose-garden") return "porcelain";
+  if (id === "sage") return "amber";
+  return typeof id === "string" && Object.hasOwn(REGISTRY, id) ? id : DEFAULT_PRESET;
 }
 
 /** Záznam vzhledu podle id (i automatiky). */
@@ -952,7 +1010,7 @@ export function chartPalette(idOrMode, systemDark) {
 export const DOCUMENT_THEME = FIXED["signature-day"].palette;
 
 // ----------------------------------------------------------------------
-// Migration preserves the eight retained ids. Retired choices use Landscape Day.
+// Migration preserves retained ids. Retired choices use Landscape Day.
 export const APPEARANCE_VERSION = 5;
 
 /** Zrušený preset V2 → nejbližší dochovaná identita V3. */

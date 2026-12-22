@@ -68,6 +68,10 @@ import { UnverifiedExerciseImage } from "./shared/ui/UnifiedExerciseImage.jsx";
 import { resolveMuscleMap as resolveBaseMuscleMap, muscleMapEdit as editBaseMuscleMap } from "./training/muscleMap.js";
 function resolveMuscleMap(ex,meta){return resolveBaseMuscleMap(ex,meta,MOVEMENT_AUDIT_CONTEXT);}
 function muscleMapEdit(ex,field,values,meta){return editBaseMuscleMap(ex,field,values,meta,MOVEMENT_AUDIT_CONTEXT);}
+import { makeVisualProfile } from "./training/visualProfile.js";
+import { clientBlockSummary } from "./clientBlockSummary.js";
+import { DavidExerciseImage } from "./shared/ui/DavidExerciseImage.jsx";
+import { davidFor } from "./shared/ui/davidArt.js";
 import { ExerciseAtlasImage, EmptyExerciseImage } from './shared/ui/ExerciseAtlasImage.jsx';
 import { TogetherPage, TogetherIcon } from "./shared/ui/together.jsx";
 import { AppGuide } from "./shared/ui/appGuide.jsx";
@@ -110,12 +114,13 @@ import {
 // jazyk, mapa domu i capability jsou týž soubor. Ruční zásah do src/shared/
 // shodí `npm run shared:check`, a s ním build.
 import { FONT_DISPLAY_EN, FONT_DISPLAY_CS, FONT_BODY, FONT_TAG } from "./shared/ui/type.js";
+import { lookPalette, matchingTags } from "./shared/ui/lookPalette.js";
 import { THEME_TANMAY, makeThemeFor, makeTagsFor, appearancePreset } from "./shared/ui/theme.js";
 // Značkové body. Pojmenované, aby je audit poznal od náhodného hexu.
 import { BRAND } from "./shared/ui/themeRegistry.js";
 import {
   readAppearance, writeAppearance, systemPrefersDark, watchSystemMode,
-  appearanceMode, applyDocumentTheme, APPEARANCE_KEYS, selectAppearance, returnToSignature,
+  appearanceMode, applyDocumentTheme, APPEARANCE_KEYS, selectLook, returnToSignature,
 } from "./shared/ui/appearance.js";
 import { createAppearanceUI } from "./shared/ui/appearance.jsx";
 import { hexA } from "./shared/ui/color.js";
@@ -142,6 +147,8 @@ import { createCompassUI } from "./shared/ui/compass.jsx";
 import { createListUI } from "./shared/ui/lists.jsx";
 import { createSourcesUI } from "./shared/ui/sources.jsx";
 import { createListPreviewCache } from "./shared/product/listPreviews.js";
+import { SourceAudioPlayer } from "./shared/ui/sourceAudioPlayer.jsx";
+import { audioChapters } from "./shared/product/audioChapters.js";
 import { createDocumentReader } from "./shared/ui/documentReader.jsx";
 import { documentKind } from "./shared/product/documentContent.js";
 import { tmSazec } from "./typesetter.js";
@@ -683,15 +690,25 @@ async function attDoUloziste(file, id) {
 async function makeAudioAtt(file) {
   return attDoUloziste(file, file.tmRecordingId || uid() + "a");
 }
-async function filesToAtts(fileList, askFn) {
+async function filesToAtts(fileList, askFn, options = {}) {
   const out = [];
+  const scope = tmMediaScope();
   for (const f of Array.from(fileList || [])) {
+    if (!scope.current()) throw new Error("account-changed");
     const isAudio = mediaKind(f.type, f.name) === "audio";
     const max = R2_MAX;
     if (f.size > max) { if (askFn) askFn(`„${f.name}" je příliš velký (${fmtSize(f.size)}). Limit ${fmtSize(max)}.`, null); continue; }
     // Selhání obou pater se člověku řekne. Tiché „nic se nestalo" tady
     // znamenalo ztracenou fotku bez jediného slova.
-    try { out.push(isAudio ? await makeAudioAtt(f) : await readFileAsAtt(f)); }
+    try {
+      const attachment = isAudio ? await makeAudioAtt(f) : await readFileAsAtt(f);
+      if (isAudio && options.audioChapters) {
+        const chapters = await audioChapters(f);
+        if (chapters.length) attachment.chapters = chapters;
+      }
+      if (!scope.current()) throw new Error("account-changed");
+      out.push(attachment);
+    }
     catch (e) {
       if (e?.message === "account-changed") throw e;
       if (askFn) askFn(mediaPreparationMessage(e, f.name, L), null);
@@ -1182,21 +1199,28 @@ function SouborPrilohy({ a, onRemove, sdilPril }) {
   </>;
 }
 
-function AudioRow({ a, onRemove }) {
+function AudioRow({ a, onRemove, sourceMedia }) {
   const { t } = useT();
   const src = useAttSrc(a);
   return <div style={{display:"grid",gap:8,marginTop:12,padding:"12px 0",borderTop:`1px solid ${t.borderSoft}`,minWidth:0}}>
     <span style={{fontFamily:FONT_BODY,fontSize:12,color:t.textSec,overflowWrap:"anywhere"}}>{a.name} · {fmtSize(a.size)}</span>
     <AttachmentSaveStatus attachment={a} t={t} lang={LANG}/>
-    {src ? <audio aria-label={a.name} controls src={src} style={{height:40,width:"100%",minWidth:0}}/> : <span role="status">{L("Načítám nahrávku…","Loading recording…")}</span>}
+    {src && sourceMedia ? <SourceAudioPlayer key={tmFileNamespace() + ":" + a.id} attachment={a} namespace={tmFileNamespace()} src={src} L={L}/> : src ? <audio aria-label={a.name} controls src={src} style={{height:40,width:"100%",minWidth:0}}/> : <span role="status">{L("Načítám nahrávku…","Loading recording…")}</span>}
     <button type="button" onClick={()=>tmSdilejPrilohu(a)} style={{justifySelf:"start",background:"transparent",border:0,color:t.text,cursor:"pointer",minHeight:44,padding:"7px 12px",fontFamily:FONT_BODY,fontSize:13}}>{L("Sdílet nahrávku","Share recording")}</button>
     {onRemove && <button type="button" onClick={()=>onRemove(a.id)} style={{justifySelf:"start",background:"transparent",border:`1px solid ${t.border}`,borderRadius:6,color:t.text,cursor:"pointer",minHeight:44,padding:"7px 12px",fontFamily:FONT_BODY,fontSize:13}}>{L("Odebrat nahrávku","Remove recording")}</button>}
   </div>;
 }
 
-function AttachmentStrip({ att, onRemove }) {
+function AttachmentStrip({ att, onRemove: removeAttachment, sourceMedia = false }) {
   const { t } = useT();
   const stx = useStore();
+  const onRemove = removeAttachment && (id => {
+    const item = att?.find(a => a.id === id);
+    const scope = tmMediaScope();
+    const remove = () => { if (scope.current()) removeAttachment(id); };
+    if (sourceMedia) stx.ask(L("Odebrat přílohu „" + (item?.name || "") + "“?", "Remove attachment " + (item?.name || "") + "?"), remove);
+    else remove();
+  });
   const sdilPril = async (a) => {
     const r = await tmSdilejPrilohu(a);
     if (r === "chyba" && stx && stx.ask) stx.ask(L("Soubor se nepodařilo připravit ke sdílení. Zkus to, až budeš online.", "The file could not be prepared for sharing. Try again once you are online."), null);
@@ -1232,7 +1256,7 @@ function AttachmentStrip({ att, onRemove }) {
         );
       })}
       {files.filter((a) => mediaKind(a.type || a.mime, a.name) === "audio").map((a) => (
-        <AudioRow key={a.id} a={a} onRemove={onRemove} />
+        <AudioRow key={a.id} a={a} sourceMedia={sourceMedia} onRemove={onRemove} />
       ))}
       {files.filter((a) => mediaKind(a.type || a.mime, a.name) !== "audio").length > 0 && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: imgs.length ? 8 : 0 }}>
@@ -3057,7 +3081,7 @@ function PsaciLista({ exec, onImage, imageInputId, attachmentInputId, onZen, zen
               <span aria-hidden="true" style={{ width: 22, flexShrink: 0, marginTop: 2, color: t.sand, display: "inline-flex" }}><FamilyIcon id="article" size={18} /></span>
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ display: "block", fontFamily: FONT_DISPLAY, fontSize: 15 }}>{L("Ze souboru · převést na text", "From a file · turn it into text")}</span>
-                <span style={{ display: "block", fontFamily: FONT_BODY, fontSize: 12, lineHeight: 1.4, color: t.textMuted, marginTop: 1 }}>{L("PDF, Word nebo text. Nadpisy, odstavce a seznamy zůstanou. Čte se v tomhle zařízení.", "PDF, Word or text. Headings, paragraphs and lists stay. Read on this device.")}</span>
+                <span style={{ display: "block", fontFamily: FONT_BODY, fontSize: 12, lineHeight: 1.4, color: t.textMuted, marginTop: 1 }}>{L("PDF, DOCX, ODT, RTF, EPUB, Markdown, HTML a další textové soubory. Převod probíhá v tomhle zařízení.", "PDF, DOCX, ODT, RTF, EPUB, Markdown, HTML and other text files. Converted on this device.")}</span>
               </span>
             </FilePickerLabel>
           )}
@@ -4035,7 +4059,7 @@ function MdToolbar({ exec, onImage, imageInputId, attachmentInputId, naPrilohu, 
       {sazec && <>{sep}
       <button type="button" title={L("Sazeč · rozsadí celý text podle významu (offline)", "Typesetter · lays the text out by meaning (offline)")} {...press((e) => { e.preventDefault(); sazec(); })}
         style={{ ...btn(false), padding: "2px 9px", fontFamily: FONT_BODY, fontSize: 12 }}>{L("Sazeč", "Typeset")}</button>
-      {zeSouboru && <FilePickerLabel inputId={zeSouboru} title={L("Ze souboru · převede PDF, Word nebo text na poznámku (čte se v tomhle zařízení)", "From a file · turns a PDF, Word file or text into the note (read on this device)")}
+      {zeSouboru && <FilePickerLabel inputId={zeSouboru} title={L("Ze souboru · převede PDF, DOCX, ODT, RTF, EPUB a další textové soubory na poznámku v tomhle zařízení", "From a file · converts PDF, DOCX, ODT, RTF, EPUB and other text files into a note on this device")}
         style={{ ...btn(false), padding: "2px 9px", fontFamily: FONT_BODY, fontSize: 12 }}>{L("Ze souboru", "From file")}</FilePickerLabel>}
       </>}
       {canRedo && redo && <>{sep}
@@ -4835,7 +4859,7 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
     for (const file of files) {
       if (!el || el !== ref.current || richLockedRef.current) return;
       const kind = tmImportKind(file);
-      if (kind === "pdf" || kind === "docx") await prevedSoubor(file);
+      if (["pdf", "docx", "odt", "fodt", "rtf"].includes(kind)) await prevedSoubor(file);
       else if (mediaKind(file.type, file.name) === "image") {
         await insertImage(file);
         if (ref.current === el && !richLockedRef.current) openImage();
@@ -4906,10 +4930,11 @@ function RichArea({ value, onChange, placeholder = L("Piš…", "Write…"), zen
     const kod = err && err.kod; const info = (err && err.info) || {};
     if (kod === "format") return /\.doc$/i.test(info.jmeno || "")
       ? L("Starý formát .doc převést neumím. Ulož soubor ve Wordu jako .docx nebo PDF.", "I cannot read the old .doc format. Save the file from Word as .docx or PDF.")
-      : L("Tenhle typ souboru převést neumím. Umím PDF, Word (.docx), text, Markdown a HTML.", "I cannot convert this file type. I read PDF, Word (.docx), text, Markdown and HTML.");
+      : L("Tenhle formát nepřevedu. Zkus PDF, DOCX, ODT, RTF, EPUB, prostý text, Markdown nebo HTML.", "I cannot convert this format. Try PDF, DOCX, ODT, RTF, EPUB, plain text, Markdown or HTML.");
     if (kod === "velky") return L("Soubor je větší než 40 MB. Tak velký nepřevedu.", "The file is larger than 40 MB. That is too big to convert.");
     if (kod === "sken") return L("V tomhle PDF není text, jen obrázky stránek (sken). Takové PDF přečíst neumím.", "This PDF holds no text, only page images (a scan). I cannot read that.");
-    if (kod === "heslo") return L("PDF je zamčené heslem.", "The PDF is locked with a password.");
+    if (kod === "heslo") return L("Dokument je chráněný heslem nebo DRM.", "The document is password or DRM protected.");
+    if (kod === "limit") return L("Dokument je po rozbalení příliš velký nebo složitý. Zkus ho rozdělit.", "The unpacked document is too large or complex. Try splitting it.");
     if (kod === "prazdny") return L("V souboru jsem nenašel žádný text.", "I found no text in the file.");
     if (kod === "dlouhy") return info.stran
       ? L(`PDF má ${info.stran} stran. Převedu nejvýš ${info.maxStran}.`, `The PDF has ${info.stran} pages. I convert ${info.maxStran} at most.`)
@@ -5473,6 +5498,24 @@ function NbTagManager({ ops, onDone }) {
         <button onClick={() => { if (name.trim()) { ops.add(name.trim(), color); setName(""); } }} style={{ background: t.accent, color: t.onAccent, border: "none", borderRadius: 8, padding: "6px 14px", cursor: "pointer", fontFamily: FONT_BODY, fontSize: 13 }}>{L("Přidat", "Add")}</button>
         <button onClick={onDone} style={{ background: "transparent", color: t.textSec, border: `1px solid ${t.border}`, borderRadius: 8, padding: "6px 14px", cursor: "pointer", fontFamily: FONT_BODY, fontSize: 13 }}>{L("Hotovo", "Done")}</button>
       </div>
+    </div>
+  );
+}
+
+function RecentEntries({ items, onOpen, kind = "notebook", activeId, inFilters = false }) {
+  const { t } = useT();
+  const st = useStore();
+  const recent = st.recentIds(kind).map((id) => items.find((entry) => entry.id === id)).filter(Boolean).slice(0, 5);
+  if (recent.length < (inFilters ? 1 : 2)) return null;
+  return (
+    <div className={"tm-recent" + (inFilters ? " tm-recent-filter" : "")} role="group" aria-label={L("Naposledy", "Recent")} style={{ flexBasis: inFilters ? "100%" : undefined, minWidth: 0, display: "flex", alignItems: "center", gap: 7, margin: inFilters ? 0 : "0 0 12px", overflowX: "auto", scrollbarWidth: "none" }}>
+      <span style={{ fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.1em", fontSize: 12, color: t.textMuted, flexShrink: 0 }}>{L("Naposledy", "Recent")}</span>
+      {recent.map((entry) => (
+        <button type="button" key={entry.id} onClick={() => onOpen(entry.id)} title={entry.title}
+          style={{ flexShrink: 0, maxWidth: 160, minHeight: inFilters ? 44 : 30, background: "transparent", border: `1px solid ${activeId === entry.id ? t.sage : t.borderSoft}`, borderRadius: 999, padding: "4px 12px", cursor: "pointer", color: activeId === entry.id ? t.heading : t.textSec, fontFamily: FONT_BODY, fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {entry.title || L("Bez názvu", "Untitled")}
+        </button>
+      ))}
     </div>
   );
 }
@@ -7360,13 +7403,42 @@ function CustomExercisePhoto({ ex, size = 120, fluid = false }) {
   const src = useAttSrc(photo);
   return src ? <img src={src} alt={ex.cz || ex.en || ""} style={{ display: "block", width: fluid ? "100%" : size, maxHeight: fluid ? 330 : size, height: fluid ? "auto" : size, objectFit: "contain", borderRadius: 12, margin: "0 auto" }}/> : null;
 }
-function TExArt({ ex, size = 120, fluid = false }) {
+const TM_ATLAS_DETAIL_PX = 300;
+// Only resolve media against the exact local catalogue. Keep the displayed row untouched.
+let visualProfile = row => row;
+function tmVisualMotionAllowed(source) {
+  const ex = visualProfile(source);
+  return !(!TV.landingMotionAllowed(ex,tMetaOf(ex),LANDING_AUDIT_CONTEXT,hipCurrentMotionFor(ex))||!TV.positionHoldMotionAllowed(ex,tMetaOf(ex),POSITION_HOLD_AUDIT_CONTEXT,hipCurrentMotionFor(ex))||!TV.elbowHandMotionAllowed(ex,tMetaOf(ex),ELBOW_HAND_AUDIT_CONTEXT,hipCurrentMotionFor(ex))||!TV.shoulderMotionAllowed(ex,tMetaOf(ex),SHOULDER_AUDIT_CONTEXT,hipCurrentMotionFor(ex))||!TV.hipMotionAllowed(ex,tMetaOf(ex),HIP_AUDIT_CONTEXT,hipCurrentMotionFor(ex))||TV.lowerLegPolicyFor(ex,tMetaOf(ex),LOWER_LEG_AUDIT_CONTEXT)?.allowMotion===false);
+}
+function TExArt({ ex: source, size = 120, fluid = false, showVariant = false }) {
+  const ex = visualProfile(source);
   const { t } = useT();
   if (ex?.custom && (ex.att || []).some(a => (a.type || a.mime || "").startsWith("image/"))) return <CustomExercisePhoto ex={ex} size={size} fluid={fluid}/>;
-  if (isUnverifiedIllustration(ex)) return <UnverifiedExerciseImage message={L("Ověřená ilustrace této pozice zatím chybí.", "A verified illustration of this pose is not yet available.")} size={size} fluid={fluid} color={t.textMuted} />;
-  const atlas = tmAtlas(ex);
-  if (atlas) return <ExerciseAtlasImage background={t.bg} entry={atlas} alt={ex.cz || ex.en || ""} size={size} fluid={fluid} dark={t.mode === "dark"}/>;
-  return <EmptyExerciseImage size={size} fluid={fluid}/>;
+  const reviewedArt = TV.landingArtworkFor(ex,tMetaOf(ex),LANDING_AUDIT_CONTEXT) || TV.complexTaskArtworkFor(ex,tMetaOf(ex),COMPLEX_TASK_AUDIT_CONTEXT) || TV.throwArtworkFor(ex,tMetaOf(ex),THROW_AUDIT_CONTEXT) || TV.breathingArtworkFor(ex,tMetaOf(ex),BREATHING_AUDIT_CONTEXT) || TV.positionHoldArtworkFor(ex,tMetaOf(ex),POSITION_HOLD_AUDIT_CONTEXT);
+  if (isUnverifiedIllustration(ex) && !reviewedArt?.verifiedReplacement) return <UnverifiedExerciseImage message={L("Ověřená ilustrace této pozice zatím chybí.", "A verified illustration of this pose is not yet available.")} size={size} fluid={fluid} color={t.textMuted} />;
+  const resolved = tmAtlas(ex);
+  // A custom exercise can reuse a built-in ID. Preserve its old fallback without opting into David.
+  const atlas = ex?.custom && resolved ? { ...resolved, custom: true } : resolved;
+  const alt = (atlas?.suppress && TL(atlas.reason)) || (source ? tExName(source) : "");
+  const registry = atlas?.appId === ex?.id ? TRAINER_DAVID : null;
+  // An edited row can fall back to a generic atlas entry with the very same hash.
+  // Only the audited entry identifies the specific variant pictured here.
+  const elbow = ex?.id === "elbowlever";
+  const example = elbow || ex?.id === "vi_scap";
+  const fallback = <ExerciseAtlasImage entry={atlas} davidRegistry={example ? null : registry} size={size} fluid={fluid} alt={alt} dark={t.mode === "dark"} background={t.bg} detailThreshold={TM_ATLAS_DETAIL_PX}/>;
+  if (!example || !registry || ex.custom) return fallback;
+  const approved = elbow ? TV.POSITION_HOLD_AUDIT_ENTRIES.elbowlever.art : TV.SHOULDER_AUDIT_ENTRIES.vi_scap.art;
+  const art = atlas === approved ? davidFor(atlas, registry) : null;
+  if (!art) return fallback;
+  const caption = elbow
+    ? L("Na obrázku míří prsty k hlavě. Zvol směr, který je pro zápěstí pohodlný.", "Here the fingers point toward the head. Choose an angle that feels comfortable for your wrists.")
+    : L("Příkladem je roztažení lehké gumy ve stoji před horní částí hrudníku.", "One example is a standing pull-apart with a light band across the upper chest.");
+  const image = <DavidExerciseImage art={art} alt={alt + ". " + caption} size={size} fluid={fluid} dark={t.mode === "dark"} fallback={fallback}/>;
+  if (!showVariant || !fluid) return image;
+  return <figure className="tm-david-variant" style={{ margin: 0 }}>
+    {image}
+    <figcaption aria-hidden="true" style={{ color: t.textMuted, fontSize: 12, lineHeight: 1.45, padding: "4px 2px", overflowWrap: "anywhere" }}>{caption}</figcaption>
+  </figure>;
 }
 
 const TEX_SEED_4B = [
@@ -7771,6 +7843,7 @@ let LOCOMOTION_AUDIT_CONTEXT: TrainingAudit;
 let BALANCE_AUDIT_CONTEXT: TrainingAudit;
 let MOVEMENT_AUDIT_CONTEXT: TrainingAudit;
 let TRUNK_AUDIT_CONTEXT: TrainingAudit;
+let TRAINER_DAVID: Readonly<Record<string, { base: string; replaces: string }>>;
 let UNIFIED_ART: TrainingArt;
 let MOVEMENT_ATLAS: typeof import("./generated/movementAtlasManifest").MOVEMENT_ATLAS;
 let SUPPLEMENT_ART: TrainingArt;
@@ -7788,10 +7861,12 @@ function loadTrainingData() {
         BREATHING_AUDIT_CONTEXT, POSITION_HOLD_AUDIT_CONTEXT, ELBOW_HAND_AUDIT_CONTEXT,
         SHOULDER_AUDIT_CONTEXT, HIP_AUDIT_CONTEXT, LOWER_LEG_AUDIT_CONTEXT,
         LOCOMOTION_AUDIT_CONTEXT, BALANCE_AUDIT_CONTEXT, MOVEMENT_AUDIT_CONTEXT, TRUNK_AUDIT_CONTEXT,
-        UNIFIED_ART, MOVEMENT_ATLAS, SUPPLEMENT_ART,
+        TRAINER_DAVID, UNIFIED_ART, MOVEMENT_ATLAS, SUPPLEMENT_ART,
         CREATOR_ART, MOBILITY_ART,
         reviewLibraryCollection, isUnverifiedIllustration,
       } = data);
+      const visualDefaults = TV.seedCompleteExerciseLibrary('client', { tEx: [...TEX_ALL] }, TEX_SEED_V2, { includeLungeFoundations: true, includeClientVerticalPushFoundations: true, includeClientVerticalPullFoundations: true, trunkAuditContext:TRUNK_AUDIT_CONTEXT,movementAuditContext:MOVEMENT_AUDIT_CONTEXT,balanceAuditContext:BALANCE_AUDIT_CONTEXT,locomotionAuditContext:LOCOMOTION_AUDIT_CONTEXT,lowerLegAuditContext:LOWER_LEG_AUDIT_CONTEXT,hipAuditContext:HIP_AUDIT_CONTEXT,shoulderAuditContext:SHOULDER_AUDIT_CONTEXT,elbowHandAuditContext:ELBOW_HAND_AUDIT_CONTEXT,landingAuditContext:LANDING_AUDIT_CONTEXT,complexTaskAuditContext:COMPLEX_TASK_AUDIT_CONTEXT,throwAuditContext:THROW_AUDIT_CONTEXT,breathingAuditContext:BREATHING_AUDIT_CONTEXT,positionHoldAuditContext:POSITION_HOLD_AUDIT_CONTEXT, auditMetadata:TEX_META });
+      visualProfile = makeVisualProfile(visualDefaults.tEx, reviewLibraryCollection);
       tvRec = TV.makeResolver(TEX_META, new Set(TEX_ALL_ORIGINAL.map((x) => x.id)), LOCOMOTION_AUDIT_CONTEXT, LOWER_LEG_AUDIT_CONTEXT, HIP_AUDIT_CONTEXT, SHOULDER_AUDIT_CONTEXT, ELBOW_HAND_AUDIT_CONTEXT, POSITION_HOLD_AUDIT_CONTEXT, BREATHING_AUDIT_CONTEXT, THROW_AUDIT_CONTEXT, COMPLEX_TASK_AUDIT_CONTEXT, LANDING_AUDIT_CONTEXT);
     }).catch((error) => {
       trainingDataRequest = null;
@@ -8631,7 +8706,7 @@ function TExCard({ ex, onOpen, onDelete, selecting, selected, onToggleSel, drag,
       onDrop={drag ? (e) => { e.preventDefault(); setOver(false); const p = (e.dataTransfer.getData("text/plain") || "").split(":"); if (p[0] === "tex" && p[1] !== ex.id) st.reorderEntry("tEx", p[1], ex.id); } : undefined}
       style={{ position: "relative", display: "flex", borderRadius: 10, outline: over ? `2px solid ${t.accent}` : "none" }}>
     <button data-pickmain="" data-tm-surface={view === "list" ? undefined : "card"} data-tm-surface-active={selecting || selected || over ? "true" : undefined} onClick={selecting ? onToggleSel : onOpen} style={{ width: "100%", height: "100%", textAlign: "left", cursor: "pointer", background: selecting && selected ? t.activeNav : t.card, border: `1px solid ${selecting && selected ? t.accent : t.border}`, borderRadius: 10, padding: 0, overflow: "hidden", transition: "all .18s ease", boxShadow: t.shadow, display: "flex", flexDirection: view === "list" ? "row" : "column", alignItems: view === "list" ? "center" : "stretch", ...(view === "list" ? { padding: "10px 0", paddingRight: selecting || showDelete ? 44 : 0, gap: 14, border: "none", borderRadius: 0, boxShadow: "none", background: "transparent" } : {}) }}>
-      {view === "list" ? <ExerciseLibraryRowContent t={t} title={tExName(ex)} focus={resolveMuscleMap(ex, tMetaOf(ex)).primary.map(k => L((T_MUS[k] || {}).cz, (T_MUS[k] || {}).en)).filter(Boolean).join(" · ") || <ExerciseTaxonomySummary taxonomyOf={exerciseTaxonomy} t={t} exercise={ex} meta={tMetaOf(ex)} compact />} illustration={<TExArt ex={ex} fluid stroke={t.mode === "dark" ? t.text : t.heading} />} /> : <>
+      {view === "list" ? <ExerciseLibraryRowContent t={t} title={tExName(ex)} focus={resolveMuscleMap(ex, tMetaOf(ex)).primary.map(k => L((T_MUS[k] || {}).cz, (T_MUS[k] || {}).en)).filter(Boolean).join(" · ") || <ExerciseTaxonomySummary taxonomyOf={exerciseTaxonomy} t={t} exercise={ex} meta={tMetaOf(ex)} compact />} illustration={<TExArt ex={ex} size={50} stroke={t.mode === "dark" ? t.text : t.heading} />} /> : <>
       {/* DESKA PŘES CELOU KARTU · ilustrace sahá k okrajům rámečku cviku,
           na telefonu i na počítači. Lněné pole plátu je čtvercové a vyplní
           šířku beze zbytku; před načtením zůstává plocha prázdná. */}
@@ -8712,8 +8787,8 @@ function TExDetail({ exId, onClose, onOpen }) {
           <div className="tm-exercise-title" style={{ fontFamily: FONT_BODY, fontStyle: "italic", fontSize: 13, color: t.textMuted, marginBottom: 12 }}>{LANG === "cs" ? ex.en : ex.cz}</div>
         </>
       )}
-      <TMuscleMap ex={ex} meta={tMetaOf(ex)} mp={ex.mp} ms={ex.ms} fluid illustration={<TExArt ex={ex} fluid stroke={t.mode === "dark" ? t.text : t.heading} />} />
-      {(!TV.landingMotionAllowed(ex,tMetaOf(ex),LANDING_AUDIT_CONTEXT,hipCurrentMotionFor(ex))||!TV.positionHoldMotionAllowed(ex,tMetaOf(ex),POSITION_HOLD_AUDIT_CONTEXT,hipCurrentMotionFor(ex))||!TV.elbowHandMotionAllowed(ex,tMetaOf(ex),ELBOW_HAND_AUDIT_CONTEXT,hipCurrentMotionFor(ex))||!TV.shoulderMotionAllowed(ex,tMetaOf(ex),SHOULDER_AUDIT_CONTEXT,hipCurrentMotionFor(ex))||!TV.hipMotionAllowed(ex,tMetaOf(ex),HIP_AUDIT_CONTEXT,hipCurrentMotionFor(ex))||TV.lowerLegPolicyFor(ex,tMetaOf(ex),LOWER_LEG_AUDIT_CONTEXT)?.allowMotion===false)?null:<ExerciseMotion key={ex.id} exercise={ex} theme={t} L={L} autoPlay />}
+      <TMuscleMap ex={ex} meta={tMetaOf(ex)} mp={ex.mp} ms={ex.ms} fluid illustration={<TExArt ex={ex} fluid showVariant stroke={t.mode === "dark" ? t.text : t.heading} />} />
+      {!tmVisualMotionAllowed(ex)?null:<ExerciseMotion key={ex.id} exercise={ex} theme={t} L={L} autoPlay />}
       <div style={{ display: "flex", gap: 8, alignItems: "flex-start", margin: "6px 0 16px" }}>
         <Bindu size={7} style={{ marginTop: 6, flexShrink: 0 }} />
         <span style={{ fontFamily: FONT_BODY, fontSize: 14, lineHeight: 1.6, color: t.textMuted }}><span style={{ fontFamily: FONT_TAG, textTransform: "uppercase", letterSpacing: "0.12em", fontSize: 10.5, color: t.sage, marginRight: 8 }}>{L("bod pozornosti", "focus point")}</span><span style={{ fontStyle: "italic", color: t.sand, fontSize: 14.5 }}>{TL(ex.foc)}</span></span>
@@ -9110,7 +9185,7 @@ const { OriginBadge, ContentDetail, ContentRow, PageContent } = createSourcesUI(
   useT, useStore, L, LV, hexA, uid, getLang,
   Tag, Select, PropRow,
   PageTitle, Prazdno, CenterSheet, RichArea, AttachmentStrip, filesToAtts,
-  NotesReader: NahledPoznamky, useVoiceNote: useNahravka,
+  NotesReader: NahledPoznamky, RecentEntries, useVoiceNote: useNahravka,
   ViewCycle, HdrIcon, HdrSearch, HdrLbl, FiltrPill, UndoBar, useHoldSelect, RoomView, TmIcFiltr, tmViewOk,
   useHoldReorder, PinDot, PinToggle, isEntryPinned, entryFileIds, imgSrc, r2Put, r2Del, resizeImageToBlob,
   TmIcPrameny, TmIcLupa, TmIcKniha, ClipIcon, TmArtKapka,
@@ -12210,24 +12285,26 @@ function tvLowerDeliveredArt(ex, delivered = false){
   if(!ex||!TV.LOWER_LEG_AUDIT_ENTRIES[ex.id]||(!delivered&&!Object.prototype.hasOwnProperty.call(ex,"startPosition")))return null;
   return TV.lowerLegDeliveredArtworkFor(ex)||{suppress:true};
 }
-function TvClientGuideArt({ ex, size = 120, fluid = false }) {
+function TvClientGuideArt({ ex: source, size = 120, fluid = false }) {
+  const ex = visualProfile(source);
   const { t } = useT();
   const delivered = useStore().tvExerciseOf?.(ex?.id);
   const deliveredLandingArt = delivered && tvLandingDeliveredArt(delivered, true);
-  if(deliveredLandingArt)return <ExerciseAtlasImage background={t.bg} entry={deliveredLandingArt} alt={delivered.cz || delivered.en || ""} size={size} fluid={fluid} dark={t.mode === "dark"}/>;
+  if(deliveredLandingArt)return <ExerciseAtlasImage background={t.bg} entry={deliveredLandingArt} davidRegistry={!ex?.custom && !delivered?.custom && deliveredLandingArt?.appId === ex?.id ? TRAINER_DAVID : null} alt={delivered.cz || delivered.en || ""} size={size} fluid={fluid} dark={t.mode === "dark"}/>;
   const deliveredPositionHoldArt = delivered && tvPositionHoldDeliveredArt(delivered, true);
-  if(deliveredPositionHoldArt)return <ExerciseAtlasImage background={t.bg} entry={deliveredPositionHoldArt} alt={delivered.cz || delivered.en || ""} size={size} fluid={fluid} dark={t.mode === "dark"}/>;
+  if(deliveredPositionHoldArt)return <ExerciseAtlasImage background={t.bg} entry={deliveredPositionHoldArt} davidRegistry={!ex?.custom && !delivered?.custom && deliveredPositionHoldArt?.appId === ex?.id ? TRAINER_DAVID : null} alt={delivered.cz || delivered.en || ""} size={size} fluid={fluid} dark={t.mode === "dark"}/>;
   const deliveredElbowHandArt = delivered && tvElbowHandDeliveredArt(delivered, true);
-  if(deliveredElbowHandArt)return <ExerciseAtlasImage background={t.bg} entry={deliveredElbowHandArt} alt={delivered.cz || delivered.en || ""} size={size} fluid={fluid} dark={t.mode === "dark"}/>;
+  if(deliveredElbowHandArt)return <ExerciseAtlasImage background={t.bg} entry={deliveredElbowHandArt} davidRegistry={!ex?.custom && !delivered?.custom && deliveredElbowHandArt?.appId === ex?.id ? TRAINER_DAVID : null} alt={delivered.cz || delivered.en || ""} size={size} fluid={fluid} dark={t.mode === "dark"}/>;
   const deliveredShoulderArt = delivered && tvShoulderDeliveredArt(delivered, true);
-  if(deliveredShoulderArt)return <ExerciseAtlasImage background={t.bg} entry={deliveredShoulderArt} alt={delivered.cz || delivered.en || ""} size={size} fluid={fluid} dark={t.mode === "dark"}/>;
+  if(deliveredShoulderArt)return <ExerciseAtlasImage background={t.bg} entry={deliveredShoulderArt} davidRegistry={!ex?.custom && !delivered?.custom && deliveredShoulderArt?.appId === ex?.id ? TRAINER_DAVID : null} alt={delivered.cz || delivered.en || ""} size={size} fluid={fluid} dark={t.mode === "dark"}/>;
   const deliveredHipArt = delivered && tvHipDeliveredArt(delivered, true);
-  if(deliveredHipArt)return <ExerciseAtlasImage background={t.bg} entry={deliveredHipArt} alt={delivered.cz || delivered.en || ""} size={size} fluid={fluid} dark={t.mode === "dark"}/>;
+  if(deliveredHipArt)return <ExerciseAtlasImage background={t.bg} entry={deliveredHipArt} davidRegistry={!ex?.custom && !delivered?.custom && deliveredHipArt?.appId === ex?.id ? TRAINER_DAVID : null} alt={delivered.cz || delivered.en || ""} size={size} fluid={fluid} dark={t.mode === "dark"}/>;
   const deliveredLowerArt = delivered && tvLowerDeliveredArt(delivered, true);
-  if(deliveredLowerArt)return <ExerciseAtlasImage background={t.bg} entry={deliveredLowerArt} alt={delivered.cz || delivered.en || ""} size={size} fluid={fluid} dark={t.mode === "dark"}/>;
+  if(deliveredLowerArt)return <ExerciseAtlasImage background={t.bg} entry={deliveredLowerArt} davidRegistry={!ex?.custom && !delivered?.custom && deliveredLowerArt?.appId === ex?.id ? TRAINER_DAVID : null} alt={delivered.cz || delivered.en || ""} size={size} fluid={fluid} dark={t.mode === "dark"}/>;
+  if (!delivered) return <TExArt ex={source} size={size} fluid={fluid}/>;
   if (isUnverifiedIllustration(ex)) return <UnverifiedExerciseImage message={L("Ověřená ilustrace této pozice zatím chybí.", "A verified illustration of this pose is not yet available.")} size={size} fluid={fluid} color={t.textMuted}/>;
   const atlas = ex && (tvLandingDeliveredArt(ex) || tvComplexTaskDeliveredArt(ex) || tvThrowDeliveredArt(ex) || tvBreathingDeliveredArt(ex) || tvPositionHoldDeliveredArt(ex) || tvElbowHandDeliveredArt(ex) || tvShoulderDeliveredArt(ex) || tvHipDeliveredArt(ex) || tvLowerDeliveredArt(ex) || TV.locomotionDeliveredArtworkFor(ex) || TV.landingArtworkFor(ex,tMetaOf(ex),LANDING_AUDIT_CONTEXT) || TV.complexTaskArtworkFor(ex,tMetaOf(ex),COMPLEX_TASK_AUDIT_CONTEXT) || TV.throwArtworkFor(ex,tMetaOf(ex),THROW_AUDIT_CONTEXT) || TV.breathingArtworkFor(ex,tMetaOf(ex),BREATHING_AUDIT_CONTEXT) || TV.positionHoldArtworkFor(ex,tMetaOf(ex),POSITION_HOLD_AUDIT_CONTEXT) || TV.elbowHandArtworkFor(ex,tMetaOf(ex),ELBOW_HAND_AUDIT_CONTEXT) || TV.shoulderArtworkFor(ex,tMetaOf(ex),SHOULDER_AUDIT_CONTEXT) || TV.hipArtworkFor(ex,tMetaOf(ex),HIP_AUDIT_CONTEXT) || TV.lowerLegArtworkFor(ex,tMetaOf(ex),LOWER_LEG_AUDIT_CONTEXT) || TV.locomotionArtworkFor(ex,LOCOMOTION_AUDIT_CONTEXT) || TV.balanceArtworkFor(ex,BALANCE_AUDIT_CONTEXT) || TV.movementArtworkFor(ex,MOVEMENT_AUDIT_CONTEXT) || TV.trunkArtworkFor(ex,TRUNK_AUDIT_CONTEXT) || TV.carryArtworkFor(ex) || TV.verticalAuditArtworkFor(ex) || TV.auditBatchArtworkFor(ex) || TV.stepArtworkFor(ex) || TV.lungeArtworkFor(ex) || TV.EXPANSION_ART[ex.id] || UNIFIED_ART[ex.id] || SUPPLEMENT_ART[ex.id] || CREATOR_ART[ex.id] || MOBILITY_ART[ex.id] || MOVEMENT_ATLAS[ex.id]);
-  if (atlas) return <ExerciseAtlasImage background={t.bg} entry={atlas} alt={ex.cz || ex.en || ""} size={size} fluid={fluid} dark={t.mode === "dark"}/>;
+  if (atlas) return <ExerciseAtlasImage background={t.bg} entry={atlas} davidRegistry={!ex?.custom && !delivered?.custom && atlas?.appId === ex?.id ? TRAINER_DAVID : null} alt={ex.cz || ex.en || ""} size={size} fluid={fluid} dark={t.mode === "dark"}/>;
   return <EmptyExerciseImage size={size} fluid={fluid}/>;
 }
 // The prescription can contain coach-created exercises absent from the local
@@ -12314,7 +12391,7 @@ function TvClientExerciseDetail({ exId, onClose }) {
 function TvGuideMedia({ exercise, block }) {
   const { t } = useT();
   const st = useStore();
-  const showMotion = !!exercise && !!hipCurrentMotionFor(exercise) && !(!tvLandingClientMotionAllowed(st,block.exId,exercise)||!tvPositionHoldClientMotionAllowed(st,block.exId,exercise)||!tvElbowHandClientMotionAllowed(st,block.exId,exercise)||!tvShoulderClientMotionAllowed(st,block.exId,exercise)||!tvHipClientMotionAllowed(st,block.exId,exercise)||tvLocoClientPolicy(st,block.exId)?.allowMotion===false||(tvLocoClientPolicy(st,block.exId)?.blockedMotionSources||[]).includes(hipCurrentMotionFor(exercise||{id:block.exId})?.src));
+  const showMotion = !!exercise && !!hipCurrentMotionFor(exercise) && (!st.tvExerciseOf?.(block.exId) ? tmVisualMotionAllowed(exercise) : !(!tvLandingClientMotionAllowed(st,block.exId,exercise)||!tvPositionHoldClientMotionAllowed(st,block.exId,exercise)||!tvElbowHandClientMotionAllowed(st,block.exId,exercise)||!tvShoulderClientMotionAllowed(st,block.exId,exercise)||!tvHipClientMotionAllowed(st,block.exId,exercise)||tvLocoClientPolicy(st,block.exId)?.allowMotion===false||(tvLocoClientPolicy(st,block.exId)?.blockedMotionSources||[]).includes(hipCurrentMotionFor(exercise||{id:block.exId})?.src)));
   return <div style={{ width: "min(78vw, 330px, 30dvh)", margin: "0 auto", color: t.heading }}>{showMotion ? <ExerciseMotion key={exercise.id} exercise={exercise} theme={t} L={L} autoPlay/> : exercise ? <TvClientGuideArt ex={exercise} fluid/> : null}</div>;
 }
 const { TvPlanOverview: TvClientPlanOverview, TvGuide: TvClientGuidedSession } = createTrainingGuideUI({
@@ -12636,11 +12713,12 @@ function TvClientPlan({ onRun, renderAnswer }: { onRun: (id: string) => void, re
                     {expanded && tpl ? (
                       <div style={{ gridColumn: "1 / -1", padding: "6px 0 10px" }}>
                         {TL(tpl.intro) && <div style={{fontFamily:FONT_BODY,fontSize:13,color:t.textSec,marginBottom:12}}><TrainingSourceText text={TL(tpl.intro)} color={t.accentInk || t.accent}/></div>}
-                        {(tpl.blocks || []).map((b) => {
+                        {Number.isFinite(s.effortTarget) && <div style={{ color: t.textSec, fontSize: 13 }}>{L("Cílové úsilí", "Target effort")} {s.effortTarget} %</div>}
+                        {(rec?.prescription?.blocks ?? tpl.blocks ?? []).map((b) => {
                           const r = tvClientRec(st, b.exId);
                           return (
                             <button type="button" className="tm-exercise-list" key={b.id} onClick={() => setDetailEx(b.exId)} style={{ display: "flex", width: "100%", minWidth: 0, gap: 14, alignItems: "center", padding: "10px 0", border: 0, background: "transparent", textAlign: "left", cursor: "pointer" }}>
-                              <ExerciseLibraryRowContent t={t} title={tvName(r) || TL(b.name)} focus={(b.sets || []).length + " × " + tvFmtP(b.measurementType, (b.sets || [])[0]?.planned)} illustration={<TvClientGuideArt ex={st.tvExerciseOf(b.exId) || {id:b.exId}} fluid />} />
+                              <ExerciseLibraryRowContent t={t} title={tvName(r) || TL(b.name)} focus={<span style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>{clientBlockSummary(b, tvCz())}{TL(b.coachNote) && <span style={{ display: "block", marginTop: 4 }}>{TL(b.coachNote)}</span>}</span>} illustration={<TvClientGuideArt ex={st.tvExerciseOf(b.exId) || {id:b.exId}} size={50} />} />
                               <FamilyIcon id="expand" size={16} />
                             </button>
                           );
@@ -13949,6 +14027,8 @@ const TM_BEZICI_BUNDLE = (() => {
   return null;
 })();
 
+const TM_BEZICI_REVIZE = typeof document === "undefined" ? null : document.querySelector('meta[name="tanmay-release"]')?.getAttribute("content");
+
 function TmNovaVerze() {
   const { t } = useT();
   const [nova, setNova] = useState(false);
@@ -13969,7 +14049,9 @@ function TmNovaVerze() {
         const html = await res.text();
         const page = new DOMParser().parseFromString(html, "text/html");
         const entry = page.querySelector('script[type="module"][src^="/assets/"]')?.getAttribute("src");
-        if (zivy && entry && entry !== TM_BEZICI_BUNDLE) setNova(true);
+        if (!zivy || !entry) return;
+        const release = page.querySelector('meta[name="tanmay-release"]')?.getAttribute("content");
+        if (entry !== TM_BEZICI_BUNDLE || (release && TM_BEZICI_REVIZE && release !== TM_BEZICI_REVIZE)) setNova(true);
       } catch { /* offline nebo Access — zkusí se příště */ }
     };
     const prvni = setTimeout(zkus, 5000);
@@ -14259,17 +14341,17 @@ export default function App() {
   React.useEffect(() => watchSystemMode(setSysDark), []);
   const mode = appearanceMode(appearance, sysDark);
   const vzhled = appearancePreset(appearance.preset);
-  const vzhledNazev = L(vzhled.labelCs, vzhled.labelEn);
+  const vzhledNazev = appearance.look ? L("Vlastní motiv", "Custom theme") : L(vzhled.labelCs, vzhled.labelEn);
   /* RYCHLÝ PŘEPÍNAČ DEN/NOC PO V2 ZMIZEL. Dokud byl motiv rodina × režim,
      dávalo „Den" smysl u každé volby. Od chvíle, kdy je většina vzhledů pevná,
      lže: kdo má Kouř a koření, tomu „Den" neudělá nic smysluplného. Na jeho
      místě je ovládání, které otevře Vzhled a rovnou řekne, co je zvolené —
      jedno klepnutí, žádné cyklování devíti motivy a žádná tichá výměna
      vlastní volby. */
-  const setPreset = React.useCallback((id) => {
+  const setPreset = React.useCallback((id, look, lookId) => {
     /* Signature volba se pamatuje: odbočka k paletě ji nepřepíše a „Použít
        Signature" se vrací přesně k ní. */
-    setAppearance((prev) => selectAppearance(prev, id));
+    setAppearance((prev) => selectLook(prev, id, look, lookId));
   }, []);
   const pouzitSignature = React.useCallback(() => {
     setAppearance((prev) => returnToSignature(prev));
@@ -14287,9 +14369,9 @@ export default function App() {
   /* S volbou jde i barva prohlížeče: lišta telefonu a plocha pod přetaženým
      rolováním musí být totéž pole jako aplikace, jinak na okraji svítí cizí
      barva. */
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     writeAppearance(appearance);
-    applyDocumentTheme(appearance.preset, sysDark);
+    applyDocumentTheme(appearance.preset, sysDark, undefined, appearance.look);
   }, [appearance, sysDark]);
   const [lang, setLang] = useState(() => (typeof window !== "undefined" ? detectLang() : "cs"));
   LANG = lang; tmSetLang(lang); // render flag + sdílené jádro drží týž jazyk
@@ -14488,8 +14570,8 @@ export default function App() {
     }
   };
 
-  const t = makeThemeFor(appearance.preset, sysDark);
-  const tags = makeTagsFor(appearance.preset, sysDark);
+  const t = appearance.look ? lookPalette(appearance.look) : makeThemeFor(appearance.preset, sysDark);
+  const tags = appearance.look ? matchingTags(appearance.look) : makeTagsFor(appearance.preset, sysDark);
   const [edits, setEdits] = useState(() => (typeof window !== "undefined" ? loadEdits() : {}));
   const [selDate, setSelDate] = useState(todayISO());
   // Záplata smí být i funkce nad tím, co React právě drží. Dva cíle poslané
@@ -15454,12 +15536,14 @@ export default function App() {
   React.useLayoutEffect(()=>{TM_HAPTICS=coll.ui?.haptics!==false;document.documentElement.setAttribute("data-tm-motion",coll.ui?.motion||"full");},[coll.ui]);
   const uiCfg = () => ({ spell: true, home: "praxe", motion: "full", haptics: true, askTrash: true, readingWake: true, swipeNavigation: true, ...(coll.uiCfg || {}), ...(coll.ui || {}) });
   const setUiCfg = (patch) => persistColl((c) => ({ ...c, ui: { ...(c.uiCfg || {}), ...(c.ui || {}), ...patch } }));
-  const recentIds = () => coll.recent || [];
-  const pushRecent = (id) => setColl((cur) => {
+  const recentKey = kind => kind === "content" ? "recentSources" : "recent";
+  const recentIds = kind => coll[recentKey(kind)] || [];
+  const pushRecent = (id, kind) => setColl((cur) => {
     if (clientAccount.getSnapshot().status === "changed") return cur;
-    const prev = cur.recent || [];
+    const key = recentKey(kind);
+    const prev = cur[key] || [];
     if (prev[0] === id) return cur;
-    const next = { ...cur, recent: [id, ...prev.filter((x) => x !== id)].slice(0, 8) };
+    const next = { ...cur, [key]: [id, ...prev.filter((x) => x !== id)].slice(0, 8) };
     saveColl(next);
     return next;
   });
@@ -16554,6 +16638,8 @@ export default function App() {
           ${tokensCss(t, lang, uiCfg().typography)}
           ${componentsCss(t)}
           * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+          .tm-david-variant > figcaption { display: none; }
+          .tm-david-variant:has(> span[role="img"] > img[src^="/media/david/"]) > figcaption { display: block; }
           body { margin: 0; }
           .tm-sidebar .tm-nav-active { box-shadow: inset 2px 0 0 ${t.navAccent}; }
           .tm-wb-dot { transition: transform .16s cubic-bezier(.23,.62,.22,.99), border-color .16s ease; }
@@ -17060,7 +17146,7 @@ export default function App() {
             </SetSection>
 
             <SetSection title={L("Vzhled a jazyk", "Appearance and language")} id="appearance" open={settingsSection==="appearance"} onOpen={setSettingsSection}>
-              <VzhledSekce bare preset={appearance.preset} signature={appearance.signature} onPreset={setPreset} onSignature={pouzitSignature} />
+              <VzhledSekce bare preset={appearance.preset} look={appearance.look} lookId={appearance.lookId} signature={appearance.signature} onPreset={setPreset} onSignature={pouzitSignature} />
               <div style={{ padding: "0 8px" }}><TypographyChoice value={uiCfg().typography} onChange={typography=>setUiCfg({typography})} t={t} lang={lang}/></div>
               <SetChoice label={L("Velikost textu","Text size")} value={String(readScale())} options={[{v:"0.92",label:"A−"},{v:"1",label:L("výchozí","default")},{v:"1.12",label:"A+"},{v:"1.28",label:"A++"}]} onChange={v=>setReadScale(+v)}/>
               <SetHint>{L("Mění měřítko celé aplikace, ne jen textu v poznámce.", "Scales the whole app, not just the text inside a note.")}</SetHint>

@@ -1,11 +1,13 @@
 import { defineConfig, type Plugin } from 'vite'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import react from '@vitejs/plugin-react'
 import { markWorkspace } from './src/shared/product/offlineShell.js'
 
 function trainingOffline(): Plugin {
   return {
-    name: 'tanmay-training-offline',
+    name: 'tanmay-release-marker',
     apply: 'build',
     enforce: 'post',
     generateBundle(_, bundle) {
@@ -14,8 +16,24 @@ function trainingOffline(): Plugin {
       entry.source = markWorkspace(String(entry.source), bundle, readFileSync('public/sw.js', 'utf8'))
       // An inert URL for the idle cache warmup, never a startup modulepreload.
       const training = Object.keys(bundle).find(file => /^assets\/trenink-data-[\w-]{8,}\.js$/.test(file))
-      if (training) entry.source = String(entry.source).replace('</head>',
-        '<meta name="tanmay-training-offline" content="/' + training + '">\n  </head>')
+      const html = training ? String(entry.source).replace('</head>',
+        '<meta name="tanmay-training-offline" content="/' + training + '">\n  </head>') : String(entry.source)
+      let revision = process.env.WORKERS_CI_COMMIT_SHA || ''
+      if (!/^[0-9a-f]{40}$/i.test(revision)) {
+        try {
+          revision = execFileSync('git', ['rev-parse', 'HEAD'], {
+            encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']
+          }).trim()
+        } catch {
+          revision = ''
+        }
+      }
+      if (!/^[0-9a-f]{40}$/i.test(revision)) {
+        revision = createHash('sha256').update(html).update(readFileSync('public/sw.js'))
+          .update(readFileSync('public/_headers')).digest('hex')
+      }
+      entry.source = html.replace('</head>', '<meta name="tanmay-release" content="' + revision + '">\n  </head>')
+      this.emitFile({ type: 'asset', fileName: 'verze.txt', source: revision + '\n' })
     }
   }
 }

@@ -1,3 +1,7 @@
+import { lookFinishCss } from "./lookFinish.js";
+import { bodyVars } from "./lookDesign.js";
+import { exercisePaper } from "./lookPalette.js";
+import { customLookCss } from "./customLookCss.js";
 import { surfaceCss } from "./surfaceCss.js";
 import { roomArtCss } from "./roomArt.js";
 import { ownerRefinementsCss } from "./ownerRefinements.js";
@@ -103,6 +107,9 @@ export function tokensCss(t, lang, typography) {
 
   /* barvy · aby na ně dosáhla i pravidla ve <style>, ne jen inline styl */
   --tm-bg: ${t.bg};
+  ${Object.entries(bodyVars(t)).map(([key, value]) => key + ": " + value + ";").join("\n  ")}
+  --look-exercise-paper: ${exercisePaper(t)};
+  --look-exercise-border: color-mix(in srgb, ${t.heading} 14%, transparent);
   --tm-depth-ink: ${t.shadowInk || t.heading};
   --tm-bg-sidebar: ${t.bgSidebar};
   --tm-text: ${t.text};
@@ -218,6 +225,8 @@ ${landscapeCss()}
 ${roomArtCss()}
 ${ownerRefinementsCss()}
 ${surfaceCss()}
+${customLookCss()}
+${lookFinishCss()}
 ${typographyCss(typography)}
 `;
 }

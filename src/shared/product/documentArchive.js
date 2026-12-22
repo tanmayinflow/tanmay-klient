@@ -1,4 +1,4 @@
-// Bounded local ZIP reading for DOCX and EPUB. No paths are written to disk.
+// Bounded local ZIP reading for DOCX, OpenDocument and EPUB. No paths are written to disk.
 export const ARCHIVE_LIMITS = Object.freeze({ entries: 4000, entryBytes: 24 * 1024 * 1024, totalBytes: 80 * 1024 * 1024 });
 
 export function archivePath(base, relative) {

@@ -1,17 +1,41 @@
 import { readDocumentArchive, archivePath } from './documentArchive.js';
+import { readRtfText } from './documentRtf.js';
+import { DOCUMENT_TEXT_LIMIT as MAX_TEXT } from './documentText.js';
 
 export const DOCUMENT_MAX_BYTES = 40 * 1024 * 1024;
-const MAX_TEXT = 6000000;
 const enc = new TextDecoder('utf-8');
 const esc = value => String(value || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const types = { pdf: 'application/pdf', epub: 'application/epub+zip', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', html: 'text/html', txt: 'text/plain', md: 'text/markdown' };
+// A single list for the reader, the iOS file picker and note import. Some file
+// providers supply an empty type, application/zip or text/plain for documents.
+const formats = {
+  pdf: ['.pdf', 'application/pdf'],
+  epub: ['.epub', 'application/epub+zip'],
+  docx: ['.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+  odt: ['.odt', '.ott', 'application/vnd.oasis.opendocument.text', 'application/vnd.oasis.opendocument.text-template'],
+  fodt: ['.fodt', 'application/vnd.oasis.opendocument.text-flat-xml'],
+  rtf: ['.rtf', 'application/rtf', 'text/rtf', 'application/x-rtf'],
+  html: ['.html', '.htm', '.xhtml', 'text/html', 'application/xhtml+xml'],
+  md: ['.md', '.markdown', '.mdown', 'text/markdown', 'text/x-markdown'],
+  txt: ['.txt', '.text', '.csv', '.tsv', '.log', '.json', '.xml', '.srt', '.vtt', 'text/plain', 'text/csv', 'text/tab-separated-values', 'application/json', 'application/xml', 'text/xml', 'text/vtt', 'application/x-subrip'],
+};
+export const DOCUMENT_ACCEPT = Object.values(formats).flat().join(',');
 export function documentKind(file) {
-  const name = String(file?.name || '').toLowerCase(), mime = String(file?.type || file?.mime || '').toLowerCase().split(';')[0];
-  for (const [kind, type] of Object.entries(types)) if (name.endsWith('.' + kind) || mime === type) return kind;
-  if (/\.(htm|xhtml)$/.test(name)) return 'html';
-  if (/\.(text|csv|log|json|xml)$/.test(name)) return 'txt';
-  if (/\.markdown$/.test(name)) return 'md';
+  const extension = /\.[a-z]+$/.exec(String(file?.name || '').trim().toLowerCase())?.[0];
+  if (extension) for (const [kind, matches] of Object.entries(formats)) if (matches.includes(extension)) return kind;
+  for (const type of [file?.type, file?.mime]) {
+    if (!type) continue;
+    const mime = String(type).toLowerCase().split(';')[0].trim();
+    for (const [kind, matches] of Object.entries(formats)) if (matches.includes(mime)) return kind;
+  }
   return null;
+}
+export function decodeDocumentText(buffer) {
+  const bytes = new Uint8Array(buffer);
+  if (bytes[0] === 255 && bytes[1] === 254) return new TextDecoder('utf-16le').decode(bytes);
+  if (bytes[0] === 254 && bytes[1] === 255) return new TextDecoder('utf-16be').decode(bytes);
+  if (bytes.includes(0)) throw new Error('document-invalid');
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+  catch { return new TextDecoder('windows-1250').decode(bytes); }
 }
 function xml(text) {
   if (text.length > MAX_TEXT || /<!ENTITY\s/i.test(text)) throw new Error('document-limit');
@@ -198,6 +222,72 @@ async function docx(buffer, signal) {
   } catch (error) { media.dispose(); throw error; }
 }
 
+// Read the visible office:text only. Reconstruct the reading view from fixed
+// tags, never copy XML attributes, scripts, revisions or linked resources.
+async function openDocument(buffer, flat, signal) {
+  const files = flat ? {} : await readDocumentArchive(buffer,
+    n => n === 'content.xml' || n === 'META-INF/manifest.xml' || /^Pictures\/.+\.(?:png|jpe?g|gif|webp|avif)$/i.test(n), signal);
+  if (!flat && !files['content.xml']) throw new Error('document-invalid');
+  if (files['META-INF/manifest.xml'] && nodes(xml(enc.decode(files['META-INF/manifest.xml'])), 'encryption-data').length) throw new Error('document-encrypted');
+  const doc = xml(flat ? decodeDocumentText(buffer) : enc.decode(files['content.xml']));
+  const body = child(child(doc.documentElement, 'body'), 'text');
+  if (!body) throw new Error('document-invalid');
+  const styles = new Map(), numbered = new Set();
+  for (const style of nodes(doc, 'style')) {
+    const props = child(style, 'text-properties');
+    styles.set(attr(style, 'name'), {
+      bold: /^(bold|[6-9]00)$/.test(attr(props, 'font-weight')),
+      italic: attr(props, 'font-style') === 'italic',
+      title: attr(style, 'parent-style-name') === 'Title',
+    });
+  }
+  for (const style of nodes(doc, 'list-style')) if (child(style, 'list-level-style-number')) numbered.add(attr(style, 'name'));
+  const media = assets(files);
+  const tags = new Map([['p', 'p'], ['list-item', 'li'], ['table', 'table'], ['table-row', 'tr'], ['table-cell', 'td'], ['table-header-rows', 'thead']]);
+  const skip = new Set(['annotation', 'tracked-changes', 'deletion', 'script', 'scripts', 'binary-data', 'object', 'hidden-text', 'hidden-paragraph', 'variable-decls', 'user-field-decls', 'sequence-decls', 'dde-connection-decls', 'forms']);
+  let count = 0, spaces = 0, visible = false;
+  function walk(node, depth = 0, inline = false) {
+    if (++count > 150000 || depth > 100) throw new Error('document-limit');
+    if (node.nodeType === 3 || node.nodeType === 4) {
+      if (!inline) return '';
+      if (node.nodeValue.trim()) visible = true;
+      return esc(node.nodeValue);
+    }
+    const name = node.localName;
+    if (node.nodeType !== 1 || skip.has(name)) return '';
+    if (name === 'line-break') return '<br>';
+    if (name === 'tab') return ' ';
+    if (name === 's') {
+      const length = Number(attr(node, 'c') || 1);
+      if (!Number.isSafeInteger(length) || length < 1 || (spaces += length) > MAX_TEXT) throw new Error('document-limit');
+      return '\u00a0'.repeat(length);
+    }
+    if (name === 'image') {
+      const src = media.image('content.xml', attr(node, 'href'));
+      if (!src) return '';
+      visible = true;
+      return '<img src="' + esc(src) + '" alt="" loading="lazy" decoding="async">';
+    }
+    const styleName = attr(node, 'style-name'), style = styles.get(styleName);
+    const paragraph = name === 'p' || name === 'h';
+    let inner = [...node.childNodes].map(n => walk(n, depth + 1, paragraph || inline)).join('');
+    if (name === 'span' || paragraph) {
+      if (style?.bold || styleName === 'Strong_20_Emphasis') inner = '<strong>' + inner + '</strong>';
+      if (style?.italic || styleName === 'Emphasis') inner = '<em>' + inner + '</em>';
+    }
+    let tag = tags.get(name);
+    if (name === 'h') tag = 'h' + Math.min(6, Math.max(1, parseInt(attr(node, 'outline-level'), 10) || 1));
+    if (name === 'p' && (styleName === 'Title' || style?.title)) tag = 'h1';
+    if (name === 'list') tag = numbered.has(styleName) ? 'ol' : 'ul';
+    return tag ? '<' + tag + '>' + inner + '</' + tag + '>' : inner;
+  }
+  try {
+    const html = walk(body);
+    if (!visible) throw new Error('document-empty');
+    return { sections: [{ title: '', html }], dispose: media.dispose };
+  } catch (error) { media.dispose(); throw error; }
+}
+
 export async function readDocumentContent(file, signal) {
   if (file.size > DOCUMENT_MAX_BYTES) throw new Error('document-limit');
   signal?.throwIfAborted();
@@ -205,12 +295,14 @@ export async function readDocumentContent(file, signal) {
   signal?.throwIfAborted();
   if (kind === 'epub') return epub(buffer, signal);
   if (kind === 'docx') return docx(buffer, signal);
-  let text = enc.decode(buffer); if (text.length > MAX_TEXT) throw new Error('document-limit');
+  if (kind === 'odt' || kind === 'fodt') return openDocument(buffer, kind === 'fodt', signal);
+  const text = kind === 'rtf' ? readRtfText(buffer) : decodeDocumentText(buffer);
+  if (text.length > MAX_TEXT) throw new Error('document-limit');
   if (kind === 'html') {
     const template = document.createElement('template'); template.innerHTML = text;
     return { sections: [{ title: '', html: documentHtml(template.content) }], dispose() {} };
   }
   if (kind === 'md') return { sections: [{ title: '', html: documentMarkdownHtml(text) }], dispose() {} };
-  if (kind === 'txt') return { sections: [{ title: '', text }], dispose() {} };
+  if (kind === 'txt' || kind === 'rtf') return { sections: [{ title: '', text }], dispose() {} };
   throw new Error('document-unsupported');
 }

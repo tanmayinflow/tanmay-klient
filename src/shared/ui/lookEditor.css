@@ -1,0 +1,296 @@
+/* Personal appearance lives inside the existing settings sheet. */
+.tm-look-editor {
+  color: var(--edit-text);
+  font: 400 14px/1.35 var(--tm-font-body);
+  scroll-margin-top: 64px;
+  max-width: 520px;
+  margin-inline: auto;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--edit-border);
+  isolation: isolate;
+  container-type: inline-size;
+}
+.tm-look-editor :is(h3,h4,p) { margin: 0; color: inherit; }
+.tm-look-editor button:not(.tm-look-preview-dock button) {
+  font: inherit;
+  color: inherit;
+  text-align: center;
+  line-height: 1.3;
+  cursor: pointer;
+  min-height: 44px;
+  min-width: 0;
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  touch-action: manipulation;
+  letter-spacing: normal;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+.tm-look-editor button:not(.tm-look-preview-dock button):disabled { opacity: .53; cursor: default; }
+.tm-look-editor :is(button,input):focus-visible { outline: 2px solid var(--edit-focus); outline-offset: 1px; }
+.tm-edit-top, .tm-edit-row, .tm-edit-notice, .tm-edit-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tm-edit-top { margin-bottom: 6px; }
+.tm-edit-top h3 { font: 400 28px/1.1 var(--tm-font-display); }
+.tm-look-editor .tm-edit-link:not(.tm-look-preview-dock button) {
+  color: var(--edit-accent);
+  font-size: 13px;
+  padding-inline: 1px;
+  font-weight: 500;
+}
+.tm-edit-more { display: block; margin-inline: auto; }
+/* The seven originals keep their positions as the extra row opens up. */
+.tm-edit-gallery[data-expanded=false] {
+  display: grid;
+  grid-template: repeat(3, 1fr) / repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.tm-edit-gallery[data-expanded=false] .tm-choice-tiles {
+  grid-area: 1 / 1 / -1 / -1;
+  grid-template-rows: repeat(3, 1fr);
+}
+.tm-edit-gallery[data-expanded=false] .tm-edit-more {
+  grid-area: 3 / 2 / 4 / 4;
+  align-self: center;
+  width: 100%;
+  z-index: 1;
+}
+.tm-more-colors { display: flex; justify-content: center; margin-bottom: 8px; }
+.tm-more-colors > span {
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--edit-paper);
+  border-radius: 50%;
+}
+.tm-more-colors > span + span { margin-left: -4px; }
+.tm-edit-caption { padding: 8px 0; font-size: 13px; }
+.tm-edit-caption strong { font-weight: 500; text-align: right; overflow-wrap: anywhere; }
+.tm-edit-caption > span, .tm-look-editor h4, .tm-edit-saved small {
+  color: var(--edit-muted);
+  font: 500 12px/1.3 var(--tm-font-tag);
+  text-transform: uppercase;
+  letter-spacing: .13em;
+}
+.tm-edit-tabs, .tm-choice, .tm-edit-actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+.tm-edit-tabs {
+  border-bottom: 1px solid var(--edit-border);
+  margin-bottom: 12px;
+}
+.tm-look-editor .tm-edit-tabs button[aria-pressed=true] {
+  box-shadow: inset 0 -2px var(--edit-accent);
+  color: var(--edit-accent);
+  border-radius: 0;
+  font-weight: 600;
+}
+.tm-choice { gap: 6px; }
+.tm-look-editor .tm-choice button[role=radio] {
+  border: 1px solid var(--edit-border);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.tm-look-editor .tm-choice button[role=radio][aria-checked=true] {
+  color: var(--edit-accent);
+  border-color: currentColor;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  font-weight: 600;
+}
+.tm-choice-tiles { grid-auto-flow: row; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+.tm-look-editor .tm-choice-tiles button[role=radio] {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+  border-color: transparent;
+  padding: 3px 3px 6px;
+}
+.tm-tile-check, .tm-choice-palette button > span > span {
+  display: grid;
+  place-items: center;
+  background: var(--edit-accent);
+  color: var(--edit-on-accent);
+  height: 20px;
+  width: 20px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--edit-paper);
+}
+.tm-tile-check { position: absolute; top: 7px; right: 7px; }
+.tm-tune-block { margin-bottom: 7px; }
+.tm-tune-block h4 { padding: 0 0 7px; }
+.tm-edit-row h4 { padding: 0; }
+.tm-edit-tabs + .tm-tune-block { margin-top: -10px; }
+.tm-look-editor .tm-choice-palette button[role=radio] {
+  padding: 1px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+}
+.tm-choice-palette button > span {
+  width: min(90%,40px);
+  aspect-ratio: 1;
+  border-radius: 36%;
+  border: 1px solid var(--edit-border);
+  display: grid;
+  place-items: center;
+}
+.tm-choice-palette button[aria-checked=true] > span {
+  outline: 1.5px solid currentColor;
+  outline-offset: 2px;
+}
+.tm-look-editor .tm-choice-line button[role=radio] { padding: 6px 1px; font-size: 12px; }
+.tm-line-sample {
+  display: block;
+  width: min(80%, 68px);
+  height: 17px;
+  margin: 0 auto 5px;
+  background-color: currentColor;
+  -webkit-mask: var(--sample-ink) center / 100% 100% no-repeat;
+  mask: var(--sample-ink) center / 100% 100% no-repeat;
+}
+.tm-look-editor .tm-choice-line,
+.tm-look-editor .tm-choice-texture {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+}
+.tm-choice-line button:last-child, .tm-choice-texture button:last-child { grid-column: 1 / -1; }
+.tm-choice-texture button:last-child .tm-paper-sample { display: none; }
+.tm-look-editor .tm-choice-texture button[role=radio]:last-child { align-content: center; }
+.tm-look-editor .tm-choice-dockEdge {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+}
+.tm-look-editor .tm-choice-dockEdge button[role=radio] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-size: 12px;
+}
+.tm-edge-sample {
+  width: min(27%, 42px);
+  height: 15px;
+  background: currentColor;
+  transform: scaleY(-1);
+  -webkit-mask: var(--sample-cap) center / 100% 100% no-repeat;
+  mask: var(--sample-cap) center / 100% 100% no-repeat;
+}
+.tm-edge-sample[data-edge="original"] {
+  --edge-source: url("/media/landscape/edge-wide.png");
+  -webkit-mask-image: var(--edge-source);
+  mask-image: var(--edge-source);
+}
+.tm-edge-sample[data-edge="none"],
+.tm-edge-sample[data-edge="straight"] { height: 6px; }
+.tm-palette-name { color: var(--edit-text); font-size: 14px; }
+.tm-look-editor .tm-choice-palette {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(6,minmax(0,1fr));
+  row-gap: 3px;
+  margin-top: 5px;
+}
+.tm-look-editor .tm-choice-palette button[role=radio][aria-checked=true] {
+  background: none;
+  color: var(--edit-accent);
+}
+.tm-look-editor .tm-choice:is(.tm-choice-line,.tm-choice-dockEdge,.tm-choice-fill,.tm-choice-tiles,.tm-choice-head,.tm-choice-dock,.tm-choice-texture,.tm-choice-surfaces) button[role=radio] {
+  border-radius: 13px;
+}
+.tm-look-editor .tm-look-preview-sheet { border-radius: 17px; }
+.tm-look-editor .tm-look-preview-thumb, .tm-look-editor :is(.tm-card-sample,.tm-paper-sample) { border-radius: 10px; }
+.tm-look-editor .tm-adjust-nav { border-radius: 16px; }
+.tm-look-editor .tm-adjust-nav button[type][aria-pressed] { border-radius: 13px; }
+.tm-look-editor .tm-look-adjust > .tm-tune-block + .tm-tune-block:not(.tm-custom-color) { margin-top: 14px; }
+.tm-edit-mine { margin-block: 4px 10px; }
+.tm-look-editor .tm-edit-mine .tm-edit-saved {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr) 22px;
+  gap: 14px;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  border-bottom: 1px solid var(--edit-border);
+  border-radius: 0;
+  padding: 9px 2px;
+  font-size: 16px;
+}
+.tm-edit-saved .tm-look-preview-thumb { height: 62px; }
+.tm-edit-saved[aria-pressed=true] > :is(svg,span:nth-child(2)) { color: var(--edit-accent); font-weight: 500; }
+.tm-edit-saved small { display: block; margin-top: 4px; }
+.tm-edit-empty { text-align: center; padding: 16px 8px 4px; }
+.tm-edit-footer { padding-block: 8px; }
+.tm-edit-footer form { min-width: 0; }
+.tm-edit-footer form input { box-sizing: border-box; }
+.tm-edit-footer [role=alert] { color: var(--edit-accent); font-size: 13px; }
+.tm-look-editor button { scroll-margin-block: 72px 100px; }
+.tm-edit-actions button { scroll-margin-block: 12px; }
+.tm-edit-actions { gap: 8px; }
+.tm-look-editor .tm-edit-actions > button[type] {
+  border: 1px solid var(--edit-border);
+  border-radius: 15px;
+  padding: 8px 4px;
+  font-weight: 500;
+}
+.tm-look-editor .tm-edit-actions > button[type]:last-child {
+  color: var(--edit-on-accent);
+  background: var(--edit-accent);
+  border-color: var(--edit-accent);
+}
+.tm-edit-notice { font-size: 13px; margin-bottom: 6px; }
+.tm-edit-notice button { flex-shrink: 0; }
+.tm-edit-footer form { display: grid; gap: 9px; }
+.tm-edit-footer form label { display: grid; gap: 6px; }
+.tm-edit-footer form input {
+  width: 100%;
+  min-width: 0;
+  background: transparent;
+  border: 1px solid var(--edit-border);
+  border-radius: 15px;
+  color: var(--edit-text);
+  font: 400 16px/1.4 var(--tm-font-body);
+  padding: 10px;
+}
+.tm-edit-local { font-size: 12px; text-align: center; color: var(--edit-muted); }
+@media (min-height: 630px) {
+  .tm-edit-footer[data-sticky=true] {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    background-color: var(--edit-paper);
+    background-image: var(--land-field,none);
+    background-position: center;
+    background-size: 768px auto;
+  }
+}
+@media (min-height: 720px) {
+  .tm-edit-preview:has([data-compact=true]) {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background-color: var(--edit-paper);
+    background-image: var(--land-field,none);
+    background-position: center;
+    background-size: 768px auto;
+  }
+  .tm-look-adjust :is(button,input) { scroll-margin-block: 302px 104px; }
+}
+@media (max-width: 360px) {
+  .tm-choice, .tm-choice-tiles, .tm-edit-gallery[data-expanded=false] { gap: 4px; }
+  .tm-look-editor .tm-choice button[role=radio] { font-size: 12px; }
+  .tm-look-editor .tm-choice-line button[role=radio] { font-size: 11px; }
+  .tm-choice-palette { gap: 2px; }
+}
+@media (hover: hover) {
+  .tm-look-editor .tm-choice button[role=radio]:hover,
+  .tm-look-editor .tm-edit-tabs button[type]:hover { color: var(--edit-accent); }
+  .tm-edit-link:not(:disabled):hover { text-decoration: underline; text-underline-offset: 4px; }
+}

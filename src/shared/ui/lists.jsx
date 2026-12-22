@@ -87,9 +87,10 @@ export function createListUI(deps) {
           <button key={it.id} data-pick={it.id} data-tm-surface="row" data-tm-surface-active={on(it.id) || cur(it.id) ? "true" : undefined} onClick={hit(it.id)}
             className="tm-nav-item tm-row" style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", minHeight: 46, background: on(it.id) ? hexA(t.accent, 0.07) : cur(it.id) ? hexA(t.sage, 0.09) : "transparent", border: "none", borderRadius: 8, padding: "7px 8px", cursor: "pointer", textAlign: "left", color: "inherit", fontFamily: "var(--tm-font-body)" }}>
             {selecting && <VwMark on={on(it.id)} />}
+            {it.thumbnail}
             {it.star && <span style={{ color: t.accent, fontSize: 12, flexShrink: 0 }}>★</span>}
             <span style={{ flex: 1, minWidth: 0, fontFamily: "var(--tm-font-display)", fontSize: 15, color: t.textSec, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.title}</span>
-            {it.date && <span style={{ flexShrink: 0, fontFamily: "var(--tm-font-body)", fontSize: 12, color: t.textMuted, fontVariantNumeric: "tabular-nums" }}>{it.date}</span>}
+            {it.date && <span style={{ flexShrink: 0, fontFamily: "var(--tm-font-body)", fontSize: 12, color: t.textMuted, fontVariantNumeric: "tabular-nums", ...(it.thumbnail ? {maxWidth:"40%",textAlign:"right"} : {}) }}>{it.date}</span>}
           </button>
         ))}
       </div>
@@ -101,6 +102,7 @@ export function createListUI(deps) {
           <button key={it.id} data-pick={it.id} data-tm-surface="card" data-tm-surface-active={on(it.id) || cur(it.id) ? "true" : undefined} onClick={hit(it.id)} className="tm-lift" style={{ ...cardBase(it.id), display: "flex", flexDirection: "column", minHeight: 130, padding: "13px 13px 11px" }}>
             {selecting && <VwMark on={on(it.id)} corner />}
             <span style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
+              {it.thumbnail}
               {it.star && <span style={{ color: t.accent, fontSize: 12, marginTop: 3 }}>★</span>}
               <span className="tm-clamp2" style={{ fontFamily: "var(--tm-font-display)", fontSize: 15, color: t.heading, lineHeight: 1.25, paddingRight: selecting ? 20 : 0 }}>{it.title}</span>
             </span>

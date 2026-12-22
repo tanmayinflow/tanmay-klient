@@ -12,6 +12,7 @@ export { LOCOMOTION_AUDIT_CONTEXT } from './data/locomotionAuditContext.js';
 export { BALANCE_AUDIT_CONTEXT } from './data/balanceAuditContext.js';
 export { MOVEMENT_AUDIT_CONTEXT } from './data/movementAuditContext.js';
 export { TRUNK_AUDIT_CONTEXT } from './data/trunkAuditContext.js';
+export { TRAINER_DAVID } from './library/davidContacts.js';
 export { UNIFIED_ART } from './library/unified-art.js';
 export { MOVEMENT_ATLAS } from './generated/movementAtlasManifest.ts';
 export { SUPPLEMENT_ART } from './library/supplement-art.js';

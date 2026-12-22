@@ -15,6 +15,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { runInNewContext } from "node:vm";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FIXED_PRESET_IDS, PRESET_FIELDS, PRESET_THEME_COLORS, PRESET_GRAMMARS, appearancePreset } from "../src/shared/ui/themeRegistry.js";
@@ -31,6 +32,7 @@ test("index.html má právě jeden vložený skript a CSP na něj sedí", () => 
   const hash = "sha256-" + createHash("sha256").update(inline[0][1], "utf8").digest("base64");
   const inCsp = worker.match(/INDEX_INLINE_SCRIPT_HASH = "([^"]+)"/);
   assert.ok(inCsp, "Worker musí otisk nést");
+  assert.ok(readFileSync(join(root, "public/_headers"), "utf8").includes(hash), "statická CSP musí nést stejný otisk");
   assert.equal(inCsp[1], hash, "otisk v CSP nesedí na skript · aplikace by se neotevřela");
 });
 
@@ -79,4 +81,69 @@ test("skript nesahá na nic, co v tu chvíli ještě neexistuje", () => {
   const src = inline[0][1];
   assert.ok(!/\bimport\b/.test(src));
   assert.ok(!/=>/.test(src), "pre-paint zůstává v ES5");
+});
+
+function firstPaint(values, hostname = "example.test", search = "") {
+  const attrs = {}, body = {}, style = {}, metadata = {};
+  runInNewContext(inline[0][1], {
+    localStorage: { getItem: key => values[key] ?? null },
+    window: { location: { hostname, search } },
+    URLSearchParams,
+    document: {
+      documentElement: {
+        setAttribute: (key, value) => { attrs[key] = value; },
+        style: Object.assign(style, { setProperty: (key, value) => { style[key] = value; } }),
+      },
+      body: { style: body },
+      querySelector: () => ({ setAttribute: (key, value) => { metadata[key] = value; } }),
+    },
+  });
+  assert.equal(style.backgroundColor, body.background);
+  assert.equal(style["color-scheme"], attrs["data-color-mode"]);
+  return { preset: attrs["data-appearance"], surface: attrs["data-surface-style"], mode: attrs["data-color-mode"],
+    paper: body.background, tint: metadata.content };
+}
+
+test("Vlastní papír určuje pole a režim před prvním vykreslením, inkoust režim nepřepíná", () => {
+  for (const [paper, mode] of [["#111111", "dark"], ["#FFFCFA", "light"], ["#757575", "dark"],
+    ["#767676", "light"], ["#00FF00", "light"], ["#0000FF", "dark"]]) {
+    const preset = mode === "dark" ? "landscape-day" : "deep-forest";
+    const look = { preset, paper: paper.toLowerCase(), ink: paper, surface: "clear" };
+    const storage = { "tm-appearance-v3": JSON.stringify({ preset, look }), "tm-surface-style-v1": "shadow" };
+    assert.deepEqual(firstPaint(storage), { preset, surface: "clear", mode, paper, tint: paper });
+  }
+});
+
+test("Náhled předlohy, stará data a neplatné barvy nemění výchozí papír", () => {
+  const preset = "landscape-day";
+  const expected = { preset, mode: "light", surface: "veil", paper: PRESET_FIELDS[preset], tint: PRESET_THEME_COLORS[preset] };
+  const make = (outer, look, key = "tm-appearance-v3") => ({
+    [key]: JSON.stringify({ preset: outer, look }), "tm-surface-style-v1": "veil",
+  });
+  const look = { preset, paper: "#181712", surface: "original" };
+  assert.deepEqual(firstPaint(make("old-id", look)), expected);
+  assert.deepEqual(firstPaint(make("old-id", { ...look, preset: "old-id" })), expected);
+  assert.deepEqual(firstPaint(make(preset, { ...look, preset: "amber" })), expected);
+  assert.deepEqual(firstPaint(make(preset, look, "tm-appearance-v2")), expected);
+  assert.deepEqual(firstPaint(make(preset, look), "localhost", "?previewAppearance=" + preset), expected);
+  for (const paper of ["red", "#fff", "#00000000", "#000000 ", "url(bad)", ["#000000"], null]) {
+    assert.deepEqual(firstPaint(make(preset, { preset, ink: "#FFFFFF", paper, surface: "invalid" })), expected);
+  }
+  const production = firstPaint(make(preset, look), "example.test", "?previewAppearance=amber");
+  assert.deepEqual(production, { preset, mode: "dark", surface: "original", paper: look.paper, tint: look.paper });
+});
+
+test("Uložené odstíny zůstanou jen u shodných starších předloh", () => {
+  for (const [retired, preset] of [["rose-garden", "porcelain"], ["sage", "amber"]]) {
+    const paint = (outer, inner) => firstPaint({
+      "tm-appearance-v3": JSON.stringify({ preset: outer, look: { preset: inner, paper: "#181712", surface: "clear" } }),
+    });
+    const standard = { preset, mode: "light", surface: "shadow", paper: PRESET_FIELDS[preset], tint: PRESET_THEME_COLORS[preset] };
+    const custom = { preset, mode: "dark", surface: "clear", paper: "#181712", tint: "#181712" };
+    assert.deepEqual(paint(retired, retired), custom);
+    assert.deepEqual(paint(preset, preset), custom);
+    assert.deepEqual(paint(retired, preset), standard);
+    assert.deepEqual(paint(preset, retired), standard);
+    assert.deepEqual(paint(retired, undefined), standard);
+  }
 });

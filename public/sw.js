@@ -79,6 +79,8 @@ self.addEventListener("fetch", (event) => {
   if (req.mode === "same-origin" && req.cache === "reload" && req.redirect === "manual" &&
       (url.pathname === "/" || /^\/assets\/[\w.-]+-[\w-]{8,}\.(?:m?js|css)$/.test(url.pathname))) return;
 
+  if (url.pathname === "/verze.txt") return;
+
   // App navigations: network-first, fall back to cached shell offline.
   if (req.mode === "navigate") {
     event.respondWith(networkFirstDoc(req));

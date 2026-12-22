@@ -14,7 +14,9 @@
 // panel nad světlým polem a globální inkoust na něj nikdy nepatří.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FIXED_PRESET_IDS, OPTIONAL_PRESET_IDS, resolveTheme, statusPalette, chartPalette, appearancePreset } from "../src/shared/ui/themeRegistry.js";
+import { readFileSync } from "node:fs";
+import { themeMaterialVars } from "../src/shared/ui/themeMaterials.js";
+import { FIXED_PRESET_IDS, STUDIO_PRESET_IDS, OPTIONAL_PRESET_IDS, resolveTheme, statusPalette, chartPalette, appearancePreset } from "../src/shared/ui/themeRegistry.js";
 import { makeTagsFor } from "../src/shared/ui/theme.js";
 import { ratio, grayscale, cvdDistance, composite, contrast, AA } from "../src/shared/ui/contrast.js";
 
@@ -163,6 +165,34 @@ test("sousední řady grafu se od sebe poznají v šedi nebo v barvosleposti", (
 test("dost měření, aby to něco znamenalo", () => {
   // Asi 149 měření na vzhled. Práh jde s počtem vzhledů.
   assert.ok(measured > FIXED_PRESET_IDS.length * 140, `měření je jen ${measured}`);
-  assert.equal(FIXED_PRESET_IDS.length, 6);
+  assert.equal(FIXED_PRESET_IDS.length, 12);
   for (const id of OPTIONAL_PRESET_IDS) assert.equal(appearancePreset(id).kind, "fixed");
+});
+
+test("vlastní vzhledy zachovají popisky, stavy a štítky i na skutečné textuře", () => {
+  // The pixel fixture is checked against the production WebP assets in theme-materials.
+  const textures = JSON.parse(readFileSync(new URL("./material-pixels.json", import.meta.url), "utf8"));
+  assert.deepEqual(STUDIO_PRESET_IDS.map(id => appearancePreset(id).labelCs),
+    ["Zápisník", "Porcelán", "Jantar", "Terakota", "Ostružina", "Hvozd"]);
+  for (const id of STUDIO_PRESET_IDS) {
+    const t = resolveTheme(id), vars = themeMaterialVars(id, t);
+    const tags = Object.values(makeTagsFor(id));
+    for (const ink of [t.heroInk, t.heroInkSoft, t.textSecondary]) {
+      assert.ok(m(ink, t.hero, AA.text), id + " popisek záhlaví");
+    }
+    for (const key of ["--land-field", "--land-card-material", "--land-panel-material"]) {
+      const css = vars[key], texture = css.match(/landscape\/([a-z]+)\.webp/)[1];
+      const veil = css.match(/rgba\([^)]+\)/)?.[0];
+      for (const pixel of textures[texture].pixels.split(" ")) {
+        const base = veil ? composite(veil, pixel) : pixel;
+        for (const ink of [t.link, t.success, t.warning, t.danger, t.info]) {
+          assert.ok(m(ink, base, AA.text), id + " " + key + " " + ink + " / " + base);
+        }
+        for (const tag of tags) {
+          const chip = composite(tag.bg, base);
+          assert.ok(m(tag.fg, chip, AA.text), id + " " + key + " štítek " + tag.fg + " / " + chip);
+        }
+      }
+    }
+  }
 });

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
 import { readDocumentArchive, archivePath, ARCHIVE_LIMITS } from '../src/shared/product/documentArchive.js';
-import { documentKind, documentMarkdownHtml } from '../src/shared/product/documentContent.js';
+import { documentKind, documentMarkdownHtml, readDocumentContent } from '../src/shared/product/documentContent.js';
+import { TM_IMPORT_ACCEPT, tmImportKind, tmFileToMd } from '../src/shared/product/textImport.js';
 import { collectPdfText, pdfPageText } from '../src/shared/product/documentText.js';
 
 function zip(entries) {
@@ -30,6 +31,46 @@ test('Markdown files cannot load private app images, remote embeds, or executabl
   const html = documentMarkdownHtml('# Title\n\n!img(private-file|320)\n!gd(https://drive.google.com/file/d/id/view|340)\n<script>alert(1)</script>\n<img src=x onerror=alert(1)>\n\n**bold**');
   assert.match(html, /<h1>Title<\/h1>/); assert.match(html, /<strong>bold<\/strong>/);
   assert.doesNotMatch(html, /<(img|iframe|script)\b/); assert.match(html, /&lt;script&gt;/);
+});
+test('reader and note import agree when a file provider supplies only a name or only a MIME type', () => {
+  for (const [ext, mime, kind] of [
+    ['odt', 'application/vnd.oasis.opendocument.text', 'odt'], ['ott', 'application/vnd.oasis.opendocument.text-template', 'odt'],
+    ['fodt', 'application/vnd.oasis.opendocument.text-flat-xml', 'fodt'], ['rtf', 'text/rtf', 'rtf'],
+    ['tsv', 'text/tab-separated-values', 'txt'], ['csv', 'text/csv', 'txt'], ['xml', 'application/xml', 'txt'],
+    ['json', 'application/json', 'txt'], ['srt', 'application/x-subrip', 'txt'], ['vtt', 'text/vtt', 'txt'],
+    ['epub', 'application/epub+zip', 'epub'], ['markdown', 'text/x-markdown', 'md'],
+  ]) {
+    const file = { name: 'Čtení.' + ext.toUpperCase(), type: 'text/plain' };
+    assert.equal(documentKind(file), kind);
+    assert.equal(documentKind({ type: 'application/octet-stream', mime: mime + '; charset=utf-8' }), kind);
+    assert.equal(tmImportKind(file), ['txt', 'md'].includes(kind) ? 'text' : kind);
+    for (const token of ['.' + ext, mime]) assert.ok(TM_IMPORT_ACCEPT.split(',').includes(token));
+  }
+});
+test('Czech text survives Windows-1250, UTF-16 and RTF in both the reader and note import', async () => {
+  for (const file of [
+    new File([Uint8Array.of(0x50, 0xf8, 0xed, 0x6c, 0x69, 0x9a)], 'čeština.csv'),
+    new File([Buffer.from('\ufeffPříliš', 'utf16le')], 'čeština.tsv'),
+    new File(["{\\rtf1\\ansi\\ansicpg1250 P\\'f8\\'edli\\'9a}"], 'čeština.rtf'),
+  ]) {
+    const model = await readDocumentContent(file);
+    assert.equal(model.sections[0].text, 'Příliš');
+    assert.match((await tmFileToMd(file)).md, /Příliš/);
+    model.dispose();
+  }
+});
+test('damaged or encrypted OpenDocument does not silently import as plain text', async () => {
+  const file = new File([zip([{ name: 'content.xml', body: 'private', flags: 1 }])], 'test.odt', { type: 'text/plain' });
+  await assert.rejects(readDocumentContent(file), /archive-encrypted/);
+  await assert.rejects(tmFileToMd(file), { kod: 'heslo' });
+  const empty = new File([zip([{ name: 'other.xml', body: 'other' }])], 'broken.odt');
+  await assert.rejects(readDocumentContent(empty), /document-invalid/);
+  await assert.rejects(tmFileToMd(empty), { kod: 'poskozeny' });
+});
+test('document imports do not turn external text into embedded app attachments', async () => {
+  const { md } = await tmFileToMd(new File(['!img(private|320)\n!gd(https://example.invalid|300)'], 'readme.txt'));
+  assert.doesNotMatch(md, /!(?:img|gd)\(/);
+  assert.match(md, /private/);
 });
 test('archive references stay in the archive and reject external URLs and traversal', () => {
   assert.equal(archivePath('OPS/book.opf', '../images/cover.png'), 'images/cover.png');

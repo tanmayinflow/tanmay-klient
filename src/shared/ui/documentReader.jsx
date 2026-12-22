@@ -160,7 +160,7 @@ export function createDocumentReader({ useT, L, getBlob }) {
           const blob = await getBlob(attachment, controller.signal); controller.signal.throwIfAborted();
           if (!blob || blob.size > DOCUMENT_MAX_BYTES) throw new Error('document-limit');
           url = URL.createObjectURL(blob); setDownload(url);
-          const file = new File([blob], attachment.name || 'document', { type: attachment.type || blob.type });
+          const file = new File([blob], attachment.name || 'document', { type: attachment.mime || attachment.type || blob.type });
           if (kind === 'pdf') {
             const { openDocumentPdf } = await import('../product/documentPdf.js'); controller.signal.throwIfAborted();
             loaded = await openDocumentPdf(await file.arrayBuffer(), controller.signal);
@@ -282,7 +282,7 @@ export function createDocumentReader({ useT, L, getBlob }) {
           <p className="tm-document-caption">{L('Pouze tato čtečka. Jas zařízení se nemění.', 'Only this reader. Device brightness stays unchanged.')}</p>
         </details>
         <button type="button" className="tm-document-command" onClick={resetView}>{L('Obnovit původní zobrazení', 'Reset reading view')}</button>
-        {kind === 'docx' && <p className="tm-document-caption">{L('Zobrazení pro čtení. Přesnou sazbu zachovává původní soubor.', 'Reading view. The original file preserves the exact layout.')}</p>}
+        {['docx', 'odt', 'fodt', 'rtf'].includes(kind) && <p className="tm-document-caption">{L('Zobrazení pro čtení. Přesnou sazbu zachovává původní soubor.', 'Reading view. The original file preserves the exact layout.')}</p>}
       </div></div>}
       {(copyText != null || copyBusy || notice) && <div className="tm-document-copy-tools">
         {copyBusy ? <><span role="status" style={{ fontSize: 12, padding: 8 }}>{L('Načítám celý text…', 'Reading all text…')}</span><button type="button" onClick={() => { copyController.current?.abort(); setCopyBusy(false); }}>{L('Zrušit', 'Cancel')}</button></> : <>

@@ -88,7 +88,7 @@ function TvPlanOverview({ session, onStart, onList, onClose, onOpenEx }) {
             <button key={b.id} type="button" className="tm-tvplan tm-exercise-list" onClick={() => onOpenEx && onOpenEx(b.exId)} aria-label={blockName(b, st)} style={{ display: "grid", width: "100%", textAlign: "left", gridTemplateColumns: "64px minmax(0,1fr) auto", alignItems: "center", gap: 14, border: 0, background: "transparent", padding: "10px 0", minHeight: 84, cursor: onOpenEx ? "pointer" : "default" }}>
               <span data-exercise-round-image="" aria-hidden="true"
                 style={{ background: "transparent", border: `1px solid ${t.border}`, borderRadius: '50%', overflow: 'hidden', padding: 6, boxSizing: 'border-box', color: t.sand, width: 64, height: 64, display: "grid", placeItems: "center" }}>
-                {row ? <TExArt ex={row} fluid stroke="currentColor" showDot={false} /> : null}
+                {row ? <TExArt ex={row} size={50} stroke="currentColor" showDot={false} /> : null}
               </span>
               <span style={{ minWidth: 0, borderBottom: `1px solid ${t.borderSoft}`, paddingBottom: 8 }}>
                 <span style={{ display: "flex", alignItems: "baseline", gap: 7, minWidth: 0 }}>

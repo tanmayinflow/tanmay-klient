@@ -2,8 +2,10 @@ import React from "react";
 import { installWorkspaceWarmup } from "./shared/product/offlineShell.js";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { startMobileStatusTint } from "./shared/ui/mobileStatusTint.js";
 
 installWorkspaceWarmup();
+startMobileStatusTint();
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <App />

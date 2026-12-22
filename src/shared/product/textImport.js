@@ -7,6 +7,7 @@
 //                                    → tmHtmlToMd
 //   holý text a cizí markdown        → tmTextToMd
 //   soubor .docx                     → tmDocxToMd
+//   OpenDocument, EPUB, RTF           → readDocumentContent
 //   soubor .pdf                      → tmPdfPagesToMd (stránky čte pdfText.js)
 //   jakýkoli podporovaný soubor      → tmFileToMd
 //
@@ -15,11 +16,12 @@
 // ————————————————————————————————————————————————————————————
 import { tmSazec } from "./typesetter.js";
 import { readDocumentArchive } from "./documentArchive.js";
+import { documentKind, DOCUMENT_ACCEPT, DOCUMENT_MAX_BYTES, decodeDocumentText, readDocumentContent } from "./documentContent.js";
 
 // Jedna poznámka nesmí přerůst úložiště · celý dokument aplikace má strop.
 export const TM_IMPORT_MAX_CHARS = 80000;
-export const TM_IMPORT_MAX_BYTES = 40 * 1024 * 1024;
-export const TM_IMPORT_ACCEPT = ".pdf,.docx,.txt,.md,.markdown,.html,.htm,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown,text/html";
+export const TM_IMPORT_MAX_BYTES = DOCUMENT_MAX_BYTES;
+export const TM_IMPORT_ACCEPT = DOCUMENT_ACCEPT;
 
 export class TmImportError extends Error {
   constructor(kod, info) { super(kod); this.name = "TmImportError"; this.kod = kod; this.info = info || null; }
@@ -821,19 +823,22 @@ export function tmPdfFromMemory(text) {
 // SOUBOR → markdown poznámky
 // ————————————————————————————————————————————————————————————
 export function tmImportKind(file) {
-  const jm = String((file && file.name) || "").toLowerCase();
-  const typ = String((file && file.type) || "").toLowerCase();
-  if (/\.pdf$/.test(jm) || typ === "application/pdf") return "pdf";
-  if (/\.docx$/.test(jm) || typ === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") return "docx";
-  if (/\.(html?|xhtml)$/.test(jm) || typ === "text/html") return "html";
-  if (/\.(md|markdown|txt|text)$/.test(jm) || typ === "text/plain" || typ === "text/markdown") return "text";
-  if (/\.(doc|rtf|odt|pages|epub)$/.test(jm)) return "nepodporovany";
-  return null;
+  if (/\.(doc|pages)$/i.test(file?.name || "")) return "nepodporovany";
+  const kind = documentKind(file);
+  return kind === "md" || kind === "txt" ? "text" : kind;
 }
-function dekoduj(buffer) {
-  const u8 = new Uint8Array(buffer);
-  try { return new TextDecoder("utf-8", { fatal: true }).decode(u8); }
-  catch { try { return new TextDecoder("windows-1250").decode(u8); } catch { return new TextDecoder("utf-8").decode(u8); } }
+async function souborNaText(file, druh) {
+  if (druh === "docx") return tmDocxToMd(await file.arrayBuffer());
+  if (druh === "html") return tmHtmlToMd(decodeDocumentText(await file.arrayBuffer()));
+  if (druh === "text") return tmMdNormalize(decodeDocumentText(await file.arrayBuffer()));
+  let model;
+  try {
+    model = await readDocumentContent(file);
+    return model.sections.map(section => section.text ?? tmHtmlToMd(section.html)).join("\n\n");
+  } catch (error) {
+    const code = error.message || "";
+    throw new TmImportError(/encrypted/.test(code) ? "heslo" : /limit/.test(code) ? "limit" : /empty/.test(code) ? "prazdny" : /unsupported/.test(code) ? "prohlizec" : "poskozeny");
+  } finally { model?.dispose(); }
 }
 async function pdfModelZeSouboru(file, buffer, d) {
   if (!d.pdfPages) throw new TmImportError("prohlizec");
@@ -857,18 +862,18 @@ export async function tmFileToMd(file, deps) {
   const druh = tmImportKind(file);
   if (!druh || druh === "nepodporovany") throw new TmImportError("format", { jmeno: file && file.name });
   if (file.size > TM_IMPORT_MAX_BYTES) throw new TmImportError("velky");
-  const buffer = await file.arrayBuffer();
   let md = "";
   if (druh === "pdf") {
-    const m = await pdfModelZeSouboru(file, buffer, d);
+    const m = await pdfModelZeSouboru(file, await file.arrayBuffer(), d);
     md = tmPdfModelToMd(m);
   } else {
-    const hruby = druh === "docx" ? await tmDocxToMd(buffer) : druh === "html" ? tmHtmlToMd(dekoduj(buffer)) : tmMdNormalize(dekoduj(buffer));
+    const hruby = await souborNaText(file, druh);
     // stavbu zná zdroj · Sazeč jen dorovná, titulek hledá jen tam, kde žádný nadpis není
     const maNadpisy = /^#{1,3} /m.test(hruby);
     md = tmSazec(hruby, { odstavce: false, titulek: !maNadpisy, nadpisy: !maNadpisy });
   }
-  md = uhlad(md);
+  // Cizí soubor nesmí přes značky poznámky načítat soukromé obrázky ani vložené disky.
+  md = uhlad(md).replace(/!((?:img|gd)\()/g, "! $1");
   if (md === "") throw new TmImportError("prazdny");
   if (md.length > TM_IMPORT_MAX_CHARS) throw new TmImportError("dlouhy", { znaku: md.length, max: TM_IMPORT_MAX_CHARS });
   return { md, druh };

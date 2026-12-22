@@ -135,9 +135,9 @@ test("zrušený název se nesmí vrátit do rozhraní", () => {
   }
 });
 
-test("Zrušené palety zůstávají zrušené; Krajina přidává den a noc", () => {
-  assert.equal(OPTIONAL_PRESET_IDS.length, 5, "pět volitelných vzhledů včetně Krajiny");
-  assert.equal(APPEARANCE_PRESET_IDS.length, 6, "vzhledů je přesně šest");
+test("Zrušené palety zůstávají zrušené i po rozšíření nabídky", () => {
+  assert.equal(OPTIONAL_PRESET_IDS.length, 11, "jedenáct volitelných vzhledů včetně Krajiny");
+  assert.equal(APPEARANCE_PRESET_IDS.length, 12, "vzhledů je přesně dvanáct");
   for (const bad of ["night-stream", "nocni-proud", "quiet-ledger-day", "quiet-ledger-light", "signal-dark", "nagtang-black", "mineral-pigments"]) {
     assert.equal(resolvePresetId(bad), DEFAULT_PRESET, bad);
   }

@@ -3,6 +3,8 @@ import { MUSCLE_GROUPS, resolveMuscleMap } from "../../training/muscleMap.js";
 import { MUSCLE_REGIONS, MUSCLE_REGION_META } from "./muscleRegions.js";
 import { FEMALE_MUSCLE_REGIONS, FEMALE_MUSCLE_REGION_META } from "./femaleMuscleRegions.js";
 import { usePersonalProfile } from "./personalProfile.jsx";
+import { mixHex } from "./color.js";
+import { contrast } from "./contrast.js";
 
 // Registered front/back pairs. Original figures and component are preserved.
 // Separate alpha layers keep the body and linework aligned in every theme.
@@ -17,6 +19,18 @@ export const TM_SVALY_FEMALE_SRC = {
   fill: "/svaly/venus-muscles-fill-5f125fbeb121.webp",
 };
 const groups = Object.fromEntries(MUSCLE_GROUPS.map(group => [group.k, group]));
+
+// The legend and the outline-only fallback sit directly on the theme paper.
+// The masked figure uses a pre-mixed tone, or no fill at zero strength.
+function paperMarker(t, ink) {
+  const copper = mixHex(t.mode === "dark" ? "#E9AD8E" : "#873923", t.accent || ink, 0.2);
+  const grounds = [t.bg, t.sheet || t.bg, t.card || t.bg];
+  for (const weight of [0, 0.25, 0.5, 0.75]) {
+    const marker = mixHex(copper, ink, weight);
+    if (grounds.every(bg => contrast(marker, bg, t.bg) >= 4.5)) return marker;
+  }
+  return ink;
+}
 // Orientation markers registered against each existing figure. These identify
 // body areas, not additional muscles or anatomical tissue boundaries.
 export const BODY_AREA_LANDMARKS = {
@@ -51,15 +65,16 @@ export function createMuscleFig({ useT, L, resolveMap = resolveMuscleMap }) {
     const map = selectionMode ? { primary: highlightedMuscles.filter(key => groups[key]), secondary: [], unknown: [], mode: 'selection' } : resolveMap(ex || { mp, ms }, meta);
     const all = [...map.primary, ...map.secondary];
     const active = all.includes(selected) ? selected : null;
-    const skin = t.mode === "dark" ? "#e1d8c8" : "#fcf9f2";
-    const ink = "#292622";
-    // Earth ink remains distinct from the pale body even in sand-accent themes.
-    const areaInk = "#913f28";
-    const markerInk = t.mode === "dark" ? "#BC9281" : areaInk;
+    const paperInk = t.heading || t.text;
+    const markerInk = paperMarker(t, paperInk);
     const label = group => L(group.cz, group.en);
     const targeted = map.mode === "mobility";
     const activeGroup = active && groups[active];
     const ready = layers.variant === variant && layers.ink && layers.fill;
+    const ink = ready ? "var(--look-muscle-ink, #121210)" : paperInk;
+    const areaInk = ready ? "var(--look-muscle-area, #913F28)" : markerInk;
+    const primaryAlpha = ready ? "var(--look-muscle-primary, 0.70)" : 0.68;
+    const secondaryAlpha = ready ? "var(--look-muscle-secondary, 0.23)" : 0.23;
     const visible = ready || (layers.variant === variant && layers.original);
     const failed = !visible && failures.variant === variant && failures.original && (failures.ink || failures.fill);
     const imageFailed = layer => setFailures(prev => ({ ...(prev.variant === variant ? prev : {}), variant, [layer]: true }));
@@ -76,12 +91,17 @@ export function createMuscleFig({ useT, L, resolveMap = resolveMuscleMap }) {
       {failed ? <div role="status" style={{ padding: "20px 8px", color: t.textMuted, fontSize: 12 }}>{L("Obrázek svalové mapy se nepodařilo načíst. Svaly můžeš vybrat podle názvu.", "The muscle map image could not be loaded. Select muscles by name.")}</div> : <svg key={variant} viewBox={female ? FEMALE_MUSCLE_REGION_META.viewBox : MUSCLE_REGION_META.viewBox} aria-hidden={selectionMode ? undefined : true} aria-label={selectionMode ? L('Vybrat svaly na postavě', 'Select muscles on the figure') : undefined} focusable="false" data-muscle-figure={variant}
         style={{ display: "block", width: "100%", height: "auto", overflow: "hidden" }}>
         <defs>
-          {["fill", "ink"].map(layer => <mask key={layer} id={uid + layer} maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1536" style={{ maskType: "alpha" }}>
-            <image href={sources[layer]} width="1024" height="1536" onLoad={() => setLayers(prev => ({ ...(prev.variant === variant ? prev : {}), variant, [layer]: true }))} onError={() => imageFailed(layer)} />
+          {/* Extract only the linework from the monochrome backup. Even if it
+              loads first, the white original is never painted onto the page. */}
+          <filter id={uid + "outline"} colorInterpolationFilters="sRGB">
+            <feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  -1 0 0 1 0" />
+          </filter>
+          {["fill", "ink", "original"].map(layer => <mask key={layer} id={uid + layer} maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1536" style={{ maskType: "alpha" }}>
+            <image href={sources[layer]} width="1024" height="1536" filter={layer === "original" ? "url(#" + uid + "outline)" : undefined}
+              onLoad={() => setLayers(prev => ({ ...(prev.variant === variant ? prev : {}), variant, [layer]: true }))} onError={() => imageFailed(layer)} />
           </mask>)}
         </defs>
-        <image href={sources.original} width="1024" height="1536" opacity={ready ? 0 : 1} onLoad={() => setLayers(prev => ({ ...(prev.variant === variant ? prev : {}), variant, original: true }))} onError={() => imageFailed('original')} />
-        {ready && <rect width="1024" height="1536" fill={skin} mask={"url(#" + uid + "fill)"} />}
+        {ready && <rect width="1024" height="1536" fill="var(--look-body-fill, #E5DCCD)" fillOpacity="var(--look-body-opacity, 1)" mask={"url(#" + uid + "fill)"} />}
         {visible && (selectionMode ? Object.keys(groups) : [...map.secondary, ...map.primary]).map(key => <g key={key} data-muscle={key} data-role={map.primary.includes(key) ? "primary" : "secondary"} opacity={active && active !== key ? 0.2 : 1}
           role={selectionMode ? 'checkbox' : undefined} tabIndex={selectionMode ? 0 : undefined} aria-label={selectionMode ? label(groups[key]) : undefined} aria-checked={selectionMode ? selectedMuscles.includes(key) : undefined}
           style={{ cursor: 'pointer', outlineOffset: 3 }}
@@ -89,13 +109,13 @@ export function createMuscleFig({ useT, L, resolveMap = resolveMuscleMap }) {
           onKeyDown={selectionMode ? event => { if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); onToggleMuscle(key); } } : undefined}>
           <title>{label(groups[key])}</title>
           {(regions[key] || []).map((region, index) =>
-            <path key={index} d={region.d} fill={areaInk} fillOpacity={map.primary.includes(key) ? 0.68 : selectionMode ? 0.001 : 0.23}
+            <path key={index} d={region.d} fill={areaInk} fillOpacity={map.primary.includes(key) ? primaryAlpha : selectionMode ? 0.001 : secondaryAlpha}
               stroke={selectionMode && !map.primary.includes(key) ? 'transparent' : areaInk} strokeWidth={active === key ? 5 : 2.5}
               strokeLinejoin="round" strokeDasharray={map.primary.includes(key) ? undefined : "9 6"} />
           )}
         </g>)}
         {/* Keep the anatomical lines legible over every highlight. */}
-        {ready && <rect width="1024" height="1536" fill={ink} mask={"url(#" + uid + "ink)"} pointerEvents="none" />}
+        {visible && <rect width="1024" height="1536" fill={ink} mask={"url(#" + uid + (ready ? "ink" : "original") + ")"} pointerEvents="none" />}
         {selectionMode && visible && typeof onToggleRegion === 'function' && Object.entries(BODY_AREA_LANDMARKS[variant]).map(([key, markers]) => {
           const checked = selectedRegions.includes(key), highlighted = checked || selectedRegions.includes('whole_body'), focused = focusedArea === key;
           const areaLabel = key === 'knees' ? L('Kolena', 'Knees') : L('Chodidla', 'Feet');
@@ -104,7 +124,7 @@ export function createMuscleFig({ useT, L, resolveMap = resolveMuscleMap }) {
             onClick={() => onToggleRegion(key)} onKeyDown={event => { if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); onToggleRegion(key); } }}>
             <title>{areaLabel}</title>
             {markers.map(([cx, cy, rx, ry], index) => <ellipse key={index} pointerEvents={key === 'feet' && index < 2 ? 'none' : undefined} cx={cx} cy={cy} rx={rx} ry={ry}
-              fill={markerInk} fillOpacity={highlighted ? 0.12 : 0.001} stroke={highlighted || focused ? markerInk : 'transparent'} strokeWidth={focused ? 3 : 2}
+              fill={areaInk} fillOpacity={highlighted ? 0.12 : 0.001} stroke={highlighted || focused ? areaInk : 'transparent'} strokeWidth={focused ? 3 : 2}
               strokeDasharray={focused && !highlighted ? '4 3' : undefined} vectorEffect="non-scaling-stroke" />)}
           </g>;
         })}
@@ -120,9 +140,9 @@ export function createMuscleFig({ useT, L, resolveMap = resolveMuscleMap }) {
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" style={{ flexShrink: 0 }}><circle cx="5" cy="5" r="3.5" fill={secondary ? "none" : markerInk} stroke={markerInk} strokeWidth="1.5" /></svg>{label(groups[key])}
       </button>)}</div>
     </div>;
-    return <div style={{ width: fluid || illustration ? "100%" : size * 1.32, maxWidth: "100%", fontFamily: "var(--tm-font-body)", fontSize: 13, lineHeight: 1.5 }} data-muscle-map-mode={map.mode}>
+    return <div style={{ width: fluid || illustration ? "100%" : size * 1.32, maxWidth: "100%", background: "transparent", fontFamily: "var(--tm-font-body)", fontSize: 13, lineHeight: 1.5 }} data-muscle-map-mode={map.mode}>
       {illustration ? <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1.12fr)", gap: 14, alignItems: "start", margin: "10px 0 6px" }}>
-        <div hidden={expanded && !failed} style={{ minWidth: 0, background: t.card, border: "1px solid " + t.borderSoft, borderRadius: 12, padding: "8px 8px 4px" }}>{illustration}</div>{figure}
+        <div data-exercise-plate="" hidden={expanded && !failed} style={{ minWidth: 0, border: "1px solid var(--look-exercise-border, " + t.borderSoft + ")", borderRadius: 12, padding: "8px 8px 4px" }}>{illustration}</div>{figure}
       </div> : figure}
       {!selectionMode && <div style={{ margin: "10px 0 16px" }}>
         {all.length > 0 && <><div style={{ color: t.heading, fontWeight: 500 }}>{targeted ? L("Zaměření pohybu", "Movement focus") : L("Zapojené svaly", "Muscles involved")}</div>{section(map.primary, false)}{section(map.secondary, true)}</>}

@@ -31,12 +31,12 @@
     <div id="root"></div>
     <script>
       (function () {
-        // Six themes, Landscape Day default. Preserve valid saved choices.
-        var F = {"landscape-day": "#E5D8C4", "landscape-night": "#1C1C1A", "monument-clay": "#EBEBDD", "sand-burnt-earth": "#D3C7AD", "garnet-slate": "#F7DEC1", "signature-day": "#F4F0EB"};
+        // Mirror the preset registry before first paint. The saved palette also applies to custom looks.
+        var F = {"landscape-day": "#E5D8C4", "landscape-night": "#1C1C1A", "monument-clay": "#EBEBDD", "sand-burnt-earth": "#D3C7AD", "garnet-slate": "#F7DEC1", "signature-day": "#F4F0EB", "notebook": "#E5D8C4", "porcelain": "#F0F3F7", "amber": "#FCF1CB", "terracotta": "#F6E5CE", "blackberry": "#33202D", "deep-forest": "#1D2B22"};
         var TC = { "landscape-day": "#1C1C1A", "monument-clay": "#26303B" };
-        var N = ["landscape-night"];
-        var G = {"landscape-day": "landscape", "landscape-night": "landscape", "monument-clay": "landscape", "sand-burnt-earth": "landscape", "garnet-slate": "landscape", "signature-day": "landscape"};
-        var P = { "slate-clay": "landscape-day", "sand-earth": "sand-burnt-earth", "smoke-spice": "landscape-day", "river-night": "landscape-day", "mulberry-paper": "garnet-slate", "teal-night": "landscape-day" };
+        var N = ["landscape-night", "blackberry", "deep-forest"];
+        var G = {"landscape-day": "landscape", "landscape-night": "landscape", "monument-clay": "landscape", "sand-burnt-earth": "landscape", "garnet-slate": "landscape", "signature-day": "landscape", "notebook": "landscape", "porcelain": "landscape", "amber": "landscape", "terracotta": "landscape", "blackberry": "landscape", "deep-forest": "landscape"};
+        var P = { "rose-garden": "porcelain", "sage": "amber", "slate-clay": "landscape-day", "sand-earth": "sand-burnt-earth", "smoke-spice": "landscape-day", "river-night": "landscape-day", "mulberry-paper": "garnet-slate", "teal-night": "landscape-day" };
         var M = { "river-mist": "landscape-day", "teal-parchment": "landscape-day", "mulberry-paper": "garnet-slate", "atlantic-sky": "landscape-day", "clay-alabaster": "sand-burnt-earth", "olive-gold": "sand-burnt-earth" };
         function preset(value) {
           var id = typeof value === "string" ? value : value && value.preset;
@@ -46,7 +46,8 @@
         }
         var id = "landscape-day";
         try {
-          var raw = localStorage.getItem("tm-appearance-v3") || localStorage.getItem("tm-appearance-v2");
+          var current = localStorage.getItem("tm-appearance-v3");
+          var raw = current || localStorage.getItem("tm-appearance-v2");
           var value = raw ? JSON.parse(raw) : null;
           if (value && (typeof value === "string" || typeof value === "object")) id = preset(value);
           else id = localStorage.getItem("tm-theme") === "light" ? "signature-day" : "landscape-day";
@@ -56,21 +57,37 @@
         try {
           if (["127.0.0.1","localhost","[::1]"].indexOf(window.location.hostname) >= 0) {
             var preview = new URLSearchParams(window.location.search).get("previewAppearance");
-            if (preview && Object.prototype.hasOwnProperty.call(F,preview)) id = preview;
+            if (preview && Object.prototype.hasOwnProperty.call(F,preview)) { id = preview; current = null; }
           }
         } catch (e) {}
-        var dark = N.indexOf(id) >= 0;
+        // Match lookPalette before React mounts. Only an explicit v3 recipe for
+        // this preset may replace its paper, even if a stale ID fell back to Day.
+        var saved = current && value && value.preset;
+        var matches = saved === id || ((saved === "rose-garden" || saved === "sage") && P[saved] === id);
+        var look = matches && value.look && value.look.preset === saved ? value.look : {};
+        var paper = typeof look.paper === "string" && /^#[0-9a-f]{6}$/i.test(look.paper) ? look.paper.toUpperCase() : "";
+        function channel(start) {
+          var c = parseInt(paper.slice(start, start + 2), 16) / 255;
+          return c <= .03928 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4);
+        }
+        var dark = paper ? .2126 * channel(1) + .7152 * channel(3) + .0722 * channel(5) < Math.sqrt(.0525) - .05 : N.indexOf(id) >= 0;
         var h = document.documentElement;
         var surface = "shadow";
-        try { var savedSurface = localStorage.getItem("tm-surface-style-v1"); if (["original","veil","shadow","clear"].indexOf(savedSurface) >= 0) surface = savedSurface; } catch (e) {}
+        var surfaces = ["original","veil","shadow","clear"];
+        if (surfaces.indexOf(look.surface) >= 0) surface = look.surface;
+        else try {
+          var savedSurface = localStorage.getItem("tm-surface-style-v1");
+          if (surfaces.indexOf(savedSurface) >= 0) surface = savedSurface;
+        } catch (e) {}
         h.setAttribute("data-surface-style", surface);
         h.setAttribute("data-appearance", id);
         h.setAttribute("data-color-mode", dark ? "dark" : "light");
         h.setAttribute("data-frame-grammar", G[id]);
         h.style.setProperty("color-scheme", dark ? "dark" : "light");
-        document.body.style.background = F[id];
+        h.style.backgroundColor = paper || F[id];
+        document.body.style.background = paper || F[id];
         var meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) meta.setAttribute("content", TC[id] || F[id]);
+        if (meta) meta.setAttribute("content", paper || TC[id] || F[id]);
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>

@@ -59,7 +59,7 @@ try {
     const txt = (document.body.innerText || "").toLowerCase();
     return {
       nadpis: txt.indexOf("prameny") !== -1,
-      novy: txt.indexOf("nový titul") !== -1,
+      novy: !!document.querySelector('button[aria-label="Nový titul"]'),
       zakazana: ["locked", "admin", "system-owned"].filter((w) => txt.indexOf(w) !== -1),
       zobrazeni: !!document.querySelector('[aria-label^="Zobrazení"]'),
       hledani: !!document.querySelector('[aria-label="Hledat v pramenech"]'),
@@ -93,7 +93,7 @@ try {
 
   // Nový vlastní pramen · v obou domech stejná cesta.
   const zalozen = await page.evaluate(async () => {
-    const b = [...document.querySelectorAll("button")].find((x) => (x.innerText || "").toLowerCase().includes("nový titul"));
+    const b = document.querySelector('button[aria-label="Nový titul"]');
     if (!b) return false;
     b.click();
     await new Promise((r) => setTimeout(r, 400));
@@ -229,7 +229,7 @@ try {
     b.click();
     await new Promise((r) => setTimeout(r, 800));
     const txt = document.body.innerText || "";
-    return { naslo: true, novy: txt.indexOf("New title") !== -1, cesky: /Nový titul/.test(txt) };
+    return { naslo: true, novy: !!document.querySelector('button[aria-label="New title"]'), cesky: /Nový titul/.test(txt) };
   });
   check("desktop · Prameny se otevřely anglicky", en.naslo && en.novy, JSON.stringify(en));
   check("desktop · anglicky nezůstala čeština", !en.cesky);

@@ -16,7 +16,19 @@ test('only Training loads the public defaults, shares the request and retries a 
   let calls = 0, received;
   const scope = vm.createContext({
     TEX_META: {}, TEX_ALL_ORIGINAL: [{id:'original'}],
-    TV: {makeResolver(...args) { received = args; return resolve; }},
+    TEX_ALL: [{id:'original'}], TEX_SEED_V2: [], visualProfile: null,
+    makeVisualProfile(rows, review) {
+      assert.equal(rows[0].id, 'original');
+      assert.equal(review, defaults.reviewLibraryCollection);
+      return row => row;
+    },
+    TV: {
+      seedCompleteExerciseLibrary(role, collection, additions, options) {
+        assert.equal(role, 'client');
+        assert.equal(options.hipAuditContext.role, 'client');
+        return collection;
+      },
+      makeResolver(...args) { received = args; return resolve; }},
     fetchModule() {
       calls++;
       return calls === 1 ? Promise.reject(new Error('offline')) : Promise.resolve(defaults);
@@ -33,6 +45,7 @@ test('only Training loads the public defaults, shares the request and retries a 
   await scope.loadTrainingData();
   await scope.loadTrainingData();
   assert.equal(calls, 2);
+  assert.equal(typeof scope.visualProfile, 'function');
   assert.equal(vm.runInContext('tvRec', scope), resolve);
   for (const [name, value] of Object.entries(defaults)) {
     assert.equal(vm.runInContext(name, scope), value, name);

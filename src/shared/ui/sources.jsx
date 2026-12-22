@@ -3,6 +3,9 @@ import { SourceLinks, sourceTitleLink } from "./sourceLinks.jsx";
 import { TmIcon as FamilyIcon } from "./icons.jsx";
 import { SourceOverview } from "./sourceOverview.jsx";
 import { SourcePractice } from "./sourcePractice.jsx";
+import { sourceGenre } from "../product/sourceArtwork.js";
+import { ratingSites, ratingText, sortSite, sourceRatings } from "../product/sourceRatings.js";
+import { sites } from "../product/sourceCatalogues.js";
 import { SourceCover } from "./sourceCover.jsx";
 // ----------------------------------------------------------------------
 // PRAMENY · dva původy, jedna místnost
@@ -122,7 +125,7 @@ export function createSourcesUI(deps) {
       for (const k of Object.keys(patch || {})) if (mayEditSourceField("client", e, k)) dovolene[k] = patch[k];
       if (Object.keys(dovolene).length) st.updateSourceNote(e.id, dovolene);
     };
-    const cycle = (list, cur, key) => upd({ [key]: list[(list.indexOf(cur) + 1) % list.length] });
+    const cycleType = () => upd({ type: C_TYPES[(C_TYPES.indexOf(e.type) + 1) % C_TYPES.length] });
     const pickCover = async (file) => {
       if (!file) return;
       try {
@@ -184,7 +187,7 @@ export function createSourcesUI(deps) {
         <div className="tm-source-heading" style={{ display: "grid", gridTemplateColumns: "clamp(72px, 22vw, 92px) minmax(0, 1fr)", gap: 16, alignItems: "start", marginBottom: 12 }}>
         <button title={L("Nahrát obálku", "Upload cover")} disabled={odTanmaye} onClick={() => { if (!odTanmaye && coverRef.current) coverRef.current.click(); }} style={{ background: "transparent", border: "none", cursor: odTanmaye ? "default" : "pointer", padding: 0, display: "block" }}>
           <span style={{ width: "100%", aspectRatio: "92 / 128", borderRadius: 8, border: `1px solid ${t.border}`, display: "block", overflow: "hidden" }}>
-            <SourceCover src={showCovers ? imgSrc(e.icon) : null} category={e.category} type={e.type} theme={t} glyph={glyfTypu(e.type)} variant="detail" />
+            <SourceCover src={showCovers ? imgSrc(e.icon) : null} entry={e} theme={t} glyph={glyfTypu(e.type)} variant="detail" />
           </span>
         </button>
         <div style={{ minWidth: 0, paddingTop: 2 }}>
@@ -221,8 +224,9 @@ export function createSourcesUI(deps) {
         </PropRow>}
         <details open={openedForDate || undefined} style={{marginTop:12}}><summary style={{cursor:"pointer",fontFamily:"var(--tm-font-body)",fontSize:13,padding:"10px 0",color:t.textSec}}>{L("Další údaje a možnosti", "More details and options")}</summary>
         <PropRow icon={<FamilyIcon id="calendar" size={16} />} label={L("Dokončeno dne", "Date finished")}><DateField type="date" max={todayISO?.()} aria-label={L("Dokončeno dne", "Date finished")} value={e.dateFinished || ""} onChange={(ev) => upd({ dateFinished: ev.target.value })} style={{ background: "transparent", border: "none", color: t.text, fontFamily: "var(--tm-font-body)", fontSize: 16, paddingLeft: 0, colorScheme: t.mode === "light" ? "light" : "dark" }} /></PropRow>
-        {!odTanmaye && <PropRow icon={React.createElement(glyfTypu(e.type), { size: 16 })} label={L("Typ", "Type")}><button onClick={() => cycle(C_TYPES, e.type, "type")} style={{ background: "transparent", border: "none", cursor: "pointer", padding: 0 }}><Tag label={e.type ? C_TYPE_LABEL(e.type) : "—"} color={C_TYPE_COLOR[e.type] || "default"} /></button></PropRow>}
-        {!odTanmaye && <PropRow icon={<FamilyIcon id="folder" size={16} />} label={L("Žánr", "Genre")}><Select small value={e.category || ""} onChange={(v) => upd({ category: v })} placeholder="—" style={{ maxWidth: 170, width: "100%" }} options={(C_CATS_BY_TYPE[e.type] || C_CATS).map((c) => ({ v: c, label: C_CAT_LABEL(c) }))} /></PropRow>}
+        {!odTanmaye && <PropRow icon={React.createElement(glyfTypu(e.type), { size: 16 })} label={L("Typ", "Type")}><button onClick={cycleType} style={{ background: "transparent", border: "none", cursor: "pointer", padding: 0 }}><Tag label={e.type ? C_TYPE_LABEL(e.type) : "—"} color={C_TYPE_COLOR[e.type] || "default"} /></button></PropRow>}
+        {!odTanmaye && <PropRow icon={<FamilyIcon id="folder" size={16} />} label={L("Žánr", "Genre")}><Select small value={e.category || ""} onChange={(v) => upd({ category: v })} placeholder="—" style={{ maxWidth: 170, width: "100%" }} options={[{ v:"", label:e.type === "Movie" ? L("Podle katalogu","From catalogue") : L("Bez žánru","No genre") },
+          ...(C_CATS_BY_TYPE[e.type] || C_CATS).map((c) => ({ v: c, label: C_CAT_LABEL(c) }))]} /></PropRow>}
         {!odTanmaye && (
         <PropRow icon={<FamilyIcon id="archive" size={16} />} label={L("Archiv", "Archive")}>
           <button onClick={() => upd({ archive: !e.archive })} title={e.archive ? L("Vrátit z archivu", "Restore from archive") : L("Archivovat", "Archive")} aria-label={e.archive ? L("Vrátit z archivu", "Restore from archive") : L("Archivovat", "Archive")} style={{ width: 26, height: 26, display: "inline-flex", alignItems: "center", justifyContent: "center", borderRadius: 4, border: `1.5px solid ${e.archive ? t.accent : t.border}`, background: e.archive ? t.accent : "transparent", cursor: "pointer", color: t.bg, fontSize: 12, lineHeight: 1, padding: 0 }}>{e.archive ? <FamilyIcon id="check" size={16} style={{ display: "inline-block", verticalAlign: "middle" }} /> : ""}</button>
@@ -268,21 +272,23 @@ export function createSourcesUI(deps) {
     );
   }
 
-  function SourceShelf({ entries, showCovers = true, selecting, selectedIds, onOpen, onSelect }) {
+  function SourceShelf({ entries, ratingLabel, showCovers = true, selecting, selectedIds, onOpen, onSelect }) {
     const { t } = useT();
     return (
       <div data-source-shelf="" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, clamp(94px, 17vw, 138px)), 1fr))", gap: "20px 14px", padding: "14px 6px" }}>
         {entries.map(entry => {
           const selected = selecting && selectedIds.includes(entry.id);
+          const rating = ratingLabel(entry);
           return (
             <button type="button" key={entry.id} data-pick={entry.id} aria-pressed={selecting ? selected : undefined}
               onClick={() => selecting ? onSelect(entry.id) : onOpen(entry.id)}
               style={{ display: "grid", alignContent: "start", minWidth: 0, gap: 8, padding: 0, border: 0, cursor: "pointer", background: "transparent", color: t.heading, textAlign: "left" }}>
               <span style={{ display: "block", position: "relative", width: "100%", aspectRatio: "2 / 3", outline: selected ? `2px solid ${t.accent}` : undefined, outlineOffset: 3 }}>
-                <SourceCover src={showCovers ? imgSrc(entry.icon) : null} category={entry.category} type={entry.type} theme={t} glyph={glyfTypu(entry.type)} variant="shelf" />
+                <SourceCover src={showCovers ? imgSrc(entry.icon) : null} entry={entry} theme={t} glyph={glyfTypu(entry.type)} variant="shelf" />
                 {selected && <span aria-hidden="true" style={{ position: "absolute", right: 3, top: 3, borderRadius: "50%", background: t.accent, color: t.onAccent, padding: 3, display: "flex" }}><FamilyIcon id="check" size={14} /></span>}
               </span>
               <span style={{ fontFamily: "var(--tm-font-display)", fontSize: 15, lineHeight: 1.24, overflowWrap: "anywhere" }}>{entry.title || L("Bez názvu", "Untitled")}</span>
+              {rating && <RatingCaption text={rating} />}
             </button>
           );
         })}
@@ -290,7 +296,7 @@ export function createSourcesUI(deps) {
     );
   }
 
-  function ContentRow({ e, cols, last, onOpen, noDrag, selecting, selected, onToggleSel, holdManaged, showCovers = true }) {
+  function ContentRow({ e, rating, cols, last, onOpen, noDrag, selecting, selected, onToggleSel, holdManaged, showCovers = true }) {
     const { t } = useT();
     const st = useStore();
     const rootRef = React.useRef(null);
@@ -316,8 +322,8 @@ export function createSourcesUI(deps) {
         style={{ display: "flex", alignItems: "center", gap: 12, border: `1px solid ${selected || dragging ? t.accent : t.borderSoft}`, borderRadius: 10, margin: "8px 0", padding: "10px 12px", cursor: "pointer", background: selected ? hexA(t.accent, 0.07) : dragging ? hexA(t.accent, 0.08) : t.card, boxShadow: dragging ? t.shadowLift : t.shadow, transform: dragging ? "scale(1.008)" : "none", transition: "transform .12s ease, box-shadow .12s ease", userSelect: dragging ? "none" : "auto" }}
       >
         {selecting && <span className="tm-selmark" style={{ width: 22, height: 22, flexShrink: 0, borderRadius: 7, border: `1.5px solid ${selected ? t.accent : t.border}`, background: selected ? t.accent : "transparent", color: t.onAccent, fontSize: 12, lineHeight: "19px", textAlign: "center", touchAction: "none" }}>{selected ? <FamilyIcon id="check" size={16} label={L("Hotovo","Done")} style={{ display: "inline-block", verticalAlign: "middle" }} /> : ""}</span>}
-        <span style={{ width: 30, height: 40, borderRadius: 5, flexShrink: 0, overflow: "hidden" }}>
-          <SourceCover src={showCovers ? imgSrc(e.icon) : null} category={e.category} type={e.type} theme={t} glyph={glyfTypu(e.type)} variant="row" />
+        <span style={{ width: 40, height: 48, borderRadius: 5, flexShrink: 0, overflow: "hidden" }}>
+          <SourceCover src={showCovers ? imgSrc(e.icon) : null} entry={e} theme={t} glyph={glyfTypu(e.type)} variant="row" />
         </span>
         <span style={{ flex: 1, minWidth: 0 }}>
           <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
@@ -333,11 +339,17 @@ export function createSourcesUI(deps) {
             {e.author ? <span style={{ fontFamily: "var(--tm-font-body)", fontSize: 12, color: t.textMuted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 180 }}>{e.author}</span> : null}
           </span>
         </span>
-        {e.score
+        {rating ? <span style={{maxWidth:"36%",textAlign:"right"}}><RatingCaption text={rating} /></span> : e.score
           ? <span style={{ flexShrink: 0, fontFamily: "var(--tm-font-display)", fontSize: 17, color: t.sand, whiteSpace: "nowrap" }}>{e.score}<span style={{ fontFamily: "var(--tm-font-body)", fontSize: 12, color: t.textMuted }}> /10</span></span>
           : <span style={{ flexShrink: 0, fontFamily: "var(--tm-font-display)", fontSize: 17, color: t.textMuted }}>—</span>}
       </div>
     );
+  }
+
+  function RatingCaption({ text }) {
+    const { t } = useT();
+    return <span data-source-rating="" style={{ fontFamily:"var(--tm-font-body)", fontSize:12, lineHeight:1.35,
+      fontVariantNumeric:"tabular-nums", color:t.textSec, maxWidth:"100%", overflowWrap:"anywhere" }}>{text}</span>;
   }
 
   const initialOverview = {period:"all",type:"",limit:24};
@@ -345,13 +357,29 @@ export function createSourcesUI(deps) {
     const { t } = useT();
     const st = useStore();
     React.useEffect(() => { st.importContent(); st.migrateContentSchema(); }, []);
-    const all = sourcesOf(st);
+    // Display aliases and a verified catalogue genre without touching saved entries.
+    const savedSources = sourcesOf(st);
+    const all = React.useMemo(() => savedSources.map(e => {
+      const category = sourceGenre(e);
+      return category && category !== e.category ? { ...e, category } : e;
+    }), [savedSources]);
     const [pane, setPane] = useState("library");
     const [overview, setOverview] = useState(initialOverview);
     const [view, setView] = useState("Vše");
     const [fProg, setFProg] = useState("Vše");
     const [selectedCat, setFCat] = useState("Vše");
     const [offlineOnly, setOfflineOnly] = useState(false);
+    const [ratingFilter, setRatingFilter] = useState(null);
+    const [moreOpen, setMoreOpen] = useState(false);
+    const moreButton = React.useRef(null);
+    const menuId = React.useId();
+    const dismissMore = ev => {
+      if (moreOpen && ev.key === "Escape") {
+        ev.stopPropagation();
+        setMoreOpen(false);
+        moreButton.current?.focus();
+      }
+    };
     // zobrazení a řazení si místnost pamatuje sama · přežije zavření aplikace
     const meta = st.pageMetaOf("prameny");
     // Prameny mají obálky · knihovna se prohlíží očima, ne po řádcích
@@ -418,13 +446,19 @@ export function createSourcesUI(deps) {
 
     const closeSearch = () => { setQ(""); setQOpen(false); };
     const switchPane = next => {
+      setMoreOpen(false);
       setPane(next === pane ? "library" : next);
       setOverview(initialOverview);
       closeSearch();
     };
     const catOpts = sourceCategories(all, view === "Archiv").sort((a, b) => C_CAT_LABEL(a).localeCompare(C_CAT_LABEL(b), lang()));
     const fCat = catOpts.includes(selectedCat) ? selectedCat : "Vše";
+    const ratingSite = sortSite(sortBy);
+    const ratingOrder = ratingSite && sites[ratingSite].name + (sortBy === ratingSite ? " ↓" : " ↑");
+    const ratingSummary = ratingFilter && sites[ratingFilter.site].name + (ratingFilter.min
+      ? " ≥ " + ratingText(ratingFilter.site, ratingFilter.min, lang()) : L(" · hodnocené", " · rated"));
     const filters = [
+      ratingSummary,
       q.trim() && '„' + q.trim() + '“',
       view !== "Vše" && (C_TYPES.includes(view) ? C_TYPE_LABEL(view) : LV(view)),
       fProg !== "Vše" && C_PROG_LABEL(fProg),
@@ -432,29 +466,34 @@ export function createSourcesUI(deps) {
       offlineOnly && L("Pouze offline", "Offline only"),
     ].filter(Boolean);
     const clearFilters = () => {
-      setQ(""); setView("Vše"); setFProg("Vše"); setFCat("Vše"); setOfflineOnly(false);
+      setQ(""); setView("Vše"); setFProg("Vše"); setFCat("Vše"); setOfflineOnly(false); setRatingFilter(null);
       exitSelectC();
     };
     const TABS = ["Vše", ...C_TYPES];
     const live = all.filter((e) => !e.archive);
     let shown = view === "Archiv" ? all.filter((e) => e.archive) : view === "Vše" ? live : live.filter((e) => e.type === view);
-    if (fProg !== "Vše") shown = shown.filter((e) => e.progress === fProg);
     if (fCat !== "Vše") shown = shown.filter((e) => e.category === fCat);
+    if (q.trim()) shown = shown.filter(sourceSearchFilter(q));
+    if (offlineOnly) shown = shown.filter((e) => isEntryPinned(e.id, entryFileIds(e)));
+    const ratings = sourceRatings(shown, sortBy, ratingFilter);
+    const ratingLabel = e => ratings.label(e, lang());
+    if (ratingFilter) shown = shown.filter(ratings.matches);
+    const progBase = shown;
+    if (fProg !== "Vše") shown = shown.filter((e) => e.progress === fProg);
     const sorters = {
       score: (a, b) => (+(b.score || -1)) - (+(a.score || -1)),
       dateDesc: (a, b) => (b.dateFinished || "").localeCompare(a.dateFinished || ""),
       name: (a, b) => (a.title || "").localeCompare(b.title || "", "cs"),
       cat: (a, b) => (a.category || "").localeCompare(b.category || "") || (+(b.score || -1)) - (+(a.score || -1)),
     };
-    if (sortBy !== "manual") shown = [...shown].sort(sorters[sortBy] || sorters.score);
-    // hvězdička drží nahoře · v Zápisníku to tak bylo vždy, v Pramenech ne — teď ano.
-    // (Deník ji záměrně nemá: tam pořadí určuje čas a vytahovat zápis z proudu by ho rozbilo.)
-    shown = [...shown.filter((e) => e.star), ...shown.filter((e) => !e.star)];
-    if (q.trim()) shown = shown.filter(sourceSearchFilter(q));
-    if (offlineOnly) shown = shown.filter((e) => isEntryPinned(e.id, entryFileIds(e)));
+    // A catalogue ranking is numeric throughout, even for starred titles.
+    if (ratings.compare) shown = [...shown].sort(ratings.compare);
+    else {
+      if (sortBy !== "manual") shown = [...shown].sort(sorters[sortBy] || sorters.score);
+      shown = [...shown.filter((e) => e.star), ...shown.filter((e) => !e.star)];
+    }
     const counts = { "Vše": live.length, "Archiv": all.length - live.length };
     C_TYPES.forEach((x) => { counts[x] = live.filter((e) => e.type === x).length; });
-    const progBase = view === "Archiv" ? all.filter((e) => e.archive) : view === "Vše" ? live : live.filter((e) => e.type === view);
     const progCounts = {};
     C_PROGRESS.forEach((p) => { progCounts[p] = progBase.filter((e) => e.progress === p).length; });
 
@@ -462,7 +501,7 @@ export function createSourcesUI(deps) {
       const v = newTitle.trim();
       if (!v) return;
       const id = uid();
-      st.addEntry("content", { id, title: v, author: "", score: "", type: newType, progress: "Ready to start", category: (C_CATS_BY_TYPE[newType] || [])[0] || "", dateFinished: "", text: "", icon: null });
+      st.addEntry("content", { id, title: v, author: "", score: "", type: newType, progress: "Ready to start", category: "", dateFinished: "", text: "", icon: null });
       setNewTitle(""); setAdding(false); setSel(id);
     };
 
@@ -476,7 +515,7 @@ export function createSourcesUI(deps) {
     }
 
     const cols = "minmax(200px, 1fr) 118px 112px 42px 128px";
-    const noDragC = sortBy !== "manual" || view !== "Vše" || fProg !== "Vše";
+    const noDragC = sortBy !== "manual" || filters.length > 0;
     const moveProgress = (ids, status) => {
       const changes = sourceProgressChanges(all, ids, status);
       exitSelectC();
@@ -509,7 +548,7 @@ export function createSourcesUI(deps) {
     const vlastniIds = () => selIds.filter((id) => { const e = all.find((x) => x.id === id); return e && e.origin !== SOURCE_ORIGIN.COACH; });
     const bulkCatC = (cat) => {
       const ids = vlastniIds();
-      const before = ids.map((id) => { const e = all.find((x) => x.id === id); return e ? { id, category: e.category } : null; }).filter(Boolean);
+      const before = ids.map((id) => { const e = savedSources.find((x) => x.id === id); return e ? { id, category: e.category } : null; }).filter(Boolean);
       before.forEach((b) => st.updateEntry("content", b.id, { category: cat }));
       exitSelectC();
       setUndoBarC({ text: ids.length + " → " + C_CAT_LABEL(cat), fn: () => before.forEach((b) => st.updateEntry("content", b.id, { category: b.category })) });
@@ -535,28 +574,34 @@ export function createSourcesUI(deps) {
     });
     // titul v jiném zobrazení · obálka je tvář, jinak glyf typu
     const previewText = e => e.origin === SOURCE_ORIGIN.COACH ? (e.note || e.why || "") : e.text;
-    const cItem = (e, plain) => ({
-      id: e.id,
-      title: e.title || L("Bez názvu", "Untitled"),
-      date: e.score ? e.score + "/10" : "",
-      preview: vw === "cards" ? [e.author, plain].filter(Boolean).join(" · ") : "",
-      star: !!e.star,
-      meta: vw === "cards" && <>
-        <Tag status={e.progress} label={C_PROG_LABEL(e.progress, e.type)} color={C_PROG_COLOR[e.progress] || "default"} />
-        {e.category ? <Tag label={C_CAT_LABEL(e.category)} color="default" /> : null}
-        {e.origin === SOURCE_ORIGIN.COACH ? <OriginBadge s={e} /> : null}
-      </>,
-      metaGal: vw === "gal" && <>
-        <span style={{display:"inline-flex",color:t.textSec}}>{React.createElement(glyfTypu(e.type),{size:14})}</span>
-        <Tag status={e.progress} label={C_PROG_LABEL(e.progress, e.type)} color={C_PROG_COLOR[e.progress] || "default"} />
-        {e.origin === SOURCE_ORIGIN.COACH ? <OriginBadge s={e} /> : null}
-        {e.score !== "" && e.score != null && <span style={{marginLeft:"auto",whiteSpace:"nowrap",fontFamily:"var(--tm-font-display)",fontSize:15,color:t.textSec}}>{e.score}<small style={{fontSize:10}}> /10</small></span>}
-      </>,
-      face: vw === "gal" && {
-        noDivider: true,
-        cover: <SourceCover src={showCovers ? imgSrc(e.icon) : null} category={e.category} type={e.type} theme={t} glyph={glyfTypu(e.type)} />,
-      },
-    });
+    const cItem = (e, plain) => {
+      const rating = ratingLabel(e);
+      return {
+        id: e.id,
+        title: e.title || L("Bez názvu", "Untitled"),
+        date: rating || (e.score ? e.score + "/10" : ""),
+        thumbnail: (vw === "cards" || vw === "seznam") && <span style={{width:36,height:42,display:"block",flexShrink:0,overflow:"hidden",borderRadius:5}}>
+          <SourceCover src={showCovers ? imgSrc(e.icon) : null} entry={e} theme={t} glyph={glyfTypu(e.type)} variant="row" />
+        </span>,
+        preview: vw === "cards" ? [e.author, plain].filter(Boolean).join(" · ") : "",
+        star: !!e.star,
+        meta: vw === "cards" && <>
+          <Tag status={e.progress} label={C_PROG_LABEL(e.progress, e.type)} color={C_PROG_COLOR[e.progress] || "default"} />
+          {e.category ? <Tag label={C_CAT_LABEL(e.category)} color="default" /> : null}
+          {e.origin === SOURCE_ORIGIN.COACH ? <OriginBadge s={e} /> : null}
+        </>,
+        metaGal: vw === "gal" && <>
+          <span style={{display:"inline-flex",color:t.textSec}}>{React.createElement(glyfTypu(e.type),{size:14})}</span>
+          <Tag status={e.progress} label={C_PROG_LABEL(e.progress, e.type)} color={C_PROG_COLOR[e.progress] || "default"} />
+          {e.origin === SOURCE_ORIGIN.COACH ? <OriginBadge s={e} /> : null}
+          {rating ? <RatingCaption text={rating} /> : e.score !== "" && e.score != null && <span style={{marginLeft:"auto",whiteSpace:"nowrap",fontFamily:"var(--tm-font-display)",fontSize:15,color:t.textSec}}>{e.score}<small style={{fontSize:10}}> /10</small></span>}
+        </>,
+        face: vw === "gal" && {
+          noDivider: true,
+          cover: <SourceCover src={showCovers ? imgSrc(e.icon) : null} entry={e} theme={t} glyph={glyfTypu(e.type)} />,
+        },
+      };
+    };
 
     return (
       <>
@@ -565,10 +610,8 @@ export function createSourcesUI(deps) {
 
         {qOpen && <HdrSearch value={q} onChange={setQ} onClose={closeSearch} placeholder={L("Hledat v pramenech…", "Search the sources…")} />}
 
-        {!selecting && !adding && <nav aria-label={L("Prameny","Sources")} style={{display:"flex",alignItems:"center",gap:6,justifyContent:"space-between",flexWrap:"wrap",marginBottom:8}}>
-          {pane === "library" ?
-            <button type="button" data-guide="prameny.library" onClick={() => setAdding(true)} style={{...navStyle(),color:t.inkSand}}><FamilyIcon id="add" size={16}/>{L("Nový titul","New title")}</button> :
-            <button type="button" onClick={() => switchPane("library")} style={navStyle()}><FamilyIcon id="back" size={15}/>{L("Tituly","Titles")}</button>}
+        {pane !== "library" && <nav aria-label={L("Prameny","Sources")} style={{display:"flex",alignItems:"center",gap:6,justifyContent:"space-between",flexWrap:"wrap",marginBottom:8}}>
+          <button type="button" onClick={() => switchPane("library")} style={navStyle()}><FamilyIcon id="back" size={15}/>{L("Tituly","Titles")}</button>
           <button type="button" aria-pressed={pane === "revisit"} onClick={() => switchPane("revisit")} style={navStyle(pane === "revisit")}>
             <FamilyIcon id="flag" size={15}/>{L("K návratu","Revisit")}{returnCount > 0 && <span style={{opacity:.8,fontSize:12}}>{returnCount}</span>}
           </button>
@@ -579,7 +622,7 @@ export function createSourcesUI(deps) {
         {pane !== "library" ? <SourceOverview entries={all} pane={pane} filters={overview} onFilter={setOverview} query={q}
           clearSearch={closeSearch} onOpen={setSel} onStudy={id => openFull(id,true)} theme={t} L={L} typeLabel={C_TYPE_LABEL}
           glyph={glyfTypu} imgSrc={imgSrc} showCovers={showCovers}/> : <>
-        <div data-guide="prameny.filters" className="tm-tabsrow" style={{ borderBottom: `1px solid ${t.border}`, marginBottom: 12 }}>
+        <div data-guide="prameny.filters" className="tm-tabsrow" style={{ borderBottom: `1px solid ${t.border}`, marginBottom: 3 }}>
           <div className="tm-typerow" style={{ display: "flex", gap: 2, alignItems: "center", flex: 1, minWidth: 0 }}>
             {/* prázdné typy mlčí · záložka se ukáže, až když má co nést */}
             {TABS.filter((v) => v === "Vše" || v === view || (counts[v] || 0) > 0).map((v) => (
@@ -590,28 +633,83 @@ export function createSourcesUI(deps) {
           </div>
           <div className="tm-tabsctrl">
             <ViewCycle value={vw} onChange={setVw} extraView={shelfView} />
-            <HdrIcon on={fOpen || sortBy !== "manual" || fProg !== "Vše" || fCat !== "Vše" || offlineOnly} title={L("Filtry, řazení a nastavení", "Filters, sorting and settings")} onClick={() => setFOpen((x) => !x)}><TmIcFiltr /></HdrIcon>
+            <HdrIcon on={fOpen || sortBy !== "manual" || fProg !== "Vše" || fCat !== "Vše" || offlineOnly || !!ratingFilter} title={L("Filtry, řazení a nastavení", "Filters, sorting and settings")} onClick={() => {setMoreOpen(false); setFOpen((x) => !x);}}><TmIcFiltr /></HdrIcon>
           </div>
         </div>
 
-        {/* stavy mají vlastní řádek · jsou zároveň filtr a cíl tažení, a schované
-            pod ovládáním by nebyly ani jedno */}
-        <div style={{ display: "flex", gap: 6, alignItems: "center", margin: "0 0 12px", flexWrap: "wrap" }}>
-          {C_PROGRESS.map((p) => (
-            <button key={p} data-cstat={p} aria-pressed={fProg === p} onClick={() => setFProg(fProg === p ? "Vše" : p)}
-              title={L("Filtr · sem se dá i přetáhnout", "Filter · you can also drag here")}
-              style={{ display: "inline-flex", alignItems: "center", gap: 5, background: fProg === p ? hexA(t.accent, 0.14) : "transparent", border: `1px solid ${fProg === p ? t.accent : t.borderSoft}`, cursor: "pointer", padding: "5px 12px", borderRadius: 999, minHeight: 32, fontFamily: "var(--tm-font-tag)", textTransform: "uppercase", letterSpacing: "0.08em", fontSize: 12, color: fProg === p ? t.accent : t.textMuted, flexShrink: 0 }}>
-              {C_PROG_LABEL(p)}<span style={{ opacity: 0.6, fontSize: 12 }}>{progCounts[p] || 0}</span>
+        <div data-source-status="" style={{ display:"flex", gap:4, alignItems:"center", margin:"0 0 7px", containerType:"inline-size" }}
+          onKeyDown={dismissMore}>
+          <style>{`
+            [data-source-status] [data-cstat] { padding: 5px 11px; gap:5px; letter-spacing:.06em; white-space:nowrap; }
+            @container (max-width: 380px) { [data-source-status] [data-cstat] { padding-inline:6px; gap:3px; letter-spacing:.02em; } }
+            @container (max-width: 333px) { [data-source-status] [data-cstat] { padding-inline:5px; } [data-source-count] { display:none; } }
+            @container (max-width: 280px) { [data-source-status] [data-cstat] { padding-inline:3px; font-size:11px; letter-spacing:0; } }
+          `}</style>
+          <div style={{ display:"flex", gap:4, overflowX:"auto", scrollbarWidth:"none", alignItems:"center", minWidth:0 }}>
+            {C_PROGRESS.map(p => (
+              <button type="button" key={p} data-cstat={p} aria-pressed={fProg === p} onClick={() => setFProg(fProg === p ? "Vše" : p)}
+                title={L("Filtr · sem se dá i přetáhnout", "Filter · you can also drag here")}
+                style={{ display:"inline-flex", alignItems:"center", background:fProg === p ? hexA(t.accent, .14) : "transparent",
+                  border:`1px solid ${fProg === p ? t.accent : t.borderSoft}`, cursor:"pointer", borderRadius:999, minHeight:34,
+                  fontFamily:"var(--tm-font-tag)", textTransform:"uppercase", fontSize:"clamp(11px,3.55cqw,12px)", color:fProg === p ? t.accent : t.textSec, flexShrink:0 }}>
+                {C_PROG_LABEL(p)}<span data-source-count="" style={{ opacity:.72 }}>{progCounts[p] || 0}</span>
+              </button>
+            ))}
+          </div>
+          {!selecting && !adding && <div style={{display:"flex", marginLeft:"auto", flexShrink:0, gap:1}}>
+            <button type="button" data-guide="prameny.library" aria-label={L("Nový titul","New title")} title={L("Nový titul","New title")}
+              onClick={() => {setMoreOpen(false);setFOpen(false);setNewType(C_TYPES.includes(view) ? view : "Book");setAdding(true);}}
+              style={{...navStyle(),width:36,color:t.accentInk || t.accent}}><FamilyIcon id="add" size={20}/></button>
+            <button type="button" ref={moreButton} aria-label={L("Další možnosti pramenů","More source options")} title={L("K návratu a přehled","Revisit and overview")}
+              aria-expanded={moreOpen} aria-controls={moreOpen ? menuId : undefined}
+              onClick={()=>{setFOpen(false);setMoreOpen(x=>!x);}} style={{...navStyle(moreOpen),width:36}}>
+              <FamilyIcon id="more" size={20}/>
             </button>
-          ))}
+          </div>}
         </div>
+        {moreOpen && !selecting && !adding && <nav id={menuId} aria-label={L("Prameny","Sources")}
+          onKeyDown={dismissMore}
+          style={{display:"flex",justifyContent:"flex-end",alignItems:"center",gap:22,margin:"-6px 0 10px"}}>
+          <button type="button" onClick={()=>switchPane("revisit")} style={navStyle()}>
+            <FamilyIcon id="flag" size={16}/>{L("K návratu","Revisit")}{returnCount > 0 && <span style={{opacity:.8,fontSize:12}}>{returnCount}</span>}
+          </button>
+          <button type="button" onClick={()=>switchPane("overview")} style={navStyle()}>
+            <FamilyIcon id="trend" size={16}/>{L("Přehled","Overview")}
+          </button>
+        </nav>}
 
+        {!fOpen && (ratingOrder || ratingSummary) && <div style={{display:"flex", gap:6, flexWrap:"wrap", marginBottom:8}}>
+          {ratingOrder && <button type="button" aria-label={L("Zrušit řazení","Clear sorting") + " " + ratingOrder} style={{...navStyle(true),minHeight:32,border:0}}
+            onClick={()=>setSortBy("manual")}>{ratingOrder}<FamilyIcon id="close" size={13}/></button>}
+          {ratingSummary && <button type="button" aria-label={L("Zrušit filtr","Clear filter") + " " + ratingSummary} style={{...navStyle(true),minHeight:32,border:0}}
+            onClick={()=>setRatingFilter(null)}>{ratingSummary}<FamilyIcon id="close" size={13}/></button>}
+        </div>}
         {fOpen && (
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", padding: "2px 2px 0", margin: "0 0 14px" }}>
             <HdrLbl>{L("Řazení", "Sorting")}</HdrLbl>
-            {[{ v: "manual", label: L("vlastní pořadí", "custom order") }, { v: "score", label: L("skóre", "score") }, { v: "dateDesc", label: L("nejnovější", "newest") }, { v: "cat", label: L("žánr", "genre") }, { v: "name", label: "A–Z" }].map((so) => (
+            {[{ v: "manual", label: L("vlastní pořadí", "custom order") }, { v: "score", label: L("moje skóre", "my score") }, { v: "dateDesc", label: L("nejnovější", "newest") }, { v: "cat", label: L("žánr", "genre") }, { v: "name", label: "A–Z" }].map((so) => (
               <FiltrPill key={so.v} on={sortBy === so.v} onClick={() => setSortBy(so.v)}>{so.label}</FiltrPill>
             ))}
+            {ratingSites.map(site => (
+              <FiltrPill key={site} on={ratingSite === site} aria-pressed={ratingSite === site}
+                onClick={()=>setSortBy(sortBy === site ? site + "Asc" : site)}>
+                {ratingSite === site ? ratingOrder : sites[site].name}
+              </FiltrPill>
+            ))}
+            <HdrLbl>{L("Filtr podle hodnocení","Filter by rating")}</HdrLbl>
+            <Select small label={L("Zdroj hodnocení","Rating source")} value={ratingFilter?.site || ""}
+              onChange={site=>setRatingFilter(site ? {site,min:0} : null)}
+              options={[{v:"",label:L("Bez omezení","Any rating")}, ...ratingSites.map(site=>({v:site,label:sites[site].name}))]}/>
+            {ratingFilter && <Select small label={L("Minimální hodnocení","Minimum rating")} value={ratingFilter.min}
+              onChange={min=>setRatingFilter({...ratingFilter,min})}
+              options={[{v:0,label:L("S hodnocením","Rated only")}, ...Array.from({length:20},(_,i)=>{
+                const min = (20-i)*sites[ratingFilter.site].scale/20;
+                return {v:min,label:"≥ " + ratingText(ratingFilter.site,min,lang())};
+              })]}/>}
+            {(ratingSite || ratingFilter) && <span style={{width:"100%",color:t.textSec,fontFamily:"var(--tm-font-body)",fontSize:13}}>
+              {L("Hodnocení doplníš v detailu titulu.", "Add ratings in the title details.")}
+              {ratingSite && L(" Dalším klepnutím na název katalogu obrátíš pořadí.", " Tap the catalogue name again to reverse the order.")}
+            </span>}
             <HdrLbl>{L("Filtr", "Filter")}</HdrLbl>
             {catOpts.length > 0 && <Select ghost value={fCat} onChange={setFCat} style={{ width: "auto" }} options={[{ v: "Vše", label: L("žánr: vše", "genre: all") }, ...catOpts.map((c) => ({ v: c, label: C_CAT_LABEL(c) }))]} />}
             <FiltrPill on={offlineOnly} onClick={() => setOfflineOnly((x) => !x)}><span style={{ width: 6, height: 6, borderRadius: "50%", background: "currentColor", display: "inline-block", marginRight: 5 }} />offline</FiltrPill>
@@ -635,10 +733,10 @@ export function createSourcesUI(deps) {
         <div ref={listRefC} className="tm-scroll tm-dnolist" style={{ marginTop: 6, maxHeight: "min(620px, calc(62 * var(--tm-vh)))", overflowY: "auto", border: `1px solid ${holdingC ? t.accent : t.borderSoft}`, borderRadius: 20, padding: "4px 10px 10px", transition: "border-color .15s ease" }}>
           <div>
             {vw === "rows" && shown.map((e, i) => (
-              <ContentRow showCovers={showCovers} key={e.id} e={e} cols={cols} last={i === shown.length - 1} onOpen={setSel} noDrag={noDragC} selecting={selecting} selected={selIds.includes(e.id)} onToggleSel={toggleSelC} holdManaged />
+              <ContentRow rating={ratingLabel(e)} showCovers={showCovers} key={e.id} e={e} cols={cols} last={i === shown.length - 1} onOpen={setSel} noDrag={noDragC} selecting={selecting} selected={selIds.includes(e.id)} onToggleSel={toggleSelC} holdManaged />
             ))}
             {vw === shelfView.k && shown.length > 0 && (
-              <SourceShelf entries={shown} showCovers={showCovers} selecting={selecting} selectedIds={selIds} onOpen={setSel} onSelect={toggleSelC} />
+              <SourceShelf entries={shown} ratingLabel={ratingLabel} showCovers={showCovers} selecting={selecting} selectedIds={selIds} onOpen={setSel} onSelect={toggleSelC} />
             )}
             {vw !== "rows" && vw !== shelfView.k && shown.length > 0 && (
               <RoomView view={vw} items={previewItems(shown, vw, cItem, previewText)} selecting={selecting} selIds={selIds} onToggleSel={toggleSelC} onOpen={setSel} />

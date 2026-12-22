@@ -96,7 +96,6 @@ ${root} [data-tm-surface][data-tm-surface-accent]${idle} {
 /* Open exercise rows stay open. Only the existing circular portrait carrier
    participates; no filtering of illustrations, personal images or video. */
 ${root} .tm-exercise-list [data-exercise-round-image] {
-  background-color: var(--tm-depth-chip-fill) !important;
   box-shadow: var(--tm-depth-chip-shadow);
 }
 /* Floating interfaces remain fully opaque, including in Clear. No blur pass. */

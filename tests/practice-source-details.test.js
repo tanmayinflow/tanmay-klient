@@ -207,3 +207,29 @@ test('return list shows only personal cues, counts due cards and keeps their ans
     assert.doesNotMatch(history,/A shared book|Private question|Hidden answer/);
   }
 });
+
+test('Sources renders matching art and external ratings across five views with compact actions next to progress', () => {
+  const {createListUI} = jsxModule('src/shared/ui/lists.jsx');
+  const content = [
+    {id:'unrated', type:'Movie', title:'Unrated film', category:'', star:true},
+    {id:'rated', type:'Movie', title:'Animated short', category:'Animace', externalMeta:{provider:'Cinemeta',rating:7.8}},
+  ];
+  const before = JSON.stringify(content);
+  for (const view of ['gal','rows','shelf','cards','seznam']) {
+    const L = (cs) => cs, base = {
+      useT, L, LV:x=>x, useStore:()=>({coll:{content}, pageMetaOf:()=>({view,sort:'imdb'})}),
+      hexA:color=>color, C_TYPES:['Book','Movie'], C_TYPE_LABEL:x=>x, C_CATS:[], C_CATS_BY_TYPE:{},
+      C_PROGRESS:['Ready to start','In progress','Finished'], C_PROG_LABEL:x=>x, C_PROG_COLOR:{}, C_CAT_LABEL:x=>x,
+      imgSrc:nothing, tmPlain:()=>'', typeGlyph:()=>nothing, Tag:nothing, PinDot:nothing, PageTitle:nothing, TmIcPrameny:nothing,
+    };
+    const { PageContent } = createSourcesUI({...base,...createListUI(base)});
+    const html = renderToStaticMarkup(React.createElement(PageContent));
+    assert.match(html,/data-source-status=""[\s\S]*data-cstat="Finished"[\s\S]*aria-label="Nový titul"[\s\S]*aria-label="Další možnosti pramenů"/);
+    assert.doesNotMatch(html,/>K návratu<|>Přehled</);
+    assert.match(html,/animation-v2\.webp/);
+    assert.match(html,/film-v3\.webp/);
+    assert.match(html,/IMDb 7,8\/10/);
+    assert.ok(html.indexOf('data-pick="rated"') < html.indexOf('data-pick="unrated"'),view);
+  }
+  assert.equal(JSON.stringify(content),before);
+});

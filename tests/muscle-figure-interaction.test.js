@@ -7,16 +7,24 @@ import React from 'react';
 import * as muscleMap from '../src/training/muscleMap.js';
 import * as muscleRegions from '../src/shared/ui/muscleRegions.js';
 import * as femaleRegions from '../src/shared/ui/femaleMuscleRegions.js';
+import * as color from '../src/shared/ui/color.js';
+import * as contrast from '../src/shared/ui/contrast.js';
+import { FIXED_PRESETS } from '../src/shared/ui/themeRegistry.js';
 
 const source = fs.readFileSync('src/shared/ui/muscles.jsx', 'utf8');
 const compiled = ts.transpileModule(source, {compilerOptions:{jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
 const nodes = node => !node || typeof node !== 'object' ? [] : [node, ...React.Children.toArray(node.props?.children).flatMap(nodes)];
-function figure(initial = {}) {
+function figure(initial = {}, theme = FIXED_PRESETS[0].palette) {
   const state = [], calls = []; let index, tree, profile = {accountKey:'synthetic',profile:{wording:'male'}}, props = initial;
   const hooks = {...React,useId:()=>'test-figure',useState:initial=>{const slot=index++;if(!(slot in state))state[slot]=typeof initial==='function'?initial():initial;return[state[slot],value=>{state[slot]=typeof value==='function'?value(state[slot]):value;}];}};
   const module={exports:{}};
-  vm.runInNewContext(compiled,{module,exports:module.exports,require:id=>id==='react'?hooks:id.endsWith('muscleMap.js')?muscleMap:id.endsWith('femaleMuscleRegions.js')?femaleRegions:id.endsWith('muscleRegions.js')?muscleRegions:{usePersonalProfile:()=>profile}});
-  const {TmSvalyFigura}=module.exports.createMuscleFig({useT:()=>({t:{mode:'light',bg:'#eee',textMuted:'#444'}}),L:cs=>cs});
+  const dependencies = {
+    react:hooks, '../../training/muscleMap.js':muscleMap, './muscleRegions.js':muscleRegions,
+    './femaleMuscleRegions.js':femaleRegions, './personalProfile.jsx':{usePersonalProfile:()=>profile},
+    './color.js':color, './contrast.js':contrast,
+  };
+  vm.runInNewContext(compiled,{module,exports:module.exports,require:id=>dependencies[id]});
+  const {TmSvalyFigura}=module.exports.createMuscleFig({useT:()=>({t:theme}),L:cs=>cs});
   const render=()=>{index=0;tree=TmSvalyFigura({onToggleMuscle:key=>calls.push(['muscle',key]),onToggleRegion:key=>calls.push(['region',key]),...props});};render();
   return {calls,get all(){return nodes(tree);},get tree(){return tree;},set(next){props={...props,...next};render();},profile(wording,muscleModel,accountKey='synthetic'){profile={...profile,accountKey,profile:{wording,muscleModel}};render();},
     image(layer,event='onLoad'){const image=nodes(tree).find(node=>node.type==='image'&&node.props.href.includes(`-${layer}-`));assert.ok(image,layer);image.props[event]();render();},
@@ -29,6 +37,94 @@ test('loading does not expose invisible muscle or body-area controls',()=>{
   assert.equal(f.all.filter(node=>node.props?.role==='checkbox').length,0);
   assert.ok(f.all.find(node=>node.props?.role==='status'));
   f.image('original');assert.ok(f.muscle('che'));assert.ok(f.region('knees'));
+});
+
+test('both figures use the same pre-mixed body fill and readable highlights across live theme changes',()=>{
+  const skin=color.mixHex('#D6C9B5','#EFE8DD',.60), ink='#121210', area='#913F28';
+  assert.equal(skin,'#E5DCCD');
+  const themes = [...FIXED_PRESETS.map(p=>p.palette),
+    {mode:'light',bg:'#BCA58D',heading:'#271903',accent:'#FFF9EC'},
+    {mode:'dark',bg:'#203049',heading:'#F4F4ED',accent:'#223344'}];
+  for (const wording of ['male','female']) {
+    const theme={};
+    Object.assign(theme,themes[0]);
+    const f=figure({mp:['che'],ms:['sho'],onToggleMuscle:undefined},theme);
+    f.profile(wording);
+    f.image('ink');f.image('fill');
+    for (const palette of themes) {
+      Object.assign(theme,{sheet:undefined,card:undefined},palette);
+      f.rerender();
+      const [body,lines]=f.all.filter(n=>n.type==='rect').map(n=>n.props);
+      assert.equal(f.tree.props.style.background,'transparent');
+      assert.equal(body.fillOpacity,'var(--look-body-opacity, 1)');
+      assert.equal(body.fill,`var(--look-body-fill, ${skin})`);
+      assert.equal(lines.fill,`var(--look-muscle-ink, ${ink})`);
+      assert.ok(contrast.contrast(ink,skin)>=4.5);
+      const primary=nodes(f.muscle('che')).find(n=>n.type==='path').props;
+      const secondary=nodes(f.muscle('sho')).find(n=>n.type==='path').props;
+      assert.equal(primary.stroke,`var(--look-muscle-area, ${area})`);
+      assert.equal(primary.fill,primary.stroke);
+      assert.equal(secondary.stroke,primary.stroke);
+      assert.equal(secondary.fill,primary.fill);
+      assert.ok(contrast.contrast(area,skin)>=4.5);
+      assert.equal(primary.fillOpacity,'var(--look-muscle-primary, 0.70)');
+      assert.equal(secondary.fillOpacity,'var(--look-muscle-secondary, 0.23)');
+      const highlight=color.mixHex(skin,area,.70);
+      assert.ok(contrast.contrast(highlight,skin)>=3);
+      assert.ok(contrast.contrast(ink,highlight)>=4.5);
+      assert.ok(secondary.strokeDasharray);
+      const legend=f.all.find(n=>n.type==='circle').props.stroke;
+      for (const paper of [theme.bg,theme.sheet,theme.card].filter(Boolean)) {
+        assert.ok(contrast.contrast(legend,paper,theme.bg)>=4.5);
+      }
+    }
+  }
+});
+
+test('turning off the body fill leaves ink, selected muscles and area controls independent',()=>{
+  for (const wording of ['male','female']) {
+    const f=figure({selectedMuscles:['che'],selectedRegions:['knees']});
+    f.profile(wording);
+    f.image('ink');f.image('fill');
+    const opacityUsers=f.all.filter(n=>Object.values(n.props || {}).some(v=>
+      typeof v==='string' && v.includes('--look-body-opacity')));
+    assert.equal(opacityUsers.length,1);
+    assert.equal(opacityUsers[0].type,'rect');
+    assert.ok(opacityUsers[0].props.mask.endsWith('fill)'));
+    assert.equal(f.muscle('che').props['aria-checked'],true);
+    assert.equal(f.region('knees').props['aria-checked'],true);
+    assert.equal(nodes(f.muscle('che')).find(n=>n.type==='path').props.fillOpacity,'var(--look-muscle-primary, 0.70)');
+    assert.equal(nodes(f.region('knees')).find(n=>n.type==='ellipse').props.stroke,'var(--look-muscle-area, #913F28)');
+  }
+});
+
+test('area controls switch to figure colors only after both masks are ready',()=>{
+  const night=FIXED_PRESETS.find(p=>p.palette.mode==='dark').palette;
+  const f=figure({selectedRegions:['knees'],highlightedMuscles:['che']},night);
+  const ring=()=>nodes(f.region('knees')).find(n=>n.type==='ellipse').props.stroke;
+  const muscle=()=>nodes(f.muscle('che')).find(n=>n.type==='path').props.stroke;
+  f.image('original');f.image('fill');
+  assert.equal(ring(),muscle());
+  assert.ok(contrast.contrast(ring(),night.bg)>=4.5);
+  f.image('ink');
+  assert.equal(ring(),'var(--look-muscle-area, #913F28)');
+  assert.equal(ring(),muscle());
+});
+
+test('the original can only supply a tinted outline during loading and on mask failure',()=>{
+  for(const wording of ['male','female']){
+    const night=FIXED_PRESETS.find(p=>p.palette.mode==='dark').palette;
+    const f=figure({},night);f.profile(wording);f.image('original');
+    const svg=f.all.find(n=>n.props?.['data-muscle-figure']);
+    assert.ok(!React.Children.toArray(svg.props.children).some(n=>n.type==='image'));
+    const original=f.all.find(n=>n.type==='image'&&n.props.href.includes('-original-'));
+    assert.ok(original.props.filter.includes('outline'));
+    f.image('ink','onError');
+    const outline=f.all.find(n=>n.type==='rect').props;
+    assert.ok(outline.mask.includes('original'));
+    assert.equal(outline.fill,night.heading);
+    assert.ok(f.muscle('che'));
+  }
 });
 
 test('a broad area highlights muscles without claiming that each muscle checkbox is checked',()=>{
@@ -104,8 +200,12 @@ test('front feet target muscles and rear feet can still select the broader area'
 test('a card can expand and highlight a named muscle without changing assignments',()=>{
   const f=figure({mp:['qua'],ms:['glu'],illustration:'art',onToggleMuscle:undefined,onToggleRegion:undefined});
   assert.equal(f.muscle('qua'),undefined);f.image('original');
+  const plate=()=>f.all.find(node=>node.props?.['data-exercise-plate']!==undefined);
+  assert.equal(plate().props.style.background,undefined, 'detail uses the shared card material');
+  assert.ok(!plate().props.hidden);
   const expand=()=>f.all.find(node=>node.props?.['aria-expanded']!==undefined);
   expand().props.onClick();f.rerender();assert.equal(expand().props['aria-expanded'],true);
+  assert.equal(plate().props.hidden,true);
   f.muscle('glu').props.onClick();f.rerender();
   assert.equal(f.muscle('qua').props.opacity,0.2);assert.equal(f.muscle('glu').props['data-role'],'secondary');
   f.all.find(node=>node.props?.['aria-pressed']===true).props.onClick();f.rerender();
