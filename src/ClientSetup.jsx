@@ -8,7 +8,7 @@ import { lookVars } from './shared/ui/lookDesign.js';
 import { LookPreview } from './shared/ui/lookPreview.jsx';
 import { ROOM_ART } from './shared/ui/roomArt.js';
 import { navigationLabel } from './shared/product/navigation.js';
-import { setupRooms, setupPages, changePage } from './clientSetup.js';
+import { coreRooms, personalRooms, setupPages, changePage } from './clientSetup.js';
 import './clientSetup.css';
 
 const swatches = APPEARANCE_PRESETS.map(theme => {
@@ -24,7 +24,7 @@ const hints = {
 const symbol = (id, size = 17) => <span aria-hidden="true"><TmIcon id={id} size={size}/></span>;
 
 export function SetupSteps({ lang, onLanguage, onExit, onSkip, firstRun, rooms, appearance, home,
-  modules, icons, saving, onSave, canSave }) {
+  modules, icons, saving, onSave, canSave, newProfile = false, sharing, preview = false }) {
   const cs = lang === 'cs';
   const L = (cz, en) => cs ? cz : en;
   const labels = [L('Jméno', 'Name'), L('Vzhled', 'Theme'), L('Stránky', 'Pages')];
@@ -32,7 +32,9 @@ export function SetupSteps({ lang, onLanguage, onExit, onSkip, firstRun, rooms, 
     L('Co chceš mít po ruce?', 'What do you want to see?')];
   const [step, setStep] = useState(0);
   const [draft, setDraft] = useState(null);
-  const [preset, setPreset] = useState(null);
+  const [preset, setPreset] = useState(firstRun && newProfile && !appearance.look && appearance.preset === 'landscape-day' ? 'notebook' : null);
+  const [shareTraining, setShareTraining] = useState(true);
+  const offerSharing = firstRun && newProfile;
   const [sample, setSample] = useState(['denik','trenink'].includes(home) ? home : 'praxe');
   const [changes, setChanges] = useState({});
   const [preferred, setPreferred] = useState(null);
@@ -40,8 +42,8 @@ export function SetupSteps({ lang, onLanguage, onExit, onSkip, firstRun, rooms, 
   const title = useRef(null);
   const body = useRef(null);
   const profile = usePersonalProfile();
-  const ready = profile.status === 'ready' && !!profile.accountKey;
-  const name = draft?.value ?? profile.profile.name;
+  const ready = preview || (profile.status === 'ready' && !!profile.accountKey);
+  const name = draft?.value ?? (preview ? '' : profile.profile.name);
   const { visible, home: start } = setupPages(rooms, changes, preferred ?? home);
   const label = key => navigationLabel(key, lang);
   const active = normalizeLook(appearance.look || appearance.preset);
@@ -66,6 +68,7 @@ export function SetupSteps({ lang, onLanguage, onExit, onSkip, firstRun, rooms, 
   }
   async function finish() {
     if (!start || saving) return;
+    if (preview) { onExit(); return; }
     const value = name.trim();
     const changed = draft && value !== profile.profile.name;
     const stale = changed && (!ready || draft.owner !== profile.accountKey || draft.revision !== profile.revision);
@@ -73,6 +76,7 @@ export function SetupSteps({ lang, onLanguage, onExit, onSkip, firstRun, rooms, 
     try {
       await onSave({
         changes, home: start, look: preset ? look : null,
+        shareTraining: offerSharing ? shareTraining : undefined,
         saveName: changed ? () => profile.updateProfile({ name: value }, { revision: draft.revision }) : null,
       });
     } catch (e) {
@@ -82,6 +86,20 @@ export function SetupSteps({ lang, onLanguage, onExit, onSkip, firstRun, rooms, 
     }
   }
   const advance = () => step < 2 ? setStep(step + 1) : finish();
+  const pages = (heading, keys) => <div role="group" aria-label={heading} className="tcs-group">
+    <h3>{heading}</h3>
+    {keys.map(key => {
+      const Icon = icons[key];
+      const on = visible.includes(key);
+      const info = modules.find(m => m.key === key);
+      return <button type="button" className="tcs-page" key={key} aria-pressed={on} disabled={saving}
+        onClick={() => toggle(key)}>
+        <span aria-hidden="true"><Icon size={22}/></span>
+        <span>{label(key)}<small>{info ? L(info.dcs, info.den) : L(...hints[key])}</small></span>
+        <span className="tcs-mark" aria-hidden="true">{on && symbol('check', 15)}</span>
+      </button>;
+    })}
+  </div>;
   return <div className="tcg-content tcs" style={{ '--tcg-title': cs ? FONT_DISPLAY_CS : FONT_DISPLAY_EN, '--tcg-tag': FONT_TAG, fontFamily: FONT_BODY }}>
     <div>
       <div className="tcg-bar">
@@ -89,7 +107,8 @@ export function SetupSteps({ lang, onLanguage, onExit, onSkip, firstRun, rooms, 
           : <span className="tcg-kicker">tanmay</span>}
         <span className="tcg-spacer"/>
         <button type="button" disabled={saving} lang={cs ? 'en' : 'cs'} onClick={onLanguage} aria-label={L('Switch to English','Přepnout do češtiny')}>{cs ? 'EN' : 'CZ'}</button>
-        <button type="button" disabled={saving} onClick={onExit} aria-label={L('Zavřít bez uložení','Close without saving')}><span aria-hidden="true" className="tcg-close">×</span></button>
+        <button type="button" disabled={saving} onClick={onExit} aria-label={firstRun && !sharing && !preview
+          ? L('Přeskočit a vstoupit bez sdílení','Skip and enter without sharing') : L('Zavřít bez uložení','Close without saving')}><span aria-hidden="true" className="tcg-close">×</span></button>
       </div>
       <ol className="tcs-steps" aria-label={progress}>{labels.map((text, i) =>
         <li key={i} aria-current={step === i ? 'step' : undefined} data-done={step > i}>
@@ -140,38 +159,42 @@ export function SetupSteps({ lang, onLanguage, onExit, onSkip, firstRun, rooms, 
       {step === 2 && <>
         {error === 'pages' && <p role="alert">{L('Nabídka se mezitím změnila. Zkontroluj úvodní stránku a výběr znovu potvrď.',
           'The menu changed. Review your starting page and confirm again.')}</p>}
+        {offerSharing ? <div className="tcs-share">
+          <label><input type="checkbox" checked={shareTraining} disabled={saving} aria-describedby="tcs-scope"
+            onChange={event => setShareTraining(event.target.checked)}/>
+            {L('Sdílet tréninky s trenérem', 'Share workouts with my coach')}</label>
+          <p id="tcs-scope" className="tcg-note" aria-live="polite">{shareTraining
+            ? L('Trenér uvidí rozvrh a výsledky dokončených zadání včetně úsilí a vzkazů. Návyky a cíle zůstanou soukromé.',
+              'Your coach will see scheduled dates and completed assignments, including effort and messages. Habits and goals stay private.')
+            : L('Výsledky zůstanou u tebe. Sdílení můžeš kdykoliv zapnout v Nastavení.',
+              'Results stay private. You can turn sharing on later in Settings.')}</p>
+        </div> : <p className="tcg-note">{sharing
+          ? L('Tréninky sdílíš s trenérem. Sdílení můžeš změnit v Nastavení.', 'You share workouts with your coach. You can change this in Settings.')
+          : L('Tréninky nesdílíš. Sdílení můžeš změnit v Nastavení.', 'Your workouts are private. You can change this in Settings.')}</p>}
         <label className="tcs-field">{L('Při spuštění otevřít','Open on launch')}
           <select disabled={saving || !start} value={start} onChange={event => setPreferred(event.target.value)}>
             {!start && <option value="">{L('Vyber stránku níže','Choose a page below')}</option>}
+            {start && !visible.includes(start) && <option value={start}>{label(start)}</option>}
             {visible.map(key => <option key={key} value={key}>{label(key)}</option>)}
           </select>
         </label>
-        <p className="tcg-note">{L('Označ stránky, které chceš vidět v nabídce. Skrytím stránky o její obsah nepřijdeš.',
-          'Select the pages you want in your menu. Hiding a page keeps its contents intact.')}</p>
-        <div role="group" aria-label={labels[2]}>{setupRooms.map(key => {
-          const Icon = icons[key];
-          const on = visible.includes(key);
-          const info = modules.find(m => m.key === key);
-          return <button type="button" className="tcs-page" key={key} aria-pressed={on} disabled={saving}
-            onClick={() => toggle(key)}>
-            <span aria-hidden="true"><Icon size={22}/></span>
-            <span>{label(key)}<small>{info ? L(info.dcs, info.den) : L(...hints[key])}</small></span>
-            <span className="tcs-mark" aria-hidden="true">{on && symbol('check', 15)}</span>
-          </button>;
-        })}</div>
-        <p className="tcg-note">{firstRun ? L('Sdílení výsledků je vypnuté. Zapnout ho můžeš v Nastavení.', 'Sharing results is off. You can turn it on in Settings.')
-          : L('Tvoje nastavení sdílení se nezmění.', 'Your sharing settings will stay the same.')}</p>
+        {pages(L('Základní stránky', 'Main pages'), coreRooms)}
+        {pages(L('Můžeš si přidat', 'Optional pages'), personalRooms)}
+        <p className="tcg-note">{L('Další stránky ti může po domluvě přidat trenér. Skrytím stránky o její obsah nepřijdeš.',
+          'Your coach can add other pages by arrangement. Hiding a page keeps its contents intact.')}</p>
       </>}
     </div>
     <div className="tcg-foot">
+      {preview && <div className="tcs-recap">{L('Náhled prvního vstupu · nic se neuloží ani neodešle', 'Preview only · nothing will be saved or sent')}</div>}
       {step === 2 && <div className="tcs-recap" aria-live="polite">{start
-        ? [name.trim(), themeName, label(start)].filter(Boolean).join(' · ')
+        ? [themeName, L('Začínáš na stránce ', 'Start on ') + label(start), visible.length + '/7'].join(' · ')
         : L('Vyber alespoň jednu stránku.', 'Select at least one page.')}</div>}
       <button type="button" className="tcg-main" disabled={saving || (step === 2 && (!start || !canSave))} onClick={advance}>
-        {saving ? L('Ukládám…','Saving…') : [L('Vybrat vzhled','Choose a theme'), L('Vybrat stránky','Choose pages'), L('Uložit nastavení','Save settings')][step]}
+        {saving ? L('Ukládám…','Saving…') : [L('Vybrat vzhled','Choose a theme'), L('Vybrat stránky','Choose pages'),
+          preview ? L('Ukončit náhled', 'End preview') : offerSharing && shareTraining ? L('Uložit a sdílet tréninky','Save and share workouts') : L('Uložit nastavení','Save settings')][step]}
         {symbol(step === 2 ? 'check' : 'forward')}
       </button>
-      <button type="button" className="tcg-skip" disabled={saving} onClick={onSkip}>{L('Přeskočit nastavení','Skip setup')}</button>
+      {!preview && <button type="button" className="tcg-skip" disabled={saving} onClick={onSkip}>{L('Přeskočit nastavení','Skip setup')}</button>}
     </div>
   </div>;
 }

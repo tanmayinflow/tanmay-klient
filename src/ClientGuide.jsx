@@ -5,8 +5,9 @@ import { TmIcon } from './shared/ui/icons.jsx';
 import { DavidExerciseImage } from './shared/ui/DavidExerciseImage.jsx';
 import { GUIDE_MATERIAL_BORDER, GUIDE_MATERIAL_SHADOW } from './shared/ui/guideMaterial.js';
 import { FONT_BODY, FONT_DISPLAY_CS, FONT_DISPLAY_EN, FONT_TAG } from './shared/ui/type.js';
-import { changeSample, guidePlan, guideTopics, sampleTarget } from './clientGuide.js';
+import { changeSample, guideDestination, guidePlan, guideTopics, sampleTarget } from './clientGuide.js';
 import { SetupSteps } from './ClientSetup.jsx';
+import { coreRooms } from './clientSetup.js';
 import { navigationLabel } from './shared/product/navigation.js';
 import './clientGuide.css';
 
@@ -14,7 +15,7 @@ const squat = { base: '/media/david/v3/drep' };
 const icon = (id, size = 21) => <span aria-hidden="true"><TmIcon id={id} size={size}/></span>;
 
 // Local only. This component never receives a workout or a sharing setter.
-export function GuideContent({ firstRun, replay = false, arrival, onReplay, lang, rooms, delivery, sharing, onExit, onLanguage, onDestination, onTour }) {
+export function GuideContent({ firstRun, replay = false, arrival, onReplay, lang, rooms, delivery, sharing, onExit, onLanguage, onDestination, onTour, onWalk }) {
   const cs = lang === 'cs';
   const L = (cz, en) => cs ? cz : en;
   const [trail, setTrail] = useState([firstRun || replay ? 'welcome' : 'topics']);
@@ -28,9 +29,22 @@ export function GuideContent({ firstRun, replay = false, arrival, onReplay, lang
   const contentRef = useRef(null);
   const plan = guidePlan(delivery, rooms, lang);
   const topics = guideTopics(rooms, sharing, cs);
+  const [filter, setFilter] = useState('all');
+  const category = item => {
+    const key = guideDestination(item.link, rooms)?.room;
+    return ['trenink', 'terminy', 'praxe', 'kompas'].includes(key) ? key : 'other';
+  };
+  const groups = [...new Set(topics.map(category))];
+  const chosen = groups.includes(filter) ? filter : 'all';
+  const groupName = key => ({
+    all: L('Vše', 'All'), trenink: L('Trénink', 'Training'), terminy: L('Termíny', 'Sessions'),
+    praxe: L('Praxe', 'Practice'), kompas: L('Kompas', 'Compass'), other: L('Další', 'More'),
+  })[key];
   const training = rooms.includes('trenink');
   const current = trail[trail.length - 1];
   const topic = topics.find(item => item.id === current);
+  const destination = topic && guideDestination(topic.link, rooms);
+  const walkable = onWalk && destination && destination.room !== 'nastaveni';
   const screen = topic || current === 'welcome' || current === 'topics' || (training && ['sample','result'].includes(current)) ? current : 'topics';
   const sample = screen === 'sample' || screen === 'result';
   const welcome = screen === 'welcome';
@@ -40,6 +54,7 @@ export function GuideContent({ firstRun, replay = false, arrival, onReplay, lang
   const open = key => () => onDestination(key);
   const trial = () => forward('sample');
   const landed = welcome && !!arrival;
+  const help = () => row('help', 'guide', L('Ukázat konkrétní kroky', 'Show step-by-step guides'), () => forward('topics'));
   const hasSample = training && (sample || (welcome && !landed && (!plan || touched)));
   const button = (label, run, marker = 'forward') =>
     <button type="button" className="tcg-main" onClick={run}>{label}{icon(marker, 17)}</button>;
@@ -83,9 +98,10 @@ export function GuideContent({ firstRun, replay = false, arrival, onReplay, lang
       <h2 tabIndex={-1} ref={titleRef}>{title}</h2>
       {landed && <>
         <p>{L('Při spuštění se ti otevře stránka ', 'Your app will open on ')}<strong>{navigationLabel(arrival.home, lang)}</strong>.</p>
+        {help()}
         {plan && row('open-plan', 'training', L('Můj plán', 'My plan') + (plan.title ? ' · ' + plan.title : ''), open('plan'))}
         {training && sampleLink()}
-        {row('share', 'settings-room', L('Sdílení s trenérem', 'Sharing with your coach'), open('sharing'))}
+        {row('share', 'share', sharing ? L('Tréninky sdílíš s trenérem', 'Workouts shared with coach') : L('Tréninky nesdílíš', 'Workouts are private'), open('sharing'))}
       </>}
       {welcome && !landed && plan && !touched && <>
         <div className="tcg-plan">{icon('training', 32)}<span>{plan.title || (plan.count > 1 ? L('Plány od trenéra', 'Plans from your coach') : L('Plán od trenéra', 'Plan from your coach'))}</span></div>
@@ -130,12 +146,23 @@ export function GuideContent({ firstRun, replay = false, arrival, onReplay, lang
           {plan.title && <strong>{plan.title}</strong>}
         </> : <span>{L('Jedna série nanečisto, bez ukládání.', 'Try one set without saving it.')}</span>}</div>}
         {training && plan && sampleLink()}
-        {topics.map(item => row(item.id, item.icon, item.title, () => forward(item.id)))}
+        <div className="tcg-filters" role="group" aria-label={L('Vybrat oblast','Filter guides')}>
+          {['all', ...groups].map(key => <button key={key} type="button" aria-pressed={chosen === key}
+            onClick={() => setFilter(key)}>{groupName(key)}</button>)}
+        </div>
+        {groups.filter(key => chosen === 'all' || key === chosen).map(key => <section key={key} className="tcg-goals">
+          <h3>{key === 'other' ? L('Soukromí a moje stránky', 'Privacy and my pages') : groupName(key)}</h3>
+          {topics.filter(item => category(item) === key).map(item =>
+            <button type="button" key={item.id} className="tcg-row" aria-label={item.title} onClick={() => forward(item.id)}>
+              {icon(item.icon)}<span>{item.title}</span><small>{item.steps.length} {cs ? item.steps.length < 5 ? 'kroky' : 'kroků' : 'steps'}</small>{icon('forward', 15)}
+            </button>)}
+        </section>)}
         {row('tour', 'guide', L('Ukázat přímo v aplikaci', 'Show me around the app'), onTour)}
         <p className="tcg-note">{L('Průvodce najdeš v Nastavení → O aplikaci.', 'Find this guide in Settings → About.')}</p>
       </>}
       {topic && <>
-        <ol>{topic.steps.map((line, i) => <li key={i}>{line}</li>)}</ol>
+        <ol className="tcg-path">{topic.steps.map((line, i) => <li key={i}>{line}</li>)}</ol>
+        {topic.tip && <p className="tcg-tip">{topic.tip}</p>}
         {topic.id === 'preferences' && row('appearance', 'settings-room', L('Vzhled a jazyk', 'Appearance and language'), open('appearance'))}
         {topic.id === 'record' && sampleLink()}
         {topic.id === 'plan' && !plan && row('library', 'book', L('Prohlédnout Knihovnu', 'Explore the library'), open('library'))}
@@ -143,9 +170,9 @@ export function GuideContent({ firstRun, replay = false, arrival, onReplay, lang
       </>}
       {(welcome || screen === 'result') && <>
         {rooms.includes('terminy') && row('sessions', 'calendar', L('Chci si domluvit termín', 'I want to book a session'), checkSessions)}
-        {!trail.includes('topics') && row('help', 'guide', L('Průvodce aplikací', 'App guide'), () => forward('topics'))}
-        {reviewing && <p className="tcg-note">{L('Tvoje nastavení sdílení zůstává stejné.', 'Your sharing settings stay as they are.')}</p>}
-        {firstRun && <p className="tcg-note">{L('Sdílení výsledků je vypnuté. Průvodce najdeš i v Nastavení.', 'Result sharing is off. You can reopen this guide in Settings.')}</p>}
+        {!landed && !trail.includes('topics') && help()}
+        {reviewing && !landed && <p className="tcg-note">{L('Tvoje nastavení sdílení zůstává stejné.', 'Your sharing settings stay as they are.')}</p>}
+        {firstRun && !sharing && <p className="tcg-note">{L('Sdílení výsledků je vypnuté. Průvodce najdeš i v Nastavení.', 'Result sharing is off. You can reopen this guide in Settings.')}</p>}
         {firstRun && <button type="button" className="tcg-settings" onClick={open('sharing')}>{L('Sdílení s trenérem', 'Sharing with your coach')}</button>}
       </>}
     </div>
@@ -154,19 +181,60 @@ export function GuideContent({ firstRun, replay = false, arrival, onReplay, lang
       : sampleEntry ? button(L('Zapsat nanečisto', 'Try logging this set'), () => {
         if (welcome) setTouched(true);
         forward('result');
-      }, 'check') : topic ? button(topic.label, open(topic.link))
+      }, 'check') : topic ? walkable ? <>
+        {button(L('Provést krok za krokem', 'Walk me through it'), () => onWalk(topic.id), 'guide')}
+        <button type="button" className="tcg-skip" onClick={open(topic.link)}>{topic.label}</button>
+      </> : button(topic.label, open(topic.link))
         : plan ? showPlan()
         : screen === 'result' ? button(L('Prohlédnout cviky', 'Explore exercises'), open('library'))
         : index && training ? button(L('Vyzkoušet zápis série', 'Try logging a set'), trial)
         : !index ? button(L('Vybrat téma', 'Choose a topic'), () => forward('topics')) : null}
       {reviewing && !landed && <button type="button" className="tcg-skip" onClick={onExit}>{L('Zavřít úvod', 'Close introduction')}</button>}
-      {firstRun && <button type="button" className="tcg-skip" onClick={onExit}>{L('Vstoupit bez sdílení', 'Enter without sharing')}</button>}
+      {firstRun && <button type="button" className="tcg-skip" onClick={onExit}>{sharing ? L('Vstoupit do aplikace', 'Open the app') : L('Vstoupit bez sdílení', 'Enter without sharing')}</button>}
     </div>
   </div>;
 }
 
+// The walkthrough is read-only and stays beside the real controls. Nothing
+// here calls a booking, workout, profile or sharing action on the user's behalf.
+export function ClientWalk({ topic, lang, onClose, onTopics }) {
+  const [step, setStep] = useState(0);
+  const [folded, setFolded] = useState(false);
+  const cs = lang === 'cs';
+  const L = (cz, en) => cs ? cz : en;
+  const total = topic.steps.length;
+  const progress = L('Krok ', 'Step ') + (step + 1) + ' / ' + total;
+  const last = step === total - 1;
+  return createPortal(<aside className="tcw" data-folded={folded} aria-label={topic.title} lang={lang}
+    style={{ fontFamily: FONT_BODY, '--tcw-font': cs ? FONT_DISPLAY_CS : FONT_DISPLAY_EN }}>
+    <div aria-hidden="true" className="tcg-material" style={{ borderImage: GUIDE_MATERIAL_BORDER, filter: GUIDE_MATERIAL_SHADOW }}/>
+    <div className="tcw-head">
+      <button type="button" aria-expanded={!folded} onClick={() => setFolded(!folded)}
+        aria-label={(folded ? L('Rozbalit', 'Expand') : L('Sbalit', 'Collapse')) + ' · ' + progress}>
+        {icon('guide', 18)}{progress}<span aria-hidden="true">{folded ? '+' : '−'}</span>
+      </button>
+      <button type="button" aria-label={L('Zavřít průvodce', 'Close guide')} onClick={onClose}>×</button>
+    </div>
+    {!folded && <>
+      <div className="tcw-meter" aria-hidden="true"><div style={{width: (step + 1) / total * 100 + '%'}}/></div>
+      <div aria-live="polite" aria-atomic="true" className="tcw-copy" key={topic.id + step}>
+        <h3>{topic.title}</h3>
+        <p>{topic.steps[step]}</p>
+        {last && topic.tip && <small>{topic.tip}</small>}
+      </div>
+      <div className="tcw-controls">
+        <button type="button" onClick={() => step ? setStep(step - 1) : onTopics()}>{icon('back', 14)}
+          {step ? L('Zpět', 'Back') : L('Témata', 'Topics')}</button>
+        <button type="button" onClick={() => last ? onClose() : setStep(step + 1)}>
+          {last ? L('Ukončit návod', 'End guide') : L('Další krok', 'Next step')}{icon(last ? 'check' : 'forward', 15)}</button>
+      </div>
+    </>}
+  </aside>, document.body);
+}
+
 export function ClientGuide(props) {
   const root = useRef(null);
+  const [previewLang, setPreviewLang] = useState(props.lang);
   const [route, setRoute] = useState(props.firstRun || props.replay ? 'setup' : 'help');
   const [arrival, setArrival] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -188,10 +256,14 @@ export function ClientGuide(props) {
   }
   return createPortal(<div className="tcg-layer" style={{ background: props.t.overlay }}
     onClick={event => { if (!props.firstRun && route !== 'setup' && event.target === event.currentTarget) close(); }}>
-    <div className="tcg-dialog" ref={root} role="dialog" aria-modal="true" lang={props.lang}
-      aria-label={props.lang === 'cs' ? 'Průvodce aplikací' : 'App guide'}>
+    <div className="tcg-dialog" ref={root} role="dialog" aria-modal="true" lang={props.preview ? previewLang : props.lang}
+      aria-label={(props.preview ? previewLang : props.lang) === 'cs' ? 'Průvodce aplikací' : 'App guide'}>
       <div aria-hidden="true" className="tcg-material" style={{ borderImage: GUIDE_MATERIAL_BORDER, filter: GUIDE_MATERIAL_SHADOW }}/>
-      {route === 'setup'
+      {props.preview
+        ? <SetupSteps preview firstRun newProfile canSave rooms={coreRooms} lang={previewLang} appearance={{preset:'notebook'}}
+            home="praxe" modules={props.modules} icons={props.icons} onExit={close}
+            onLanguage={() => setPreviewLang(previewLang === 'cs' ? 'en' : 'cs')}/>
+        : route === 'setup'
         ? <SetupSteps {...props} saving={saving} onSave={save} onSkip={() => setRoute('welcome')} onExit={close}/>
         : <GuideContent {...props} replay={route === 'welcome'} arrival={arrival} onReplay={() => setRoute('setup')}/>}
     </div>

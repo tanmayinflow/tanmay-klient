@@ -126,6 +126,9 @@ async function openApp(base, { w = 1280, h = 900, lang = "cs", theme = null, mod
   const page = await ctx.newPage();
   page.setDefaultTimeout(8000);
   const errs = []; page.on("pageerror", (e) => errs.push(String(e).split("\n")[0]));
+  const commands = modules.filter(key => ['hospodareni','spolu','socsite'].includes(key))
+    .map(module => ({module, revision:'coach-' + module, enabled:true, applied:true}));
+  if (klient) await page.route('**/api/modules', route => route.fulfill({ json:{ ok:true, commands } }));
   await page.addInitScript(([lg, th, owner, sd]) => {
     localStorage.setItem("tm-lang", lg);
     if (th) localStorage.setItem("tm-theme", th);
@@ -134,7 +137,8 @@ async function openApp(base, { w = 1280, h = 900, lang = "cs", theme = null, mod
       localStorage.setItem("tm_owner_v1", owner);
       if (!localStorage.getItem("tanmay_coll_v1")) { localStorage.setItem("tanmay_coll_v1", sd); localStorage.setItem("tanmay_edits_v1", "{}"); }
     }
-  }, [lang, theme, klient ? ZKUSEBNI_VLASTNIK : "", JSON.stringify({ modules })]);
+  }, [lang, theme, klient ? ZKUSEBNI_VLASTNIK : "", JSON.stringify({ modules,
+    moduleCommandRevisions:Object.fromEntries(commands.map(c => [c.module,c.revision])) })]);
   await page.goto(base, { waitUntil: "domcontentloaded" });
   await page.waitForTimeout(1400);
   return { ctx, page, errs };
@@ -294,7 +298,7 @@ try {
       await page.goto(BASE, { waitUntil: "domcontentloaded" });
       await page.waitForTimeout(1000);
       const t = await tokensOf(page);
-      check(`systém ${scheme === "light" ? "ve dne" : "v noci"} · bez uložené volby se otevře výchozí vzhled ${DEFAULT_PRESET}`, t.appearance === DEFAULT_PRESET && t.bg === pole(DEFAULT_PRESET), `${t.appearance} · ${t.bg}`);
+      check(`systém ${scheme === "light" ? "ve dne" : "v noci"} · bez uložené volby se otevře Zápisník`, t.appearance === "notebook" && t.bg === pole("notebook"), `${t.appearance} · ${t.bg}`);
       await ctx.close();
     }
     // Každý z osmi vzhledů: uložená volba přežije načtení a prohlížeč nakreslí

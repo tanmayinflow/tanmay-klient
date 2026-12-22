@@ -22,7 +22,7 @@ const components = [compile('ClientSetup.jsx'), compile('ClientGuide.jsx')];
 function flow(options = {}) {
   const calls = [];
   const profile = {status:'ready', revision:1, accountKey:'A', profile:{name:'Eva'}, ...options.profile};
-  const props = {rooms:[...CLIENT_ALWAYS,'nastaveni'], firstRun:true, lang:'cs', home:'praxe',
+  const props = {rooms:[...CLIENT_ALWAYS,'nastaveni'], firstRun:true, newProfile:true, lang:'cs', home:'praxe',
     t:{}, appearance:{preset:'landscape-day'}, icons:{}, canSave:true,
     modules:CLIENT_OPTIONAL.map(key=>({key,dcs:'Popis',den:'Description'})),
     onLanguage:()=>{props.lang=props.lang==='cs'?'en':'cs';}, onExit:()=>calls.push('exit'),
@@ -32,6 +32,7 @@ function flow(options = {}) {
       props.firstRun=false;
       props.replay=true;
       props.home=selection.home;
+      if (selection.shareTraining !== undefined) props.sharing=selection.shareTraining;
     }, ...options.props};
   let index, state, tree, previous;
   const root=[], child=[];
@@ -65,6 +66,8 @@ function flow(options = {}) {
   render();
   const field=type=>nodes(tree).find(el=>el.type===type)?.props;
   return {calls, profile, text:()=>label(tree), field, render,
+    pages:()=>nodes(tree).filter(el=>el.props.className==='tcs-page').map(el=>[label(el),el.props['aria-pressed']]),
+    share(checked){field('input').onChange({target:{checked}});render();},
     change(type,value){field(type).onChange({target:{value}});render();},
     async click(name) {
       const match=nodes(tree).filter(el=>el.type==='button' && (el.props['aria-label']||label(el))===name);
@@ -112,15 +115,66 @@ test('first setup commits the name through the real profile Worker only on confi
   ui.change('select','denik');
   assert.equal(personal.getSnapshot().profile.name,'');
   assert.equal(ui.calls.length,0);
-  await ui.click('Save settings');
+  await ui.click('Save and share workouts');
   await personal.refresh();
   assert.equal(personal.getSnapshot().profile.name,'Anežka');
   const next=setup.applySetup({modules:null},ui.calls[0]);
   assert.equal(next.ui.home,'denik');
   assert.deepEqual(next.modules,['denik']);
-  assert.equal(next.share.training,false);
+  assert.equal(next.share.training,true);
   assert.equal(ui.calls[0].look.preset,'amber');
   assert.match(ui.text(),/Your app will open on Journal/);
+  assert.match(ui.text(),/Workouts shared with coach/);
+  await ui.click('Show step-by-step guides');
+  assert.match(ui.text(),/Where is my plan/);
+});
+
+test('first opening starts at Notebook, lists four selected and three optional pages, opt-out survives back', async()=>{
+  const ui=flow();
+  await ui.click('Vybrat vzhled');
+  assert.equal(ui.field('preview').look.preset,'notebook');
+  await ui.click('Vybrat stránky');
+  assert.equal(ui.field('input').checked,true);
+  const pages=ui.pages();
+  assert.deepEqual(pages.map(row=>row[1]),[true,true,true,true,false,false,false]);
+  assert.deepEqual(pages.map(row=>row[0].match(/^(Praxe|Trénink|Termíny|Kompas|Prameny|Deník|Zápisník)/)[1]),
+    ['Praxe','Trénink','Termíny','Kompas','Prameny','Deník','Zápisník']);
+  assert.doesNotMatch(ui.text(),/Hospodaření|Tvorba obsahu|Spolu/);
+  assert.match(ui.text(),/4\/7/);
+  ui.share(false);
+  await ui.click('Zpět');
+  await ui.click('Vybrat stránky');
+  assert.equal(ui.field('input').checked,false);
+  assert.deepEqual(ui.calls,[]);
+  await ui.click('Uložit nastavení');
+  assert.equal(setup.applySetup({},ui.calls[0]).share.training,false);
+  assert.match(ui.text(),/Tréninky nesdílíš/);
+});
+
+test('replay and a legacy installation cannot opt in or overwrite existing settings via setup',async()=>{
+  for (const props of [{firstRun:false,replay:true},{newProfile:false}]) {
+    const ui=flow({props});
+    await ui.click('Vybrat vzhled');
+    assert.equal(ui.field('preview').look.preset,'landscape-day');
+    await ui.click('Vybrat stránky');
+    assert.equal(ui.field('input'),undefined);
+    await ui.click('Uložit nastavení');
+    assert.equal(ui.calls[0].shareTraining,undefined);
+  }
+});
+
+test('fresh account preview ignores real values and never invokes the saving callbacks', async()=>{
+  const ui=flow({props:{preview:true,firstRun:false,home:'denik',rooms:['denik'],sharing:false,appearance:{preset:'amber'}}});
+  assert.equal(ui.field('input').value,'');
+  ui.change('input','Preview');
+  await ui.click('Vybrat vzhled');
+  assert.equal(ui.field('preview').look.preset,'notebook');
+  await ui.click('Vybrat stránky');
+  assert.equal(ui.field('select').value,'praxe');
+  assert.deepEqual(ui.pages().map(row=>row[1]),[true,true,true,true,false,false,false]);
+  assert.equal(ui.field('input').checked,true);
+  await ui.click('Ukončit náhled');
+  assert.deepEqual(ui.calls,['exit']);
 });
 
 test('a concurrent profile update prevents stale changes, and unchanged custom appearances are retained', async()=>{

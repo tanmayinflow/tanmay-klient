@@ -75,9 +75,10 @@ import { davidFor } from "./shared/ui/davidArt.js";
 import { ExerciseAtlasImage, EmptyExerciseImage } from './shared/ui/ExerciseAtlasImage.jsx';
 import { TogetherPage, TogetherIcon } from "./shared/ui/together.jsx";
 import { AppGuide } from "./shared/ui/appGuide.jsx";
-import { ClientGuide } from "./ClientGuide.jsx";
-import { guideDestination, startPrivately } from "./clientGuide.js";
-import { applySetup } from "./clientSetup.js";
+import { ClientGuide, ClientWalk } from "./ClientGuide.jsx";
+import { guideDestination, guideTopics, startPrivately } from "./clientGuide.js";
+import { applySetup, availableModules, newTrainingProfile, personalRooms, receivePageCommands } from "./clientSetup.js";
+import { readClientAppearance as readAppearance } from "./clientAppearance.js";
 import { APP_GUIDE_VERSION } from "./shared/product/appGuide.js";
 import { GuideNavigationProvider, useGuideAction } from "./shared/ui/guideNavigation.jsx";
 import {createSettingsUI,setButton,setHint} from "./shared/ui/settingsControls.jsx";
@@ -122,7 +123,7 @@ import { THEME_TANMAY, makeThemeFor, makeTagsFor, appearancePreset } from "./sha
 // Značkové body. Pojmenované, aby je audit poznal od náhodného hexu.
 import { BRAND } from "./shared/ui/themeRegistry.js";
 import {
-  readAppearance, writeAppearance, systemPrefersDark, watchSystemMode,
+  writeAppearance, systemPrefersDark, watchSystemMode,
   appearanceMode, applyDocumentTheme, APPEARANCE_KEYS, selectLook, returnToSignature,
 } from "./shared/ui/appearance.js";
 import { createAppearanceUI } from "./shared/ui/appearance.jsx";
@@ -131,9 +132,8 @@ import { detectLang, setLang as tmSetLang, getLang, L, LV, GS, PL, tvar } from "
 import { navGroupsFor, dockTabsFor, ROOM_COPY } from "./shared/product/rooms.js";
 import {
   ROLES, deriveCapabilities, roomVisible,
-  CLIENT_OPTIONAL, migrateClientModules,
 } from "./shared/product/roles.js";
-import { applyClientModuleCommands, moduleCommandRevisions } from "./shared/product/clientModules.js";
+import { moduleCommandRevisions } from "./shared/product/clientModules.js";
 import { assignedTrainingShare, isCoachAssignedSession } from "./training/coachShare.js";
 import { fitCoachShare } from "./coachShareBudget.js";
 import { habitSummary, goalSummary, validateShareSnapshot, SHARE_WINDOW_DAYS } from "./shared/product/visibility.js";
@@ -14012,7 +14012,8 @@ export default function App() {
   const [coll, setColl] = useState(() => (typeof window !== "undefined" ? loadColl() : { goals: {}, journal: [], notebook: [] }));
   const [menuOpen, setMenuOpen] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
-  const [guideOpen, setGuideOpen] = useState<"help" | "tour" | "intro" | null>(null);
+  const [guideOpen, setGuideOpen] = useState<"help" | "tour" | "intro" | "walk" | "preview" | null>(null);
+  const [walkId, setWalkId] = useState("");
   const [guideRequest,setGuideRequest] = useState(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [member, setMember] = useState(null); // null = zjišťuje se / offline, false = brána
@@ -15917,11 +15918,9 @@ export default function App() {
   const removeTrainings = (kind, ids, cascade) => { (ids || []).forEach((id) => removeTraining(kind, id, cascade)); };
 
   // ---- ROLE A CAPABILITY · jedna vrstva, ne stovky podmínek ---------------
-  // Praxe, Trénink, Termíny a Kompas jsou vždycky doma — bez nich
-  // nemá klientská aplikace smysl a nikdo je nemá vypínat. Volitelné jsou
-  // Prameny a soukromé místnosti: Deník, Zápisník, Spolu, Hospodaření a Tvorba, které jsou
-  // ve výchozím stavu vypnuté. Co která role smí, rozhoduje jediná tabulka
-  // ve sdíleném jádru (src/shared/product/roles.js), ne podmínka v komponentě.
+  // Praxe, Trénink, Termíny a Kompas jsou dostupné vždy. Prameny, Deník
+  // a Zápisník si klient přidává sám. Ostatní moduly do společné tabulky
+  // možností vstupují až po přidělení trenérem (clientSetup.js).
   //
   // Role je zamrazená v buildu. Klient ji nepřepíše ani localStorage, ani
   // adresou — a Main-only kód v tomhle balíku vůbec není.
@@ -15944,7 +15943,7 @@ export default function App() {
         const response = await clientFetch("/api/modules", { cache: "no-store" });
         if (!response.ok || !current()) return;
         const body = await response.json();
-        if (body.ok && current()) persistColl(c => current() ? applyClientModuleCommands(c, body.commands, baseline) : c);
+        if (body.ok && current()) persistColl(c => current() ? receivePageCommands(c, body.commands, baseline) : c);
       } catch { /* Existing modules remain available offline; retry on return. */ }
       finally { running = false; }
     };
@@ -15956,10 +15955,10 @@ export default function App() {
     document.addEventListener("visibilitychange", visible);
     return () => { stopped = true; window.clearInterval(timer); window.removeEventListener("focus", receive); window.removeEventListener("online", receive); document.removeEventListener("visibilitychange", visible); };
   }, [stateHydrated, member, !!conflict, ownerId, setupComplete]);
-  const storedModules = migrateClientModules(coll.modules || null);
+  const storedModules = availableModules(coll);
   const enabledModules = storedModules; // null = první spuštění → uvítání s výběrem
   React.useLayoutEffect(() => {
-    setGuideOpen(null); setGuideRequest(null); setPickerOpen(false);
+    setGuideOpen(null); setGuideRequest(null); setPickerOpen(false); setWalkId("");
   }, [ownerId]);
   const activeModules = enabledModules || [];
   const caps = React.useMemo(
@@ -15996,7 +15995,10 @@ export default function App() {
   React.useEffect(()=>{if(CLIENT_ROOMS.includes(page)&&roomPlacement(navConfig,page,navDefaults).hidden){const next=sideRooms.find(k=>k!=="kos")||dockTabs[0]||"__navigation";setPage(next);}},[JSON.stringify(navConfig)]);
 
   const saveNavigation = navigation => persistColl(c=>({...c,ui:{...c.ui,navigation}}));
-  const enableNavigationRoom = key => persistColl(c=>({...c, modules:[...new Set([...(c.modules||[]),...(CLIENT_OPTIONAL.includes(key)?[key]:[])])]}));
+  const settingsRooms = CLIENT_ROOMS.filter(key => isEnabled(key) || personalRooms.includes(key));
+  const enableNavigationRoom = key => {
+    if (personalRooms.includes(key)) persistColl(c=>({...c, modules:[...new Set([...(c.modules||[]),key])]}));
+  };
   React.useEffect(() => {
     const target = page === "atomic" ? "praxe" : (page === "oblasti" || page === "cile") ? "kompas" : page;
     return centerDock(tabScrollRef.current, dockTabs.length, dockTabs.indexOf(target), dockAnimRef, tabFirstRef);
@@ -16159,23 +16161,30 @@ export default function App() {
   const go = (k) => { navigationUsed.current = true; setSlideDir(null); setPage(k); setMenuOpen(false); tmToTop(); };
 
 
-  const guideRooms = [...CLIENT_ROOMS.filter(k => isEnabled(k) && !roomPlacement(navConfig, k, navDefaults).hidden), "memento", "mandala", "nastaveni"];
+  const guideRooms = [...CLIENT_ROOMS.filter(k => isEnabled(k) && !roomPlacement(navConfig, k, navDefaults).hidden), "nastaveni"];
   const guideAllowed = member === true && stateHydrated && !conflict && accountStatus !== "changed";
-  const applyClientSetup = async ({ changes, home, look, saveName }) => {
+  const applyClientSetup = async ({ changes, home, look, saveName, shareTraining }) => {
+    const selection = { changes, home, shareTraining };
     const validate = () => {
       if (!guideAllowed || !clientAccount.isCurrent(ownerId) || ownerLoad() !== ownerId) throw new Error("account-changed");
       const current = _collRef.current;
-      if (settingsDataState.current?.conflict || applySetup(current, { changes, home }) === current) throw new Error("pages-changed");
+      if (settingsDataState.current?.conflict || applySetup(current, selection) === current ||
+          (shareTraining === true && !newTrainingProfile(current))) throw new Error("pages-changed");
     };
     validate();
     if (saveName) await saveName();
     validate();
-    persistColl(c => applySetup(c, { changes, home }));
+    persistColl(c => applySetup(c, selection));
     if (look) setPreset(look.preset, look, null);
     go(home);
     setGuideOpen("intro");
   };
-  const finishGuide = (destination?: string) => {
+  const walkTopic = guideOpen === "walk" && guideTopics(guideRooms, !!coll.share?.training, lang === "cs").find(item => item.id === walkId);
+  const walkingHere = walkTopic && guideDestination(walkTopic.link, guideRooms)?.room === page;
+  React.useEffect(() => {
+    if (guideOpen === "walk" && (!walkingHere || !guideAllowed)) setGuideOpen(null);
+  }, [guideOpen, walkingHere, guideAllowed]);
+  const finishGuide = (destination?: string, topicId?: string) => {
     if (!guideAllowed) return;
     if (destination === "sharing") {
       setGuideOpen(null); setPickerOpen(true);
@@ -16184,7 +16193,8 @@ export default function App() {
     const view = destination && destination !== "tour" ? guideDestination(destination, guideRooms) : null;
     if (destination && destination !== "tour" && !view) return;
     if (!enabledModules) persistColl(startPrivately);
-    setGuideOpen(destination === "tour" ? "tour" : null);
+    setWalkId(topicId || "");
+    setGuideOpen(destination === "tour" ? "tour" : topicId ? "walk" : null);
     if (view?.room === "nastaveni") {
       setSettingsSection(view.section);
       setSetsOpen(true);
@@ -16211,6 +16221,7 @@ export default function App() {
   };
 
   const render = () => {
+    if (CLIENT_ROOMS.includes(page) && !isEnabled(page)) return null;
     switch (page) {
       case "spolu": return <TogetherPage t={t} lang={lang} Header={PageTitle} Sheet={CenterSheet} role="client"/>;
       case "__navigation": return <div><h1>{L("Stránky", "Pages")}</h1><button onClick={()=>setSetsOpen(true)}>{L("Otevřít nastavení", "Open settings")}</button></div>;
@@ -16241,10 +16252,12 @@ export default function App() {
   React.useLayoutEffect(() => {
     if (!introReady) return;
     const url = new URL(location.href);
-    if (url.searchParams.get("onboarding") !== "1") return;
+    const request = url.searchParams.get("onboarding");
+    if (!["1","kroky","nahled"].includes(request)) return;
     url.searchParams.delete("onboarding");
     history.replaceState(history.state, "", url);
-    if (setupComplete) setGuideOpen("intro");
+    if (request === "nahled") setGuideOpen("preview");
+    else if (setupComplete) setGuideOpen(request === "kroky" ? "help" : "intro");
   }, [introReady, setupComplete]);
   const canWarmTraining = workspaceScreen === "open" && stateHydrated && accountStatus === "ready" &&
     member === true && !conflict && isEnabled("trenink") && page !== "trenink";
@@ -16598,17 +16611,24 @@ export default function App() {
         )}
         </AppNotices>
 
-        {guideAllowed && !pickerOpen && !setsOpen && !findOpen && !confirmBox && (!enabledModules || guideOpen === "help" || guideOpen === "intro") && (
-          <ClientGuide key={ownerId || "offline"} t={t} lang={lang} firstRun={!enabledModules} replay={guideOpen === "intro"}
-            rooms={guideRooms} delivery={tvDelivered()} sharing={!!enabledModules && !!coll.share?.training}
+        {guideAllowed && !pickerOpen && !setsOpen && !findOpen && !confirmBox && (!enabledModules || guideOpen === "help" || guideOpen === "intro" || guideOpen === "preview") && (
+          <ClientGuide key={(ownerId || "offline") + (guideOpen === "preview" ? ":preview" : "")} t={t} lang={lang} firstRun={!enabledModules} replay={guideOpen === "intro"}
+            preview={guideOpen === "preview"}
+            rooms={guideRooms} delivery={tvDelivered()} sharing={!!coll.share?.training} newProfile={newTrainingProfile(coll)}
             appearance={appearance} home={uiCfg().home} modules={MODULES} icons={NAV_ICONS}
             canSave={!!ownerId} onApply={applyClientSetup}
-            onLanguage={toggleLang} onExit={() => finishGuide()} onDestination={finishGuide} onTour={() => finishGuide("tour")} />
+            onWalk={id => {
+              const topic = guideTopics(guideRooms, !!coll.share?.training, lang === "cs").find(item => item.id === id);
+              if (topic && guideDestination(topic.link, guideRooms)) finishGuide(topic.link, id);
+            }}
+            onLanguage={toggleLang} onExit={() => guideOpen === "preview" ? setGuideOpen(null) : finishGuide()} onDestination={finishGuide} onTour={() => finishGuide("tour")} />
         )}
+        {guideAllowed && enabledModules && walkingHere && !menuOpen && !setsOpen && !pickerOpen && !findOpen && !confirmBox &&
+          <ClientWalk key={walkId} topic={walkTopic} lang={lang} onClose={() => setGuideOpen(null)} onTopics={() => setGuideOpen("help")}/>}
         {guideAllowed && pickerOpen && (
           <SharingPicker
             t={t}
-            initialShare={enabledModules ? coll.share : null}
+            initialShare={coll.share || null}
             nahled={(sh) => _sharePreview({ ...(_collRef.current || coll), share: sh }, _editsRef.current || edits)}
             onConfirm={share => { persistColl(c => ({ ...startPrivately(c), share })); setPickerOpen(false); }}
             onClose={() => setPickerOpen(false)}
@@ -16812,7 +16832,8 @@ export default function App() {
             </SetSection>
 
             <SetSection title={L("Stránky a navigace", "Pages and navigation")} id="rooms" open={settingsSection==="rooms"} onOpen={setSettingsSection}>
-              <NavigationSettings t={t} lang={lang} config={navConfig} icons={NAV_ICONS} keys={CLIENT_ROOMS} defaults={navDefaults} onChange={saveNavigation} enabled={isEnabled} onEnable={enableNavigationRoom} onOpen={k=>{setSetsOpen(false);go(k);}}/>
+              <NavigationSettings t={t} lang={lang} config={navConfig} icons={NAV_ICONS} keys={settingsRooms} defaults={navDefaults} onChange={saveNavigation} enabled={isEnabled} onEnable={enableNavigationRoom} onOpen={k=>{if(isEnabled(k)){setSetsOpen(false);go(k);}}}/>
+              <p style={setHint(t)}>{L("Další stránky ti může po domluvě přidat trenér.", "Your coach can add other pages by arrangement.")}</p>
               <SetChoice label={L("Kam se otevírá dům","Which room opens first")} value={uiCfg().home||"praxe"} options={CLIENT_ROOMS.filter(k=>k!=="kos"&&isEnabled(k)&&!roomPlacement(navConfig,k,navDefaults).hidden).map(k=>({v:k,label:navigationLabel(k,lang)}))} onChange={home=>setUiCfg({home})}/>
               <SetSwitch label={L("Přepínání stránek tahem", "Swipe between pages")} hint={L("Delší vodorovný tah. Při psaní, výběru textu nebo podržení se nepřepíná. Tlačítka fungují i po vypnutí.", "A longer horizontal swipe. Disabled while writing, selecting text or holding. Buttons remain available when off.")} on={uiCfg().swipeNavigation !== false} onChange={swipeNavigation => setUiCfg({ swipeNavigation })} />
             </SetSection>

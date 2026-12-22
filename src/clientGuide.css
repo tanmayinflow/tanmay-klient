@@ -70,6 +70,43 @@
 .tcg-result strong { font: 34px/1.1 var(--tcg-title) }
 .tcg-invite { margin: 8px 0 14px }
 .tcg-invite strong { display: block; font: 24px/1.2 var(--tcg-title); margin-top: 4px }
+.tcg-filters { display: flex; flex-wrap: wrap; gap: 0 4px; margin: 0 -4px 10px }
+.tcg-filters button { font-size: 14px; padding: 0 10px; border-bottom: 2px solid transparent }
+.tcg-filters button[aria-pressed=true] { border-color: currentColor; background: #fff9ee18; font-weight: 600 }
+.tcg-goals h3 { margin: 22px 0 4px; font: 14px/1.4 var(--tcg-tag); text-transform: uppercase; letter-spacing: .1em }
+.tcg-goals .tcg-row { border-top: 1px solid #fff9ee38; line-height: 1.28; gap: 10px }
+.tcg-goals small { color: #f7e6d6; font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums }
+.tcg-body .tcg-tip { border-inline-start: 2px solid #fff9ee88; padding: 8px 12px; background: #38170528; font-size: 14px }
+.tcg-body .tcg-path { margin-top: 14px }
+.tcw {
+  position: fixed; right: max(10px, env(safe-area-inset-right)); bottom: calc(86px + env(safe-area-inset-bottom));
+  width: min(358px, calc(100vw - 20px)); max-height: min(44dvh, 360px); isolation: isolate; z-index: 85;
+  display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; color: #fff9ee; box-sizing: border-box;
+  font-size: 15px; line-height: 1.42; padding: 10px 24px 18px; overflow-wrap: anywhere;
+}
+.tcw[data-folded=true] { width: auto; padding: 8px 18px; grid-template-rows: auto }
+.tcw-head, .tcw-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+.tcw button {
+  display: inline-flex; gap: 7px; align-items: center; justify-content: center; min-height: 44px; min-width: 44px;
+  color: inherit; background: transparent; padding: 0; border: 0; font: inherit; font-size: 14px; cursor: pointer;
+}
+.tcw button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px }
+.tcw-head button:last-child { font-size: 24px; margin-right: -6px }
+.tcw button span { display: inline-flex }
+.tcw-meter { background: #fff9ee40; height: 2px }
+.tcw-meter div { background: currentColor; height: 100% }
+.tcw-copy { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; margin-block: 10px }
+.tcw-copy h3 { font: 400 22px/1.1 var(--tcw-font); color: inherit; margin: 0 0 5px }
+.tcw-copy p { margin: 0; font: inherit; color: inherit }
+.tcw-copy small { display: block; font-size: 14px; margin-top: 6px; color: #f7e6d6 }
+.tcw-controls button:last-child { color: #542f25; background: #fff9ee; border-radius: 24px; padding: 6px 15px; font-weight: 600 }
+@media (max-height: 550px) {
+  .tcw { bottom: 8px; max-height: calc(100dvh - 16px); max-width: 320px }
+}
+@media (max-width: 345px) {
+  .tcg-goals .tcg-row { gap: 6px; font-size: 14px }
+  .tcw-controls button:last-child { padding-inline: 8px }
+}
 .tcg-body ol { padding-left: 1.3em; margin: 20px 0 10px }
 .tcg-body li { padding-left: 7px; margin-bottom: 16px }
 .tcg-body li::marker { font: 18px var(--tcg-title) }

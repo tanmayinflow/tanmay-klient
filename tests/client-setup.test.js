@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applySetup, setupPages } from '../src/clientSetup.js';
+import { applySetup, setupPages, availableModules, newTrainingProfile, receivePageCommands, setupRooms } from '../src/clientSetup.js';
 import { applyClientModuleCommands } from '../src/shared/product/clientModules.js';
 import { CLIENT_ALWAYS, CLIENT_OPTIONAL } from '../src/shared/product/roles.js';
 
@@ -17,7 +17,7 @@ test('only visible client pages can be selected as the starting page', () => {
   assert.deepEqual(setupPages(['praxe'], { praxe: false }, 'praxe'), { visible: [], home: '' });
 });
 
-test('a first visit creates a private setup and makes the chosen page reachable', () => {
+test('a first visit with no confirmation of sharing keeps the chosen page reachable and results private', () => {
   const first = Object.freeze({ modules: null, training: { delivered: { plans: [] } }, journal: [] });
   const next = applySetup(first, { changes: { denik: true }, home: 'denik' });
   assert.deepEqual(next.modules, ['denik']);
@@ -72,11 +72,62 @@ test('applying a draft preserves a coach update received while setup was open', 
 });
 
 test('infrastructure, hidden and coach-only keys never become setup pages or modules', () => {
-  const invalid = ['kos', 'nastaveni', 'memento', 'mandala', 'klienti', 'asistent', 'constructor', '__proto__'];
+  const invalid = ['kos', 'nastaveni', 'memento', 'mandala', 'klienti', 'asistent', 'constructor', '__proto__', 'spolu', 'hospodareni', 'socsite'];
   const changes = Object.fromEntries([...CLIENT_OPTIONAL, ...invalid].map(key => [key, true]));
   const pages = setupPages([...CLIENT_ALWAYS, ...invalid], changes, 'klienti');
-  assert.deepEqual(new Set(pages.visible), new Set([...CLIENT_ALWAYS, ...CLIENT_OPTIONAL]));
+  assert.deepEqual(pages.visible, ['praxe','trenink','terminy','kompas','prameny','denik','zapisnik']);
+  assert.deepEqual(setupRooms, pages.visible);
   const next = applySetup({ modules: [] }, { changes, home: 'praxe' });
-  assert.deepEqual(new Set(next.modules), new Set(CLIENT_OPTIONAL));
+  assert.deepEqual(next.modules, ['prameny','denik','zapisnik']);
   for (const key of invalid) assert.equal(Object.hasOwn(next.ui.navigation.rooms, key), false, key);
+});
+
+test('only a new account can enable training in setup, no other sharing flags change', () => {
+  const selection = { changes:{}, home:'praxe', shareTraining:true };
+  const fresh = { tv2:{ delivered:{plans:[{}]}, sessions:[], sched:{} } };
+  assert.equal(newTrainingProfile(fresh), true);
+  assert.deepEqual(applySetup(fresh, selection).share, { training:true, trainingHistory:false, goals:false, habits:false });
+  assert.equal(applySetup(fresh, { ...selection, shareTraining:false }).share.training, false);
+  for (const current of [{modules:[]}, {share:{training:false,goals:true}}, {tv2:{sessions:[{}]}}, {tv2:{sched:{a:'2026-01-01'}}}]) {
+    assert.equal(newTrainingProfile(current), false);
+    const next = applySetup(current, selection);
+    assert.equal(!!next.share?.training, false);
+    if (current.share) assert.equal(next.share, current.share);
+  }
+});
+
+test('only coach assignments unlock managed pages, and revocation keeps private data intact', () => {
+  const old = { modules:['spolu','denik','hospodareni','socsite'], finances:[{ amt:5 }] };
+  assert.equal(availableModules({}),null);
+  assert.deepEqual(availableModules(old),['denik']);
+  assert.deepEqual(receivePageCommands(old, [], {}).modules, ['denik']);
+  for (const module of ['spolu','hospodareni','socsite']) {
+    const grant = { module, enabled:true, revision:'one' };
+    const first = receivePageCommands(old, [grant], {});
+    assert.deepEqual(new Set(availableModules(first)), new Set(['denik',module]));
+    assert.equal(first.ui.navigation.rooms[module].sidebar, true);
+    const restored = receivePageCommands({ modules:['denik'] }, [{...grant,applied:true}], {});
+    assert.deepEqual(availableModules(restored), ['denik',module]);
+    const changed = { ...first, ui:{navigation:{rooms:{[module]:{hidden:true}}}} };
+    assert.equal(receivePageCommands(changed, [grant], first.moduleCommandRevisions),changed);
+    const revoke = {module, enabled:false, revision:'two', applied:true};
+    assert.equal(receivePageCommands(changed,[revoke],{}),changed);
+    const next = receivePageCommands(changed,[revoke],first.moduleCommandRevisions);
+    assert.deepEqual(availableModules(next), ['denik']);
+    assert.equal(next.finances,old.finances);
+    assert.equal(next.ui,changed.ui);
+    assert.equal(receivePageCommands(first,[{ ...revoke, revision:'' }],first.moduleCommandRevisions),first);
+    assert.equal(applySetup(next, {home:module, changes:{[module]:true}}),next);
+  }
+});
+
+test('changing a name does not replace a granted start page, and setup cannot grant a new one',()=>{
+  const current = {modules:['spolu'],moduleCommandRevisions:{spolu:'two'},ui:{home:'spolu'}};
+  const choice = setupPages([...CLIENT_ALWAYS,'spolu'],{},'spolu');
+  assert.equal(choice.home,'spolu');
+  assert.deepEqual(choice.visible,CLIENT_ALWAYS);
+  assert.equal(applySetup(current,{home:choice.home,changes:{}}).ui.home,'spolu');
+  const denied = {...current,moduleCommandRevisions:{}};
+  assert.equal(applySetup(denied,{home:choice.home,changes:{}}),denied);
+  assert.equal(setupPages(CLIENT_ALWAYS,{},'spolu').home,'praxe');
 });
